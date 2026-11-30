@@ -35,6 +35,7 @@ import me.thenano.yamibo.yamibo_app.profile.download.IDownloadQueueScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IBackupSettingsScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.cloud.IAppSyncSettingsScreen
+import me.thenano.yamibo.yamibo_app.profile.settings.components.settingsItemLabel
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.profile.sign.ISignInfoScreen
 import me.thenano.yamibo.yamibo_app.profile.sign.ISignWebView
@@ -290,9 +291,9 @@ fun ProfilePage(
             )
 
             EntryCard(
-                title = i18n("雲端同步"),
+                title = i18n("雲端功能"),
                 icon = YamiboIcons.CloudSync,
-                subtitle = if (AppSyncService.MODULE_ENABLED) null else i18n("暫不可用"),
+                titleStatus = if (AppSyncService.MODULE_ENABLED) null else i18n("暫不可用"),
                 enabled = AppSyncService.MODULE_ENABLED,
                 onClick = { navigator.navigate(IAppSyncSettingsScreen()) }
             )
@@ -421,7 +422,7 @@ private fun EntryDivider() {
 private fun EntryCard(
     title: String,
     icon: ImageVector,
-    subtitle: String? = null,
+    titleStatus: String? = null,
     showBadge: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit = {},
@@ -459,22 +460,13 @@ private fun EntryCard(
                 }
             }
             Spacer(Modifier.size(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (enabled) colors.textDark else colors.textDark.copy(alpha = 0.65f),
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = colors.textDark.copy(alpha = 0.65f),
-                    )
-                }
-            }
+            Text(
+                text = settingsItemLabel(title, titleStatus),
+                modifier = Modifier.weight(1f),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) colors.textDark else colors.textDark.copy(alpha = 0.65f),
+            )
         }
     }
 }
