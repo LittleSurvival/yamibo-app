@@ -75,8 +75,6 @@ import me.thenano.yamibo.yamibo_app.repository.download.DownloadTaskKey
 import me.thenano.yamibo.yamibo_app.repository.download.RssMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.thread.getDownloadedReaderPage
-import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
-import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.thread.ReaderImage
 import me.thenano.yamibo.yamibo_app.repository.thread.positionOf
 import me.thenano.yamibo.yamibo_app.repository.settings.EffectiveReadingModeSource
@@ -85,7 +83,6 @@ import me.thenano.yamibo.yamibo_app.repository.settings.TouchZoneLayout
 import me.thenano.yamibo.yamibo_app.repository.settings.resolveEffectiveReadingMode
 import me.thenano.yamibo.yamibo_app.task.AppTaskDuplicatePolicy
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.thread.image.ImageContextMenu
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.manga.*
@@ -131,7 +128,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
         darkNavigationBarIcons = false,
     )
     val navigator = LocalNavigator.current
-    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
@@ -306,7 +302,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val rssRepository = LocalRssSearchSubscriptionRepository.current
     val loadedThreadsByPage = remember(accountRevision) { mutableStateMapOf<Int, List<ThreadSummary>>() }
 
-    var showReadingMode by remember { mutableStateOf(false) }
     var downloadSelection by remember { mutableStateOf(false) }
     var catalogVerified by remember(smartSeed) { mutableStateOf(false) }
     var comicProgressRevision by remember { mutableIntStateOf(0) }
@@ -932,6 +927,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var pageDragTarget by remember { mutableStateOf<Int?>(null) }
     var isPageDragSettling by remember { mutableStateOf(false) }
     var committedPageOverlay by remember { mutableStateOf<Int?>(null) }
+    var readyPreviewImage by remember { mutableStateOf<String?>(null) }
     var settlingCommitTarget by remember { mutableStateOf<Int?>(null) }
     val pageAnimationOwner = remember { ImagePageAnimationOwner() }
 
@@ -939,6 +935,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         pageDragOffset = 0f
         pageDragTarget = null
         committedPageOverlay = null
+        readyPreviewImage = null
         settlingCommitTarget = null
         isPageDragSettling = false
     }
@@ -958,31 +955,33 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    // Wait until the visible image has succeeded before giving adjacent pages network slots.
     var displayedImage by remember(activeTid, sourcePage, accountRevision) { mutableStateOf<String?>(null) }
-    LaunchedEffect(activeTid, sourcePage, actualImageList, isScrollMode, accountRevision) {
-        if (isScrollMode) return@LaunchedEffect
-        val imageLoader = SingletonImageLoader.get(platformContext)
-        val jobs = mutableMapOf<String, kotlinx.coroutines.Job>()
-        snapshotFlow {
-            val page = currentPage
-            val adjacent = listOfNotNull(
-                if (page == actualImageList.lastIndex) nextSegment?.images?.firstOrNull() else actualImageList.getOrNull(page + 1),
-                if (page == 0) previousSegment?.images?.lastOrNull() else actualImageList.getOrNull(page - 1),
-            )
-            Triple(actualImageList.getOrNull(page), displayedImage, adjacent)
-        }.collect { (visible, displayed, adjacent) ->
-            if (visible == null) return@collect
-            val neighbors = adjacent.distinct().filter { it != visible && !MissingThreadImage.isReaderUri(it) }
-            // A preload that becomes the visible image still owns its in-flight network request.
-            for (url in jobs.keys.toList()) {
-                if (url != visible && url !in neighbors) jobs.remove(url)?.cancel()
-            }
-            if (visible == displayed) {
-                val cookie = authRepository.cookieStore.load().orEmpty()
-                for (url in neighbors) {
-                    jobs.getOrPut(url) {
-                        launch { imageLoader.execute(buildImageRequest(platformContext, url, cookie = cookie, enableCrossfade = false)) }
+    var readyBaseImage by remember { mutableStateOf<String?>(null) }
+    if (!isScrollMode && containerSize.width > 0 && containerSize.height > 0) {
+        val viewport = containerSize
+        val visible by rememberUpdatedState(actualImageList.getOrNull(currentPage))
+        val neighbors by rememberUpdatedState(listOfNotNull(
+            actualImageList.getOrNull(currentPage + 1) ?: nextSegment?.images?.firstOrNull(),
+            actualImageList.getOrNull(currentPage - 1) ?: previousSegment?.images?.lastOrNull(),
+        ).distinct())
+        LaunchedEffect(viewport, accountRevision) {
+            val imageLoader = SingletonImageLoader.get(platformContext)
+            val jobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+            snapshotFlow { visible to neighbors }.collect { (current, adjacent) ->
+                for (url in jobs.keys.toList()) {
+                    if (url != current && (current == null || url !in adjacent)) jobs.remove(url)?.cancel()
+                }
+                if (current != null) {
+                    for (url in adjacent) {
+                        if (url == current || MissingThreadImage.isReaderUri(url)) continue
+                        jobs.getOrPut(url) {
+                            launch {
+                                val cookie = authRepository.cookieStore.load().orEmpty()
+                                val request = buildImageRequest(platformContext, url, cookie = cookie, enableCrossfade = false)
+                                    .newBuilder().size(viewport.width, viewport.height).scale(coil3.size.Scale.FIT).build()
+                                imageLoader.execute(request)
+                            }
+                        }
                     }
                 }
             }
@@ -1020,7 +1019,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
             snapshotFlow {
                 val demand = if (forward) nextRequest else previousRequest
                 val near = if (forward) currentPage >= actualImageList.lastIndex - 1 else currentPage <= 1
-                (demand > 0 || near && displayedImage != null && displayedImage == actualImageList.getOrNull(currentPage)) to demand
+                (demand > 0 || separatorForward == forward || near && displayedImage != null && displayedImage == actualImageList.getOrNull(currentPage)) to demand
             }.collect { (needed, demand) ->
                 if (!needed || lastAttempt == demand || (if (forward) nextSegment else previousSegment) != null) return@collect
                 lastAttempt = demand
@@ -1271,13 +1270,17 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 snapNextTransition = true
                 // Commit without cancelling our own frame handoff.
                 pageTurnDirection = 0
+                readyBaseImage = null
                 if (!commitPreviewPage(targetPage)) return@launch
                 committedPageOverlay = pagerPosition()
                 pageDragTarget = pagerPosition()
                 settlingCommitTarget = null
                 resetZoom()
-                // Let the snapped base content render beneath the already-visible preview.
-                withFrameNanos { }
+                // Keep the preview until the new base can draw this image (or its error card).
+                val destination = actualImageList.getOrNull(pagerPosition())
+                if (destination != null && destination == readyPreviewImage && !MissingThreadImage.isReaderUri(destination)) {
+                    snapshotFlow { readyBaseImage }.first { it == destination }
+                }
                 withFrameNanos { }
             } else {
                 animation.animateTo(0f, tween(180)) {
@@ -1815,6 +1818,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     page: Int,
                     modifier: Modifier = Modifier,
                     showLoadingPlaceholder: Boolean = true,
+                    isBase: Boolean = false,
                 ) {
                     Box(modifier = modifier) {
                         if (actualImageList.isEmpty()) {
@@ -1853,10 +1857,18 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             }
                             val index = if (segment == null) page else if (page < 0) segment.images.lastIndex else 0
                             val imageUrl = (segment?.images ?: actualImageList).getOrNull(index) ?: return@Box
-                            key(segment?.tid ?: activeTid, index, imageUrl, showLoadingPlaceholder) {
+                            key(segment?.tid ?: activeTid, index, imageUrl) {
                                 ImageViewer(
                                     url = imageUrl,
-                                    onSuccess = { if (segment == null && page == currentPage) displayedImage = imageUrl },
+                                    onSuccess = {
+                                        if (isBase && page == pagerPosition()) {
+                                            readyBaseImage = imageUrl
+                                            displayedImage = imageUrl
+                                        } else if (!isBase) readyPreviewImage = imageUrl
+                                    },
+                                    onError = { _, _ ->
+                                        if (isBase && page == pagerPosition()) readyBaseImage = imageUrl
+                                    },
                                     contentDescription = i18n("第{}頁", index + 1),
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize(),
@@ -1919,7 +1931,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 }
                             }
                     ) { pageTarget ->
-                        SinglePageContent(page = pageTarget.page, modifier = Modifier.fillMaxSize())
+                        SinglePageContent(page = pageTarget.page, modifier = Modifier.fillMaxSize(),
+                            isBase = pageTarget.threadId == activeTid.value)
                     }
 
                     if (activeDragTarget != null) {
@@ -2021,10 +2034,18 @@ internal fun IImageReaderScreen.RenderImageReader() {
             onSettings = { showSettings = true },
             onDismiss = { showOverlay = false },
             onCatalog = if (isCatalogMode) { { showCatalog = true; showOverlay = false } } else null,
-            onNavigateToThread = if (smartMode) { { showReadingMode = true } } else if (isCatalogMode) { {
-                threadOpener.open(activeTid, activeTitle, activeFid, activeAuthorId, summary = activeThread,
-                    forumReader = if (offlineOnly) IThreadReaderScreen(activeTid, activeTitle,
-                        offlineOnly = true, offlinePage = offlinePage?.takeIf { it.tid == activeTid.value }) else null)
+            onNavigateToThread = if (isCatalogMode) { {
+                currentHistorySaver()
+                navigator.navigate(IThreadReaderScreen(
+                    tid = activeTid,
+                    title = activeTitle,
+                    initialPage = sourcePage,
+                    openingImage = lastImageSnapshot,
+                    offlineOnly = offlineOnly,
+                    offlinePage = if (offlineOnly) ThreadPageDownloadKey(activeTid.value, sourcePage, sourceAuthor?.value) else null,
+                    fromModeSwitch = true,
+                ))
+                showOverlay = false
             } } else null,
             subtitle = catalogTitle,
             onShare = {
@@ -2033,24 +2054,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
             },
             onRefresh = if (isCatalogMode && isDownloadedTagChapter) { { showDownloadedRefreshConfirm = true } } else null,
         )
-
-        if (showReadingMode) {
-            ReaderModeDialog(i18n("閱讀模式"), ForumReadingMode.SmartComic, { showReadingMode = false }) { mode ->
-                showReadingMode = false
-                if (mode != ForumReadingMode.SmartComic) {
-                    currentHistorySaver()
-                    val novel = mode == ForumReadingMode.Novel
-                    navigator.navigate(IThreadReaderScreen(activeTid, activeTitle,
-                        threadType = if (novel) ReadHistoryRepository.ThreadEntryType.Novel else ReadHistoryRepository.ThreadEntryType.Normal,
-                        authorId = if (novel) activeAuthorId else null,
-                        offlineOnly = offlineOnly, fromModeSwitch = true,
-                        offlinePage = if (offlineOnly) ThreadPageDownloadKey(activeTid.value, sourcePage, sourceAuthor?.value) else null,
-                        initialPage = sourcePage,
-                        openingImage = lastImageSnapshot))
-                    showOverlay = false
-                }
-            }
-        }
 
         if (downloadSelection && smartSeed != null && fid != null) {
             SmartComicDownloadDialog(
