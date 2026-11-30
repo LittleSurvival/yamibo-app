@@ -118,8 +118,9 @@ internal fun SettingsScreen() {
 
             SettingsItem(
                 icon = YamiboIcons.CloudSync,
-                title = i18n("雲端同步"),
-                subtitle = if (AppSyncService.MODULE_ENABLED) i18n("同步設定、收藏與閱讀紀錄") else i18n("暫不可用"),
+                title = i18n("雲端功能"),
+                titleStatus = if (AppSyncService.MODULE_ENABLED) null else i18n("暫不可用"),
+                subtitle = if (AppSyncService.MODULE_ENABLED) i18n("同步設定、收藏與閱讀紀錄") else null,
                 enabled = AppSyncService.MODULE_ENABLED,
                 onClick = { navigator.navigate(IAppSyncSettingsScreen()) },
             )
