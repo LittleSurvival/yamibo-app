@@ -29,9 +29,9 @@ data class CacheStorageBreakdown(
 class DiskCacheFactory(
     dbFactory: DatabaseFactory,
     val json: Json = Json { ignoreUnknownKeys = true },
-    val cacheDirPath: String // Base cache directory from platform
+    val cacheDirPath: String, // Base cache directory from platform
+    val database: Database = Database(dbFactory.createDriver()),
 ) {
-    val database = Database(dbFactory.createDriver())
     val fileSystem = FileSystem.SYSTEM
     val rootCacheDir = cacheDirPath.toPath() / "yamibo_cache"
     var backupStorageUsageProvider: (suspend () -> Long)? = null

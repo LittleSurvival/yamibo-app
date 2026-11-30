@@ -299,11 +299,17 @@ class AndroidReadHistoryRepository(
     override suspend fun getImagePositionAt(tid: ThreadId, observedAt: Long) =
         imageQueries.atObservation(tid.value.toLong(), observedAt).executeAsOneOrNull()?.toReaderPosition()
 
-    override suspend fun deleteImagePositionAt(tid: ThreadId, observedAt: Long, applyDelete: (() -> Unit) -> Unit): Boolean = db.transactionWithResult {
-        val id = tid.value.toLong()
-        if (imageQueries.atObservation(id, observedAt).executeAsOneOrNull() == null) return@transactionWithResult false
-        applyDelete { imageQueries.deleteAtObservation(id, observedAt) }
-        true
+    override suspend fun deleteImagePositionAt(
+        tid: ThreadId, observedAt: Long, applyDelete: (ReadHistoryRepository.ImageReadingHistory, () -> Unit) -> Unit,
+    ): Boolean = db.transactionWithResult {
+        val image = imageQueries.atObservation(tid.value.toLong(), observedAt).executeAsOneOrNull()
+            ?: return@transactionWithResult false
+        var deleted = false
+        applyDelete(image.toReaderPosition()) {
+            check(imageQueries.deleteAtObservation(image.postId, image.threadId, observedAt).value == 1L)
+            deleted = true
+        }
+        deleted
     }
 
     private fun me.thenano.yamibo.yamibo_app.ImageReadingHistory.toReaderPosition(): ReadHistoryRepository.ImageReadingHistory {

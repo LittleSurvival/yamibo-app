@@ -109,6 +109,7 @@ private fun nextMangaObservation(): Long = maxOf(currentTimeMillis(), lastMangaH
 
 // Keep index shifts within LazyColumn's nearby-key map, even for chapters with hundreds of images.
 private const val STRIP_PREFIX_CHUNK = 24
+private const val STRIP_HEIGHT_CACHE_LIMIT = 128
 
 private data class ImageReaderPageTarget(
     val threadId: Int,
@@ -430,6 +431,14 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val hasPrevChapter = isCatalogMode && (previousSegment != null || sourcePage > 1 && !exhaustedBefore || previousChapter != null || beforeCatalog != null)
     val hasNextChapter = isCatalogMode && (nextSegment != null || sourcePage < sourcePageCount && !exhaustedAfter || nextChapter != null || afterCatalog != null)
     val awaitingCatalog = smartMode && smartLoading
+    fun hasSeparator(forward: Boolean): Boolean {
+        if (!showSeparators) return false
+        val neighbor = if (forward) nextSegment else previousSegment
+        return neighbor?.let { it.tid != activeTid } ?: (!awaitingCatalog && !(if (forward) hasNextChapter else hasPrevChapter))
+    }
+    fun hasLeadingStripItem() = hasSeparator(false) ||
+        previousSegment == null && (awaitingCatalog || hasPrevChapter)
+
     val scrollListState = rememberLazyListState()
     var currentPage by remember { mutableIntStateOf(initialPage - 1) }
     var separatorForward by remember(readingMode, showSeparators, activeTid, sourcePage) { mutableStateOf<Boolean?>(null) }
@@ -444,7 +453,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     fun stripIndex(localIndex: Int): Int {
         if (stripHead > 0) return (localIndex - stripHead).coerceAtLeast(0)
         val previous = previousSegment
-        val leadingSlot = isCatalogMode && actualImageList.isNotEmpty() && (showSeparators || awaitingCatalog || hasPrevChapter || previous != null)
+        val leadingSlot = isCatalogMode && actualImageList.isNotEmpty() && hasLeadingStripItem()
         return (previous?.images?.size ?: 0).coerceAtMost(STRIP_PREFIX_CHUNK) + (if (leadingSlot) 1 else 0) + localIndex
     }
 
@@ -1138,11 +1147,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
         return if (segment.images.isEmpty()) null else if (forward) 0 else segment.images.lastIndex
     }
 
-    fun hasSeparator(forward: Boolean): Boolean {
-        if (!showSeparators) return false
-        val neighbor = if (forward) nextSegment else previousSegment
-        return neighbor?.let { it.tid != activeTid } ?: (!awaitingCatalog && !(if (forward) hasNextChapter else hasPrevChapter))
-    }
     fun isSeparatorPage(page: Int) = page == -1 && hasSeparator(false) || page == actualImageList.size && hasSeparator(true)
     fun canPreviewPage(page: Int): Boolean {
         if (page in actualImageList.indices || isSeparatorPage(page)) return true
@@ -1645,6 +1649,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 val next = nextSegment
                 val beforeKey = "previous:${activeTid.value}:$sourcePage"
                 val afterKey = next?.let { "previous:${it.tid.value}:${it.page}" } ?: "next:${activeTid.value}:$sourcePage"
+                // A preceding scan re-enters composition on every backward drag. Reserve its
+                // measured height while Coil restores the painter so the gesture keeps its distance.
+                val scanHeights = remember(containerSize.width, accountRevision) { linkedMapOf<String, Int>() }
                 fun LazyListScope.segmentImages(tid: ThreadId, page: Int, urls: List<String>, first: Int, hasFollowing: Boolean) {
                     val prefix = stripKeyPrefix(tid, page)
                     val active = tid == activeTid && page == sourcePage
@@ -1675,11 +1682,19 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             contentDescription = i18n("第{}頁", index + 1),
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier.fillMaxWidth(),
-                            loadingPlaceholderModifier = Modifier.fillParentMaxHeight(),
+                            cachedHeightPx = scanHeights[url] ?: scanHeights[actualImageList.getOrNull(currentPage)]
+                                ?: containerSize.height.takeIf { it > 0 },
+                            reuseCachedPainterWhileLoading = true,
                             enableContextMenu = false,
                             isDarkTheme = true,
                             imageVerticalPadding = 0.dp,
-                            onRenderedHeightChanged = { renderedHeight = it },
+                            onRenderedHeightChanged = { height ->
+                                renderedHeight = height
+                                if (scanHeights.size >= STRIP_HEIGHT_CACHE_LIMIT && url !in scanHeights) {
+                                    scanHeights.remove(scanHeights.keys.first())
+                                }
+                                scanHeights[url] = height
+                            },
                             onError = { _, _ -> renderedHeight = -1 },
                             enableCrossfade = false,
                         )
@@ -1723,10 +1738,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         if (stripHead == 0 && prev != null) {
                             segmentImages(prev.tid, prev.page, prev.images, (prev.images.size - STRIP_PREFIX_CHUNK).coerceAtLeast(0), hasFollowing = true)
                         }
-                        if (stripHead == 0 && isCatalogMode && (showSeparators || awaitingCatalog || prev != null || hasPrevChapter)) item(key = beforeKey) {
-                            // Keep this anchor when a visible loading row gains preceding images.
+                        if (stripHead == 0 && isCatalogMode && hasLeadingStripItem()) item(key = beforeKey) {
                             if (hasSeparator(false)) Box(Modifier.fillParentMaxSize()) { ChapterCard(false) }
-                            else if (prev == null) StripNeighborStatus(previousError, { requestNeighbor(false) }, { showCatalog = true })
+                            else StripNeighborStatus(previousError, { requestNeighbor(false) }, { showCatalog = true })
                         }
                         segmentImages(activeTid, sourcePage, actualImageList, stripHead, hasFollowing = next != null)
                         if (hasSeparator(true)) item(key = afterKey) { Box(Modifier.fillParentMaxSize()) { ChapterCard(true) } }
@@ -2143,7 +2157,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                     !smartCatalog.hasOtherChapterOwners(owner, fid, thread.tid) && run {
                                         val visit = historyRepo.getImagePositionAt(thread.tid, old.observedAt)?.lastVisitTime
                                             ?: smartCatalog.legacyImageVisit(owner, fid, thread.tid)
-                                        visit != null && historyRepo.deleteImagePositionAt(thread.tid, visit) { delete ->
+                                        visit != null && historyRepo.deleteImagePositionAt(thread.tid, visit) { _, delete ->
                                             smartCatalog.setRead(owner, fid, thread.tid, false, at, delete)
                                         }
                                     }

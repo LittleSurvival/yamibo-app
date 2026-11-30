@@ -42,7 +42,7 @@ atObservation:
 SELECT * FROM ImageReadingHistory WHERE threadId = :threadId AND lastVisitTime = :observedAt ORDER BY postId LIMIT 1;
 
 deleteAtObservation:
-DELETE FROM ImageReadingHistory WHERE threadId = :threadId AND lastVisitTime = :observedAt;
+DELETE FROM ImageReadingHistory WHERE postId = :postId AND threadId = :threadId AND lastVisitTime = :observedAt;
 
 getAnchor:
 SELECT * FROM ReaderImageAnchor WHERE historyPostId = :postId AND observedAt = :observedAt;
