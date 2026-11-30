@@ -36,6 +36,12 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
     data class SavedWork(val id: Long, val fid: ForumId, val title: String, val lastTid: ThreadId?,
                          val completeAt: Long?, val members: List<ThreadSummary>)
 
+    private fun replaceResetVisit(id: Long, account: Long, board: Long, chapter: Long, clearedLastVisit: Boolean) {
+        val previous = works.latestVisitedMember(id).executeAsOneOrNull()
+        works.replaceResetVisit(previous?.tid, previous?.observedAt, account, board, chapter,
+            if (clearedLastVisit) 1L else 0L, id)
+    }
+
     suspend fun savedWork(owner: UserId, fid: ForumId, tid: ThreadId): SavedWork? = withContext(Dispatchers.IO) {
         val account = owner.value.toLong()
         val id = works.memberWork(account, fid.value.toLong(), tid.value.toLong()).executeAsOneOrNull()
@@ -104,8 +110,36 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         }.associateBy { it.tid }
     }
 
-    suspend fun markUnread(owner: UserId, fid: ForumId, tid: ThreadId) = withContext(Dispatchers.IO) {
-        works.setUnread(currentTimeMillis(), owner.value.toLong(), fid.value.toLong(), tid.value.toLong())
+    suspend fun chapterProgress(owner: UserId, fid: ForumId, tid: ThreadId) = withContext(Dispatchers.IO) {
+        works.progress(owner.value.toLong(), fid.value.toLong(), listOf(tid.value.toLong())).executeAsOneOrNull()
+    }
+
+    /** Older markUnread changed observedAt, but kept the account's matching last-read work pointer. */
+    suspend fun legacyImageVisit(owner: UserId, fid: ForumId, tid: ThreadId) = withContext(Dispatchers.IO) {
+        works.legacyImageVisit(owner.value.toLong(), fid.value.toLong(), tid.value.toLong()).executeAsOneOrNull()
+    }
+
+    suspend fun hasOtherChapterOwners(owner: UserId, fid: ForumId, tid: ThreadId) = withContext(Dispatchers.IO) {
+        works.otherChapterOwners(tid.value.toLong(), owner.value.toLong(), fid.value.toLong()).executeAsOne() > 0
+    }
+
+    /** Run on the persistence dispatcher; deleting the last image can fire forgetSmartComicVisit. */
+    fun setRead(owner: UserId, fid: ForumId, tid: ThreadId, read: Boolean, at: Long, deleteImage: (() -> Unit)? = null) {
+        val account = owner.value.toLong()
+        val board = fid.value.toLong()
+        val chapter = tid.value.toLong()
+        works.transaction {
+            val old = works.progress(account, board, listOf(chapter)).executeAsOneOrNull()
+            if (old != null && old.observedAt > at) return@transaction
+            val lastWork = if (read) null else works.memberWork(account, board, chapter).executeAsOneOrNull()?.takeIf { id ->
+                works.workById(id, account).executeAsOneOrNull()?.lastTid == chapter
+            }
+            deleteImage?.invoke()
+            works.saveProgress(account, board, chapter, if (read) old?.page ?: 1L else 1L,
+                if (read) old?.imageIndex ?: 0L else 0L, if (read) old?.imageCount ?: 0L else 0L,
+                if (read) 1L else 0L, if (read && old != null && old.imageCount > 0L) old.observedAt else at)
+            if (lastWork != null) replaceResetVisit(lastWork, account, board, chapter, deleteImage != null)
+        }
     }
 
     suspend fun recordVisit(owner: UserId, fid: ForumId, tid: ThreadId, at: Long,

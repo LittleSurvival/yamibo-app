@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.profile.settings.bound
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +29,7 @@ fun MangaReverseTouchZonesSetting(
 ) {
     val repository = LocalMangaReaderSettingsRepository.current
     val enabled = repository.reverseTouchZones.state()
-    ReverseTouchZonesSetting(
+    ReaderToggleSetting(
         enabled = enabled,
         dark = dark,
         onEnabledChange = {
@@ -42,7 +43,7 @@ fun MangaReverseTouchZonesSetting(
 fun ThreadReaderReverseTouchZonesSetting() {
     val repository = LocalNovelReaderSettingsRepository.current
     val enabled = repository.threadReverseTouchZones.state()
-    ReverseTouchZonesSetting(
+    ReaderToggleSetting(
         enabled = enabled,
         dark = false,
         onEnabledChange = { repository.threadReverseTouchZones.setValue(it) },
@@ -50,9 +51,19 @@ fun ThreadReaderReverseTouchZonesSetting() {
 }
 
 @Composable
-private fun ReverseTouchZonesSetting(
+internal fun MangaChapterSeparatorsSetting(dark: Boolean = false) {
+    val setting = LocalMangaReaderSettingsRepository.current.chapterSeparators
+    ReaderToggleSetting(
+        enabled = setting.state(), dark = dark, label = i18n("顯示章節分隔頁"),
+        onEnabledChange = { setting.setValue(it) },
+    )
+}
+
+@Composable
+private fun ReaderToggleSetting(
     enabled: Boolean,
     dark: Boolean,
+    label: String = i18n("反轉觸控區域"),
     onEnabledChange: (Boolean) -> Unit,
 ) {
     val colors = YamiboTheme.colors
@@ -61,22 +72,25 @@ private fun ReverseTouchZonesSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { onEnabledChange(!enabled) }
+                onValueChange = onEnabledChange,
+            )
             .padding(vertical = 12.dp, horizontal = if (dark) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = i18n("反轉觸控區域"),
+            text = label,
             color = textColor,
             fontSize = if (dark) 13.sp else 16.sp,
             modifier = Modifier.weight(1f),
         )
         Switch(
             checked = enabled,
-            onCheckedChange = onEnabledChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = if (dark) colors.brownPrimary else colors.brownDeep,
                 checkedTrackColor = colors.brownPrimary.copy(alpha = 0.5f),

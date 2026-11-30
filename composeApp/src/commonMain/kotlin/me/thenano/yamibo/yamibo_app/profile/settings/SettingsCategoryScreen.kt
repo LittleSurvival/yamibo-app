@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.profile.settings
 
+import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaChapterSeparatorsSetting
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.forum.ForumReadingDialog
@@ -240,6 +241,7 @@ private fun MangaReaderContent() {
 
     SectionLabel(i18n("觸控分區"))
     MangaTouchZoneSetting()
+    MangaChapterSeparatorsSetting()
     MangaReverseTouchZonesSetting()
 }
 

@@ -54,6 +54,30 @@ saveProgress:
 INSERT OR REPLACE INTO SmartComicProgress(owner, fid, tid, page, imageIndex, imageCount, finished, observedAt)
 VALUES (?,?,?,?,?,?,?,?);
 
-setUnread:
-UPDATE SmartComicProgress SET finished = 0, observedAt = :at
-WHERE owner = ? AND fid = ? AND tid = ? AND observedAt <= :at;
+legacyImageVisit:
+SELECT h.lastVisitTime
+FROM SmartComicProgress AS p
+JOIN SmartComicWork AS w ON w.owner = p.owner AND w.fid = p.fid AND w.lastTid = p.tid
+JOIN ImageReadingHistory AS h ON h.threadId = p.tid AND h.lastVisitTime = w.lastReadAt
+JOIN ReaderImageAnchor AS a ON a.historyPostId = h.postId AND a.observedAt = h.lastVisitTime
+WHERE p.owner = :owner AND p.fid = :fid AND p.tid = :tid AND p.finished = 0
+  AND p.imageCount > 0 AND h.lastVisitTime < p.observedAt
+  AND h.pageIndex = p.imageIndex AND h.totalPages = p.imageCount AND a.page = p.page
+ORDER BY h.postId LIMIT 1;
+
+otherChapterOwners:
+SELECT COUNT(*) FROM (
+    SELECT 1 FROM SmartComicProgress WHERE tid = :tid AND (owner != :owner OR fid != :fid)
+    UNION ALL
+    SELECT 1 FROM SmartComicWork WHERE lastTid = :tid AND (owner != :owner OR fid != :fid)
+);
+
+latestVisitedMember:
+SELECT p.tid, p.observedAt FROM SmartComicProgress AS p
+JOIN SmartComicMember AS m ON m.owner = p.owner AND m.fid = p.fid AND m.tid = p.tid
+WHERE m.workId = ? AND m.ordinal >= 0 AND p.imageCount > 0
+ORDER BY p.observedAt DESC, p.tid LIMIT 1;
+
+replaceResetVisit:
+UPDATE SmartComicWork SET lastTid = :replacement, lastReadAt = :visitedAt
+WHERE owner = :owner AND fid = :fid AND (lastTid = :resetTid OR (lastTid IS NULL AND :clearedLastVisit = 1)) AND id = :workId;

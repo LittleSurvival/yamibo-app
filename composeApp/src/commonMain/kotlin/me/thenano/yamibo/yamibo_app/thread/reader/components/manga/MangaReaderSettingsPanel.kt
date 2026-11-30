@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
+import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaChapterSeparatorsSetting
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import me.thenano.yamibo.yamibo_app.i18n.localizedLabel
@@ -127,6 +128,7 @@ fun MangaReaderSettingsPanel(
                     onSelect = onTouchZoneLayoutChange
                 )
 
+                MangaChapterSeparatorsSetting(dark = true)
                 MangaReverseTouchZonesSetting(
                     dark = true,
                     onValueChanged = onReverseTouchZonesChanged,

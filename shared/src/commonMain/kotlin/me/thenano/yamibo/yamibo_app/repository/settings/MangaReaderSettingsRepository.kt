@@ -33,6 +33,8 @@ class MangaReaderSettingsRepository(store: SettingsStore) : SettingsRegistry(sto
         default = TouchZoneLayout.L_SHAPE
     )
 
+    val chapterSeparators by boolSetting(name = "chapter_separators", default = true)
+
     val reverseTouchZones by boolSetting(
         name = "reverse_touch_zones",
         default = false,

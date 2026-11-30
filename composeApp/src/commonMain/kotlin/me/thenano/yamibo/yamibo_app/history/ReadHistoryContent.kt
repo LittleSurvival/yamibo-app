@@ -207,6 +207,7 @@ internal fun TagHistoryItem(
                         tagPage = history.tagPage,
                         tagThreads = emptyList(),
                         initialPage = history.threadImagePageIndex + 1,
+                        loadHistory = true,
                     )
                 )
             }
@@ -360,6 +361,7 @@ internal fun RssHistoryItem(
                         authorId = null,
                         imageList = emptyList(),
                         initialPage = history.threadImagePageIndex + 1,
+                        loadHistory = true,
                         rssSubscriptionId = history.subscriptionId,
                         rssTitle = history.subscriptionTitle,
                         rssQuery = history.subscriptionQuery,

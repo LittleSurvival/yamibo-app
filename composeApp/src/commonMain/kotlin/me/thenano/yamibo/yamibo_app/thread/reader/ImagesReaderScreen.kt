@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.reader
 
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.matchesReaderImageSource
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
@@ -15,7 +16,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -36,7 +37,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -53,9 +53,12 @@ import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.*
@@ -92,6 +95,21 @@ import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+
+// Saves outlive a reader screen and can overlap a newly opened reader for the same catalog.
+private val mangaHistoryWriteMutex = Mutex()
+
+private suspend fun <T> withMangaHistory(block: suspend () -> T): T =
+    withContext(Dispatchers.Default) { mangaHistoryWriteMutex.withLock { block() } }
+
+// Positions are captured on the UI thread before background persistence is queued.
+private var lastMangaHistoryObservation = 0L
+private fun nextMangaObservation(): Long = maxOf(currentTimeMillis(), lastMangaHistoryObservation + 1)
+    .also { lastMangaHistoryObservation = it }
+
+// Keep index shifts within LazyColumn's nearby-key map, even for chapters with hundreds of images.
+private const val STRIP_PREFIX_CHUNK = 24
+private const val STRIP_HEIGHT_CACHE_LIMIT = 128
 
 private data class ImageReaderPageTarget(
     val threadId: Int,
@@ -133,7 +151,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val catalogTitle = tagName ?: rssTitle ?: remember(smartSeed) { smartSeed?.let(smartCatalog::workName) }
     val initialCatalogPage = tagPage ?: rssPage ?: 1
     val initialCatalogTotalPages = tagTotalPages ?: rssTotalPages
-    val initialCatalogThreads = tagThreads ?: rssThreads ?: listOfNotNull(smartSeed)
+    val initialCatalogThreads = remember(tagThreads, rssThreads, smartSeed) {
+        (tagThreads ?: rssThreads ?: listOfNotNull(smartSeed)).distinctBy { it.tid }
+    }
 
     // Catalog specific state (Tag Manga / RSS Search)
     var currentTagPage by remember { mutableStateOf(initialCatalogPage) }
@@ -145,7 +165,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
     // Computed properties for the currently active thread
 
     val currentThreadIndex: () -> Int = { currentThreads.indexOfFirst { it.tid == activeTid } }
-    val activeThread = if (currentThreadIndex() in currentThreads.indices) currentThreads[currentThreadIndex()] else null
+    val chapterIndex = remember(currentThreads, activeTid) { currentThreadIndex() }
+    val activeThread = currentThreads.getOrNull(chapterIndex)
     val activeTitle = activeThread?.title ?: threadTitle
     val activeAuthorId = activeThread?.author?.uid ?: authorId?.takeIf { !smartMode || activeTid == tid }
     val activeFid = activeThread?.fid ?: fid
@@ -182,10 +203,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
     }
     val readingMode = effectiveReadingMode.mode
     val modeSource = effectiveReadingMode.source
+    val showSeparators = mangaSettingsRepo.chapterSeparators.state() && isCatalogMode
     val touchZoneLayout = mangaSettingsRepo.touchZone.state()
     val reverseTouchZones = mangaSettingsRepo.reverseTouchZones.state()
     
     val isRtl = readingMode == ReadingMode.SINGLE_RTL
+    var chapterStateRevision by remember { mutableIntStateOf(0) }
     var tagThreadChapterStates by remember { mutableStateOf<Map<Long, ChapterStateRepository.Entry>>(emptyMap()) }
 
     fun catalogChapterTargetType(): ChapterStateRepository.TargetType? = when {
@@ -203,31 +226,24 @@ internal fun IImageReaderScreen.RenderImageReader() {
     suspend fun reloadTagThreadChapterStates() {
         val targetType = catalogChapterTargetType() ?: return
         val parentId = catalogParentId() ?: return
-        tagThreadChapterStates = chapterStateRepository
-            .getEntriesByParent(
-                targetType = targetType,
-                parentId = parentId,
-            )
-            .associateBy { it.targetId }
+        tagThreadChapterStates = withContext(Dispatchers.Default) {
+            chapterStateRepository.getEntriesByParent(targetType, parentId).associateBy { it.targetId }
+        }
     }
 
-    LaunchedEffect(tagId, rssSubscriptionId) {
-        reloadTagThreadChapterStates()
-    }
-
-    suspend fun syncTagMangaProgress(threadId: ThreadId, title: String, pageIndex: Int, totalPages: Int) {
+    suspend fun syncTagMangaProgress(
+        threadId: ThreadId, title: String, pageIndex: Int, totalPages: Int, forumPage: Int, forumPageCount: Int,
+    ) {
         val targetType = catalogChapterTargetType() ?: return
         val parentId = catalogParentId() ?: return
         if (totalPages <= 0) return
         val imagePageIndex = pageIndex.coerceIn(0, totalPages - 1)
-        val progressPercent = (((imagePageIndex + 1) * 100f) / totalPages)
-            .toInt()
-            .coerceIn(1, 100)
-        val existing = chapterStateRepository.getEntry(
-            targetType = targetType,
-            parentId = parentId,
-            targetId = threadId.value.toLong(),
-        )
+        val pageCount = forumPageCount.coerceAtLeast(1)
+        val page = forumPage.coerceIn(1, pageCount)
+        val fraction = (imagePageIndex + 1).toDouble() / totalPages
+        val complete = page == pageCount && imagePageIndex == totalPages - 1
+        val progressPercent = if (complete) 100 else ((page - 1 + fraction) * 100 / pageCount).toInt().coerceIn(1, 99)
+        val existing = chapterStateRepository.getEntry(targetType, parentId, threadId.value.toLong())
         if (existing?.read == true && progressPercent < 100) return
 
         chapterStateRepository.upsertProgress(
@@ -240,22 +256,34 @@ internal fun IImageReaderScreen.RenderImageReader() {
             lastPageIndex = imagePageIndex,
             totalPages = totalPages,
         )
-        reloadTagThreadChapterStates()
+        withContext(Dispatchers.Main.immediate) { chapterStateRevision++ }
     }
 
     val isVerticalMode = readingMode == ReadingMode.SINGLE_TTB
     val isScrollMode = readingMode == ReadingMode.SCROLL_CONTINUOUS || readingMode == ReadingMode.SCROLL_GAP
 
-    var actualImageList by remember(activeTid) { mutableStateOf(if (activeTid == tid) imageList else emptyList()) }
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    var adopted by remember(accountRevision) { mutableStateOf<MangaSegment?>(null) }
+    var previousSegment by remember(accountRevision) { mutableStateOf<MangaSegment?>(null) }
+    var nextSegment by remember(accountRevision) { mutableStateOf<MangaSegment?>(null) }
+    var previousError by remember(accountRevision) { mutableStateOf<String?>(null) }
+    var nextError by remember(accountRevision) { mutableStateOf<String?>(null) }
+    var previousRequest by remember(activeTid) { mutableIntStateOf(0) }
+    var nextRequest by remember(activeTid) { mutableIntStateOf(0) }
+    val entry = adopted?.takeIf { it.tid == activeTid }
+    var actualImageList by remember(activeTid, accountRevision) { mutableStateOf(entry?.images ?: if (activeTid == tid) imageList else emptyList()) }
     var isLoadingImages by remember { mutableStateOf(actualImageList.isEmpty()) }
-    var actualPostId by remember(activeTid) { mutableStateOf(if (activeTid == tid) postId else null) }
-    var imageFloors by remember(activeTid) { mutableStateOf(emptyList<ReaderImage>()) }
-    var sourcePage by remember(activeTid) { mutableIntStateOf(offlinePage?.takeIf { it.tid == activeTid.value }?.page ?: 1) }
-    var sourcePageCount by remember(activeTid) { mutableIntStateOf(1) }
-    var sourceAuthor by remember(activeTid) { mutableStateOf(if (offlinePage?.tid == activeTid.value) offlinePage.authorId?.let(::UserId) else activeAuthorId.takeIf { smartMode }) }
+    var actualPostId by remember(activeTid, accountRevision) { mutableStateOf(entry?.postId ?: postId.takeIf { activeTid == tid }) }
+    var imageFloors by remember(activeTid, accountRevision) { mutableStateOf(entry?.floors.orEmpty()) }
+    var sourcePage by remember(activeTid, accountRevision) { mutableIntStateOf(entry?.page ?: offlinePage?.takeIf { it.tid == activeTid.value }?.page ?: 1) }
+    var sourcePageCount by remember(activeTid, accountRevision) { mutableIntStateOf(entry?.pageCount ?: 1) }
+    var sourceAuthor by remember(activeTid, accountRevision) { mutableStateOf(if (entry != null) entry.author else if (offlinePage?.tid == activeTid.value) offlinePage.authorId?.let(::UserId) else activeAuthorId.takeIf { smartMode }) }
     var usingOfflineFallback by remember(activeTid) { mutableStateOf(false) }
     var skipTextAnchor by remember(activeTid) { mutableStateOf(false) }
     var passiveImageIndex by remember(activeTid) { mutableStateOf<Int?>(null) }
+    var suppressedChapterPosition by remember(accountRevision, activeTid) { mutableStateOf<Pair<Int, Int>?>(null) }
+    val pendingUnread = remember(accountRevision) { mutableStateMapOf<ThreadId, Long>() }
+    val chapterMarkTimes = remember(accountRevision) { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<ThreadId, Long>()) }
     var startFromLastPage by remember { mutableStateOf(false) }
     var restoreHistoryForActiveThread by remember { mutableStateOf(loadHistory) }
     var pageTurnDirection by remember { mutableIntStateOf(0) }
@@ -274,7 +302,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var showCatalog by remember { mutableStateOf(false) }
     val tagRepository = LocalTagRepository.current
     val rssRepository = LocalRssSearchSubscriptionRepository.current
-    val loadedThreadsByPage = remember { mutableStateMapOf<Int, List<ThreadSummary>>() }
+    val loadedThreadsByPage = remember(accountRevision) { mutableStateMapOf<Int, List<ThreadSummary>>() }
 
     var showReadingMode by remember { mutableStateOf(false) }
     var downloadSelection by remember { mutableStateOf(false) }
@@ -284,11 +312,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var smartDescending by remember { mutableStateOf(false) }
     var smartLoading by remember { mutableStateOf(false) }
     var smartError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(smartSeed, fid, smartRevision) {
+    LaunchedEffect(smartSeed, fid, smartRevision, accountRevision) {
         if (smartSeed == null || fid == null) return@LaunchedEffect
         if (offlineOnly) {
             val saved = authRepository.currentUser()?.uid?.let { smartCatalog.savedWork(it, fid, smartSeed.tid) }
-            currentThreads = saved?.members.orEmpty().ifEmpty { listOf(smartSeed) }
+            currentThreads = saved?.members.orEmpty().ifEmpty { smartCatalog.chapters(smartSeed, smartNeighbors + smartSeed) }
             catalogVerified = saved?.completeAt != null
             return@LaunchedEffect
         }
@@ -316,7 +344,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    val comicProgress by produceState(emptyMap<Long, SmartComicProgress>(), showCatalog, currentThreads, comicProgressRevision) {
+    val comicProgress by produceState(emptyMap<Long, SmartComicProgress>(), showCatalog, currentThreads, comicProgressRevision, accountRevision) {
         if (showCatalog && smartMode && fid != null) {
             val owner = authRepository.currentUser()?.uid
             value = owner?.let { smartCatalog.progress(it, fid, currentThreads.map { chapter -> chapter.tid }) }.orEmpty()
@@ -326,14 +354,16 @@ internal fun IImageReaderScreen.RenderImageReader() {
     suspend fun loadCatalogPage(page: Int, preferCache: Boolean = false): TagPage? {
         return when {
             tagId != null -> {
-                val cached = if (preferCache) tagRepository.getCachedTagPage(tagId, page) else null
+                val cached = if (preferCache || offlineOnly) tagRepository.getCachedTagPage(tagId, page) else null
+                if (offlineOnly) return cached
                 cached ?: when (val result = tagRepository.fetchTagPage(tagId, page)) {
                     is YamiboResult.Success -> result.value.copy(pageNav = result.value.pageNav?.copy(currentPage = page))
                     else -> null
                 }
             }
             rssSubscriptionId != null -> {
-                val catalog = if (preferCache) {
+                val catalog = if (offlineOnly) rssRepository.getCachedCatalogPage(rssSubscriptionId, page)
+                else if (preferCache) {
                     rssRepository.getCachedCatalogPage(rssSubscriptionId, page)
                         ?: rssRepository.getCatalogPage(rssSubscriptionId, page)
                 } else {
@@ -345,7 +375,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    LaunchedEffect(showCatalog, tagId, rssSubscriptionId) {
+    LaunchedEffect(showCatalog, tagId, rssSubscriptionId, chapterStateRevision) {
         if (showCatalog) {
             reloadTagThreadChapterStates()
         }
@@ -361,7 +391,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         if (!offlineOnly && isCatalogMode && currentThreads.isEmpty()) {
             val result = loadCatalogPage(currentTagPage, preferCache = true)
             if (result != null) {
-                currentThreads = result.threadSummaries
+                currentThreads = result.threadSummaries.distinctBy { it.tid }
                 loadedThreadsByPage[currentTagPage] = currentThreads
                 currentTagTotalPages = result.pageNav?.totalPages ?: currentTagTotalPages
                 val idx = currentThreads.indexOfFirst { it.tid == activeTid }
@@ -374,50 +404,76 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
     
-    var prevThreadTitle by remember { mutableStateOf<String?>(null) }
-    var nextThreadTitle by remember { mutableStateOf<String?>(null) }
-    var hasPrevChapter by remember { mutableStateOf(false) }
-    var hasNextChapter by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentThreadIndex(), currentThreads, currentTagPage, isLoadingImages, isCatalogMode, currentTagTotalPages, sourcePage, sourcePageCount) {
-        if (isCatalogMode) {
-            if (smartMode && sourcePage > 1) {
-                hasPrevChapter = true
-                prevThreadTitle = activeTitle
-            } else if (currentThreadIndex() > 0) {
-                hasPrevChapter = true
-                prevThreadTitle = currentThreads.getOrNull(currentThreadIndex() - 1)?.title
-            } else if (currentTagPage > 1) {
-                hasPrevChapter = true
-                prevThreadTitle = if (isLoadingImages) i18n("正在載入上一個分頁...") else i18n("上一個分頁")
-            } else {
-                hasPrevChapter = false
-                prevThreadTitle = null
-            }
-
-            if (smartMode && sourcePage < sourcePageCount) {
-                hasNextChapter = true
-                nextThreadTitle = activeTitle
-            } else if (currentThreadIndex() >= 0 && currentThreadIndex() < currentThreads.lastIndex) {
-                hasNextChapter = true
-                nextThreadTitle = currentThreads.getOrNull(currentThreadIndex() + 1)?.title
-            } else if (currentTagPage < (currentTagTotalPages ?: 1)) {
-                hasNextChapter = true
-                nextThreadTitle = if (isLoadingImages) i18n("正在載入下一個分頁...") else i18n("下一個分頁")
-            } else {
-                hasNextChapter = false
-                nextThreadTitle = null
-            }
+    var exhaustedBefore by remember(accountRevision, activeTid, sourcePage, sourceAuthor) { mutableStateOf(false) }
+    var exhaustedAfter by remember(accountRevision, activeTid, sourcePage, sourceAuthor) { mutableStateOf(false) }
+    var emptyChapters by remember(accountRevision, smartRevision, offlineOnly) { mutableStateOf(emptySet<ThreadId>()) }
+    val catalogIds = remember(currentThreads) { currentThreads.mapTo(hashSetOf()) { it.tid } }
+    val (previousChapter, nextChapter) = remember(currentThreads, chapterIndex, emptyChapters) {
+        if (chapterIndex < 0) null to null else {
+            val previous = currentThreads.subList(0, chapterIndex).lastOrNull { it.tid !in emptyChapters }
+            val next = currentThreads.subList(chapterIndex + 1, currentThreads.size).firstOrNull { it.tid !in emptyChapters }
+            previous to next
         }
     }
+    fun neighboringCatalogPage(forward: Boolean): Int? {
+        if (smartMode) return null
+        val direction = if (forward) 1 else -1
+        var page = currentTagPage + direction
+        while (page in 1..(currentTagTotalPages ?: currentTagPage)) {
+            val cached = loadedThreadsByPage[page] ?: return page
+            if (cached.any { other -> other.tid !in emptyChapters && other.tid !in catalogIds }) return page
+            page += direction
+        }
+        return null
+    }
+    val beforeCatalog = neighboringCatalogPage(false)
+    val afterCatalog = neighboringCatalogPage(true)
+    val hasPrevChapter = isCatalogMode && (previousSegment != null || sourcePage > 1 && !exhaustedBefore || previousChapter != null || beforeCatalog != null)
+    val hasNextChapter = isCatalogMode && (nextSegment != null || sourcePage < sourcePageCount && !exhaustedAfter || nextChapter != null || afterCatalog != null)
+    val awaitingCatalog = smartMode && smartLoading
+    fun hasSeparator(forward: Boolean): Boolean {
+        if (!showSeparators) return false
+        val neighbor = if (forward) nextSegment else previousSegment
+        return neighbor?.let { it.tid != activeTid } ?: (!awaitingCatalog && !(if (forward) hasNextChapter else hasPrevChapter))
+    }
+    fun hasLeadingStripItem() = hasSeparator(false) ||
+        previousSegment == null && (awaitingCatalog || hasPrevChapter)
 
     val scrollListState = rememberLazyListState()
-    var pendingScrollRestore by remember(activeTid, sourcePage, readingMode) { mutableStateOf<Pair<Int, Int>?>(null) }
-    val totalContentPages: () -> Int = { actualImageList.size.coerceAtLeast(1) }
-    val minPage: () -> Int = { if (isCatalogMode) -1 else 0 }
-    val maxPage: () -> Int = { if (isCatalogMode) totalContentPages() else totalContentPages() - 1 }
-
     var currentPage by remember { mutableIntStateOf(initialPage - 1) }
+    var separatorForward by remember(readingMode, showSeparators, activeTid, sourcePage) { mutableStateOf<Boolean?>(null) }
+    fun pagerPosition() = when (separatorForward) {
+        true -> actualImageList.size
+        false -> -1
+        null -> currentPage
+    }
+    // Only trim images behind the first visible image. The center can be many small images ahead.
+    var stripHead by remember { mutableIntStateOf(0) }
+    fun headFor(first: Int) = if (isCatalogMode) ((first - STRIP_PREFIX_CHUNK).coerceAtLeast(0) / STRIP_PREFIX_CHUNK) * STRIP_PREFIX_CHUNK else 0
+    fun stripIndex(localIndex: Int): Int {
+        if (stripHead > 0) return (localIndex - stripHead).coerceAtLeast(0)
+        val previous = previousSegment
+        val leadingSlot = isCatalogMode && actualImageList.isNotEmpty() && hasLeadingStripItem()
+        return (previous?.images?.size ?: 0).coerceAtMost(STRIP_PREFIX_CHUNK) + (if (leadingSlot) 1 else 0) + localIndex
+    }
+
+    fun stripKeyPrefix(tid: ThreadId, page: Int) = "image:${tid.value}:$page:"
+    fun localStripIndex(key: Any?, tid: ThreadId, page: Int): Int? {
+        val prefix = stripKeyPrefix(tid, page)
+        return (key as? String)?.takeIf { it.startsWith(prefix) }?.substring(prefix.length)?.toIntOrNull()
+    }
+
+    var stripForward by remember(readingMode) { mutableStateOf(true) }
+    var userScrollingStrip by remember(readingMode) { mutableStateOf(false) }
+    var pendingScrollRestore by remember(activeTid, sourcePage, readingMode) { mutableStateOf<Pair<Int, Int>?>(null) }
+    fun restoreStripImage(index: Int, offset: Int = 0) {
+        if (!isScrollMode || actualImageList.isEmpty()) return
+        val localIndex = index.coerceIn(actualImageList.indices)
+        stripHead = headFor(localIndex)
+        val image = actualImageList[localIndex]
+        pendingScrollRestore = if (offset != 0 && !MissingThreadImage.isReaderUri(image)) localIndex to offset else null
+        scrollListState.requestScrollToItem(stripIndex(localIndex))
+    }
 
     var retryTrigger by remember { mutableIntStateOf(0) }
     var forceNetworkLoadTrigger by remember { mutableIntStateOf(0) }
@@ -457,59 +513,107 @@ internal fun IImageReaderScreen.RenderImageReader() {
         observedDownloadedTagChapter = downloaded
     }
 
-    LaunchedEffect(activeTid, sourcePage, skipTextAnchor, retryTrigger, forceNetworkLoadTrigger) {
+    LaunchedEffect(accountRevision, activeTid, sourcePage, skipTextAnchor, retryTrigger, forceNetworkLoadTrigger) {
         if (actualImageList.isEmpty()) {
             isLoadingImages = true
 
+            val unreadRequestedAt = pendingUnread[activeTid]
+            val (catalogHistory, savedImage, resetAt) = if (restoreHistoryForActiveThread && isCatalogMode) {
+                withMangaHistory {
+                    val catalog = when {
+                        tagId != null -> historyRepo.getTagMangaReaderModeHistoryPosition(tagId)?.takeIf { it.threadId == activeTid }
+                        rssSubscriptionId != null -> historyRepo.getRssSearchReaderModeHistoryPosition(rssSubscriptionId)?.takeIf { it.threadId == activeTid }
+                        else -> null
+                    }
+                    fun compatible(position: ReadHistoryRepository.ImageReadingHistory): Boolean {
+                        val scope = position.anchor?.scopeAuthor
+                        return position.anchor != null && (scope == null || activeAuthorId == null || scope == activeAuthorId)
+                    }
+                    val exact = catalog?.let { historyRepo.getImagePositionAt(activeTid, it.lastVisitTime) }?.takeIf(::compatible)
+                    val image = exact ?: historyRepo.getLatestImagePosition(activeTid)?.takeIf {
+                        catalog == null || it.lastVisitTime >= catalog.lastVisitTime && compatible(it)
+                    }
+                    val reset = if (smartMode && fid != null) authRepository.currentUser()?.uid?.let {
+                        smartCatalog.chapterProgress(it, fid, activeTid)?.takeIf { row -> row.imageCount == 0L }?.observedAt
+                    } else null
+                    val cutoff = listOfNotNull(unreadRequestedAt, reset).maxOrNull()
+                    Triple(catalog?.takeIf { cutoff == null || it.lastVisitTime > cutoff },
+                        image?.takeIf { cutoff == null || it.lastVisitTime > cutoff }, cutoff)
+                }
+            } else Triple(null, null, null)
+            val anchor = savedImage?.anchor?.takeIf {
+                it.scopeAuthor == null || it.scopeAuthor == activeAuthorId || isCatalogMode && !smartMode && activeAuthorId == null
+            }
             val downloadKey = activeCatalogDownloadKey()
-            if (downloadKey != null && forceNetworkLoadTrigger == 0) {
+            if (downloadKey != null && forceNetworkLoadTrigger == 0 && sourcePage == 1 && (anchor == null || anchor.forumPage == 1)) {
                 val localImages = when (downloadKey) {
                     is TagMangaChapterDownloadKey -> downloadRepository.getTagMangaChapterImages(downloadKey)
                     is RssMangaChapterDownloadKey -> downloadRepository.getRssMangaChapterImages(downloadKey)
                     else -> null
                 }
                 if (!localImages.isNullOrEmpty()) {
-                    actualPostId = null
+                    val local = downloadedMangaSegment(activeTid, activeAuthorId, localImages, currentTagPage, currentThreads,
+                        downloadRepository, threadRepository, offlineOnly)
+                    actualPostId = local.postId
+                    imageFloors = local.floors
+                    sourceAuthor = local.author
+                    sourcePageCount = local.pageCount
                     actualImageList = localImages
                     isDownloadedTagChapter = true
-                    currentPage = currentPage.coerceIn(minPage(), maxPage())
-                    if (loadHistory && restoreHistoryForActiveThread) {
-                        val history = when (downloadKey) {
-                            is TagMangaChapterDownloadKey -> historyRepo.getTagMangaReaderModeHistoryPosition(TagId(downloadKey.tagId))
-                            is RssMangaChapterDownloadKey -> historyRepo.getRssSearchReaderModeHistoryPosition(downloadKey.subscriptionId)
-                            else -> null
+                    currentPage = currentPage.coerceIn(0, actualImageList.lastIndex.coerceAtLeast(0))
+                    if (startFromLastPage) currentPage = localImages.lastIndex
+                    var restoreIndex = currentPage
+                    var restoreOffset = 0
+                    val archiveIndex = anchor?.let { position ->
+                        imageFloors.positionOf(position) ?: localImages.indices.singleOrNull { index ->
+                            val url = localImages[index]
+                            matchesReaderImageSource(url, readerImageSourceId(url), position.sourceId)
                         }
-                        val historyThreadId = when (history) {
-                            is ReadHistoryRepository.TagMangaReadingHistory -> history.threadId
-                            is ReadHistoryRepository.RssSearchReadingHistory -> history.threadId
-                            else -> null
-                        }
+                    }
+                    if (savedImage != null && archiveIndex != null) {
+                        snapNextTransition = true
+                        currentPage = archiveIndex
+                        val first = savedImage.firstVisibleItemIndex?.minus(1) ?: savedImage.pageIndex
+                        restoreIndex = (first + archiveIndex - savedImage.pageIndex).coerceIn(localImages.indices)
+                        restoreOffset = savedImage.firstVisibleItemOffset ?: 0
+                    } else if (catalogHistory != null) {
+                        val history = catalogHistory
                         val historyPageIndex = when (history) {
                             is ReadHistoryRepository.TagMangaReadingHistory -> history.threadImagePageIndex
                             is ReadHistoryRepository.RssSearchReadingHistory -> history.threadImagePageIndex
                             else -> null
                         }
-                        if (historyThreadId == activeTid && historyPageIndex != null) {
+                        if (historyPageIndex != null) {
                             snapNextTransition = true
-                            currentPage = historyPageIndex.coerceIn(0, (localImages.size - 1).coerceAtLeast(0))
+                            currentPage = historyPageIndex.coerceIn(localImages.indices)
+                            val first = when (history) {
+                                is ReadHistoryRepository.TagMangaReadingHistory -> history.firstVisibleItemIndex
+                                is ReadHistoryRepository.RssSearchReadingHistory -> history.firstVisibleItemIndex
+                                else -> null
+                            }
+                            restoreIndex = first?.minus(1) ?: currentPage
+                            restoreOffset = when (history) {
+                                is ReadHistoryRepository.TagMangaReadingHistory -> history.firstVisibleItemOffset
+                                is ReadHistoryRepository.RssSearchReadingHistory -> history.firstVisibleItemOffset
+                                else -> null
+                            } ?: 0
                         }
                     }
+                    restoreStripImage(restoreIndex, restoreOffset)
+                    startFromLastPage = false
                     restoreHistoryForActiveThread = false
                     isLoadingImages = false
                     return@LaunchedEffect
                 }
             }
             
-            val (savedImage, recentText) = if (smartMode && restoreHistoryForActiveThread) {
-                withContext(Dispatchers.Default) {
-                    historyRepo.getLatestImagePosition(activeTid) to historyRepo.getLatestTextPosition(activeTid)
-                }
-            } else null to null
-            val newerText = recentText?.takeIf { it.lastVisitTime > (savedImage?.lastVisitTime ?: 0L) }
+            val recentText = if (smartMode && restoreHistoryForActiveThread) withContext(Dispatchers.Default) {
+                historyRepo.getLatestTextPosition(activeTid)
+            } else null
+            val newerText = recentText?.takeIf { it.lastVisitTime > maxOf(savedImage?.lastVisitTime ?: 0L, resetAt ?: 0L) }
             val textAnchor = newerText?.takeIf {
                 !skipTextAnchor && activeAuthorId != null && (it.floorAuthor ?: it.authorId) == activeAuthorId
             }
-            val anchor = savedImage?.anchor?.takeIf { it.scopeAuthor == null || it.scopeAuthor == activeAuthorId }
             if ((textAnchor != null || anchor != null) && !usingOfflineFallback &&
                 (fromModeSwitch || !offlineOnly || offlinePage?.tid != activeTid.value)) {
                 sourceAuthor = if (textAnchor != null) textAnchor.authorId else anchor?.scopeAuthor
@@ -525,7 +629,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     val p = threadPage.posts.firstOrNull()
                     if (p != null) {
                         actualPostId = p.pid
-                        imageFloors = withContext(Dispatchers.Default) { threadPage.readerImages(activeAuthorId) }
+                        imageFloors = withContext(Dispatchers.Default) { threadPage.readerImages(activeAuthorId ?: sourceAuthor) }
                         val textIndex = textAnchor?.let { text ->
                             val exact = imageFloors.indexOfFirst {
                                 it.postId == text.postId && matchesReaderImageSource(it.url, it.sourceId, text.imageSource) && it.occurrence == text.imageOccurrence
@@ -544,15 +648,16 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         isDownloadedTagChapter = false
                         
                         // Coerce the initial page against the actual loaded bounds now
-                        currentPage = currentPage.coerceIn(minPage(), maxPage())
+                        currentPage = currentPage.coerceIn(0, actualImageList.lastIndex.coerceAtLeast(0))
 
                         if (startFromLastPage && actualImageList.isNotEmpty()) {
                             snapNextTransition = true
                             currentPage = actualImageList.size - 1
+                            restoreStripImage(currentPage)
                         } else if (textIndex != null) {
                             currentPage = textIndex
                             snapNextTransition = true
-                            if (isScrollMode) scrollListState.requestScrollToItem(textIndex + 1)
+                            restoreStripImage(textIndex)
                         } else if (restoreHistoryForActiveThread) {
                             var didRestore = false
 
@@ -579,56 +684,38 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                             is ReadHistoryRepository.RssSearchReadingHistory -> history.firstVisibleItemOffset
                                             is ReadHistoryRepository.ImageReadingHistory -> history.firstVisibleItemOffset
                                         }
-                                        if (isScrollMode && firstVisibleItemIndex != null && firstVisibleItemIndex >= 0) {
-                                            val index = if (smartMode && history is ReadHistoryRepository.ImageReadingHistory && history.anchor != null) {
-                                                finalPageToRestore + 1
-                                            } else firstVisibleItemIndex
-                                            val offset = firstVisibleItemOffset?.coerceAtLeast(0) ?: 0
-                                            val image = actualImageList.getOrNull(if (isCatalogMode) index - 1 else index)
-                                            // A saved offset can be taller than the loading placeholder.
-                                            pendingScrollRestore = if (offset > 0 && image != null && !MissingThreadImage.isReaderUri(image)) index to offset else null
-                                            scrollListState.requestScrollToItem(index, if (image == null) offset else 0)
-                                        }
+                                        // Catalog history includes the former leading card in its local indices.
+                                        val first = firstVisibleItemIndex?.minus(if (isCatalogMode) 1 else 0)
+                                        val shift = if (history is ReadHistoryRepository.ImageReadingHistory && history.anchor != null) {
+                                            finalPageToRestore - history.pageIndex
+                                        } else 0
+                                        restoreStripImage(first?.plus(shift) ?: finalPageToRestore, firstVisibleItemOffset ?: 0)
                                         didRestore = true
                                     }
                                     else -> return
                                 }
                             }
 
-                            if (tagId != null) {
-                                val history = historyRepo.getTagMangaReaderModeHistoryPosition(tagId)
-                                if (history != null && history.threadId == activeTid) {
-                                    onRestoreScrollListState(history)
-                                }
-                            } else if (rssSubscriptionId != null) {
-                                val history = historyRepo.getRssSearchReaderModeHistoryPosition(rssSubscriptionId)
-                                if (history != null && history.threadId == activeTid) {
-                                    onRestoreScrollListState(history)
-                                }
+                            if (catalogHistory != null) {
+                                val matchedImage = savedImage?.takeIf { anchor != null && anchor.forumPage == sourcePage }
+                                onRestoreScrollListState(matchedImage ?: catalogHistory)
                             }
                             if (!didRestore) {
-                                val history = savedImage ?: historyRepo.getImagePosition(p.pid)
+                                val history = savedImage ?: historyRepo.getImagePosition(p.pid)?.takeIf { resetAt == null || it.lastVisitTime > resetAt }
                                 if (history != null) {
                                     onRestoreScrollListState(history)
                                 }
                             }
                             
-                            if (!didRestore && isScrollMode) {
-                                scope.launch {
-                                    while (scrollListState.layoutInfo.totalItemsCount == 0) delay(20.milliseconds)
-                                    scrollListState.scrollToItem(if (isCatalogMode) 1 else 0)
-                                }
-                            }
+                            if (!didRestore) restoreStripImage(currentPage)
                         } else {
-                            if (isScrollMode) {
-                                scope.launch {
-                                    while (scrollListState.layoutInfo.totalItemsCount == 0) delay(20.milliseconds)
-                                    scrollListState.scrollToItem(if (isCatalogMode) 1 else 0)
-                                }
-                            }
+                            restoreStripImage(currentPage)
                         }
                     }
-                    passiveImageIndex = if (newerText != null || savedImage?.anchor != null) currentPage else null
+                    if (resetAt != null && savedImage == null && newerText == null) {
+                        suppressedChapterPosition = sourcePage to currentPage
+                    }
+                    passiveImageIndex = if (smartMode && (newerText != null || savedImage?.anchor != null)) currentPage else null
                     startFromLastPage = false
                     restoreHistoryForActiveThread = false
                     isLoadingImages = false
@@ -659,45 +746,58 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    var lastCapturedAt by remember { mutableLongStateOf(0L) }
-    var lastSmartSnapshot by remember(activeTid) { mutableStateOf<ReadHistoryRepository.ImageReadingHistory?>(null) }
+    var lastImageSnapshot by remember(accountRevision, activeTid) { mutableStateOf<ReadHistoryRepository.ImageReadingHistory?>(null) }
     val currentHistorySaver by rememberUpdatedState {
-        if ((isMangaForum || isCatalogMode) && actualImageList.isNotEmpty() && !restoreHistoryForActiveThread && pendingScrollRestore == null && passiveImageIndex != currentPage) {
+        if (suppressedChapterPosition != (sourcePage to currentPage) &&
+            (isMangaForum || isCatalogMode) && actualImageList.isNotEmpty() && !restoreHistoryForActiveThread && pendingScrollRestore == null && passiveImageIndex != currentPage) {
             val isScroll = readingMode == ReadingMode.SCROLL_CONTINUOUS || readingMode == ReadingMode.SCROLL_GAP
-            val finalIdx = if (isScroll) scrollListState.firstVisibleItemIndex else null
-            val finalOffset = if (isScroll) scrollListState.firstVisibleItemScrollOffset else null
-            val snapshotPage = finalIdx?.let { if (isCatalogMode) it - 1 else it } ?: currentPage
+            val first = if (isScroll) scrollListState.layoutInfo.visibleItemsInfo.firstOrNull {
+                localStripIndex(it.key, activeTid, sourcePage) != null
+            } else null
+            val firstPage = first?.let { localStripIndex(it.key, activeTid, sourcePage) }
+            val finalIdx = firstPage?.plus(if (isCatalogMode) 1 else 0)
+            // A negative offset preserves the sliver of the previous segment above this chapter.
+            val finalOffset = first?.let { scrollListState.layoutInfo.viewportStartOffset - it.offset }
+            val snapshotPage = currentPage
             val total = actualImageList.size
             val titleSnap = activeTitle
-            val displayPage = snapshotPage.coerceIn(minPage(), maxPage())
+            val displayPage = snapshotPage.coerceIn(0, actualImageList.lastIndex.coerceAtLeast(0))
             passiveImageIndex = null
+            suppressedChapterPosition = null
             val activeTidSnap = activeTid
             val postIdSnap = actualPostId
-            val observedAt = maxOf(currentTimeMillis(), lastCapturedAt + 1)
-            lastCapturedAt = observedAt
+            val observedAt = nextMangaObservation()
             val imageAnchor = imageFloors.getOrNull(snapshotPage.coerceIn(0, total.coerceAtLeast(1) - 1))?.let {
                 ReadHistoryRepository.ImageAnchor(it.postId, it.sourceId, it.occurrence, sourcePage, sourceAuthor)
             }
-            val smartSnapshot = if (smartMode && postIdSnap != null && imageAnchor != null) {
+            val imageSnapshot = if (isCatalogMode && postIdSnap != null && imageAnchor != null) {
                 ReadHistoryRepository.ImageReadingHistory(postIdSnap, activeTidSnap, snapshotPage.coerceIn(0, total - 1),
                     total, finalIdx, finalOffset, observedAt, imageAnchor)
             } else null
-            val unchanged = smartSnapshot != null && lastSmartSnapshot?.let {
-                it.copy(lastVisitTime = observedAt) == smartSnapshot
+            val unchanged = imageSnapshot != null && lastImageSnapshot?.let {
+                it.copy(lastVisitTime = observedAt) == imageSnapshot
             } == true
-            if (smartSnapshot != null && !unchanged) lastSmartSnapshot = smartSnapshot
+            if (imageSnapshot != null && !unchanged) lastImageSnapshot = imageSnapshot
             val capturedSourcePage = sourcePage
             val capturedSourcePages = sourcePageCount
+            val capturedRevision = accountRevision
             val capturedOwner = authRepository.currentUser()?.uid
             val tagPageSnap = currentTagPage
             val currentCoverSnap = (actualImageList.getOrNull(1) ?: actualImageList.getOrNull(0))
                 ?.takeUnless(MissingThreadImage::isReaderUri)
             
-            if (!unchanged) appTaskManager.launch(
-                key = AppTaskKey("reader-history:${activeTidSnap.value}"),
-                duplicatePolicy = AppTaskDuplicatePolicy.AllowParallel,
-                instanceId = "${tagPageSnap}:${snapshotPage}:${currentTimeMillis()}",
-            ) {
+            suspend fun persistSnapshot() {
+                if (authRepository.currentUser()?.uid != capturedOwner || UserStore.accountRevisions.value != capturedRevision) return
+                if ((chapterMarkTimes.value[activeTidSnap] ?: 0L) >= observedAt) return
+                if (smartMode && fid != null && capturedOwner != null &&
+                    (smartCatalog.chapterProgress(capturedOwner, fid, activeTidSnap)?.observedAt ?: 0L) >= observedAt) return
+                val latestCatalog = when {
+                    tagId != null -> historyRepo.getTagMangaReaderModeHistoryPosition(tagId)
+                    rssSubscriptionId != null -> historyRepo.getRssSearchReaderModeHistoryPosition(rssSubscriptionId)
+                    else -> null
+                }
+                if (imageSnapshot != null) historyRepo.saveImagePosition(imageSnapshot)
+                if (latestCatalog != null && latestCatalog.lastVisitTime > observedAt) return
                 if (tagId != null && tagName != null) {
                     val finalCover = if (total == 0) {
                         historyRepo.getTagMangaReaderModeHistoryPosition(tagId)?.coverUrl
@@ -725,7 +825,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             coverUrl = finalCover,
                         )
                     )
-                    syncTagMangaProgress(activeTidSnap, titleSnap, snapshotPage.coerceIn(0, (total - 1).coerceAtLeast(0)), total.coerceAtLeast(1))
+                    syncTagMangaProgress(activeTidSnap, titleSnap, displayPage, total, capturedSourcePage, capturedSourcePages)
                 } else if (rssSubscriptionId != null && catalogTitle != null) {
                     val finalCover = if (total == 0) {
                         historyRepo.getRssSearchReaderModeHistoryPosition(rssSubscriptionId)?.coverUrl
@@ -754,10 +854,10 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             coverUrl = finalCover,
                         )
                     )
-                    syncTagMangaProgress(activeTidSnap, titleSnap, snapshotPage.coerceIn(0, (total - 1).coerceAtLeast(0)), total.coerceAtLeast(1))
+                    syncTagMangaProgress(activeTidSnap, titleSnap, displayPage, total, capturedSourcePage, capturedSourcePages)
                 } else if (isMangaForum && postIdSnap != null && total > 0) {
-                    historyRepo.saveImagePosition(
-                        smartSnapshot ?: ReadHistoryRepository.ImageReadingHistory(
+                    if (imageSnapshot == null) historyRepo.saveImagePosition(
+                        ReadHistoryRepository.ImageReadingHistory(
                             postId = postIdSnap,
                             threadId = activeTidSnap,
                             pageIndex = snapshotPage.coerceIn(0, total - 1),
@@ -771,9 +871,16 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     if (smartMode && fid != null && capturedOwner != null && authRepository.currentUser()?.uid == capturedOwner) {
                         smartCatalog.recordVisit(capturedOwner, fid, activeTidSnap, observedAt, capturedSourcePage, capturedSourcePages,
                             snapshotPage.coerceIn(0, total - 1), total)
-                        comicProgressRevision++
+                        withContext(Dispatchers.Main.immediate) { comicProgressRevision++ }
                     }
                 }
+            }
+            if (!unchanged) appTaskManager.launch(
+                key = AppTaskKey("reader-history:${activeTidSnap.value}"),
+                duplicatePolicy = AppTaskDuplicatePolicy.AllowParallel,
+                instanceId = "${tagPageSnap}:${snapshotPage}:${observedAt}",
+            ) {
+                withMangaHistory { persistSnapshot() }
             }
         }
     }
@@ -795,7 +902,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    LaunchedEffect(activeTid, currentPage, currentTagPage) {
+    LaunchedEffect(activeTid, sourcePage, currentPage, currentTagPage) {
         delay(2000.milliseconds)
         currentHistorySaver()
     }
@@ -826,33 +933,32 @@ internal fun IImageReaderScreen.RenderImageReader() {
         clearPageDrag()
     }
 
-    DisposableEffect(activeTid, readingMode, actualImageList) {
+    DisposableEffect(readingMode, accountRevision) {
         onDispose { cancelPageDrag() }
     }
 
     LaunchedEffect(readingMode) {
         if (isScrollMode && actualImageList.isNotEmpty() && !restoreHistoryForActiveThread && pendingScrollRestore == null) {
-            val targetIndex = if (isCatalogMode) currentPage.coerceAtLeast(0) + 1 else currentPage.coerceAtLeast(0)
-            if (targetIndex >= 0) {
-                while (scrollListState.layoutInfo.totalItemsCount == 0 && actualImageList.isNotEmpty()) {
-                    delay(20.milliseconds)
-                }
-                scrollListState.scrollToItem(targetIndex)
-            }
+            restoreStripImage(currentPage)
         }
     }
 
     // Wait until the visible image has succeeded before giving adjacent pages network slots.
-    val accountRevision by UserStore.accountRevisions.collectAsState()
     var displayedImage by remember(activeTid, sourcePage, accountRevision) { mutableStateOf<String?>(null) }
     LaunchedEffect(activeTid, sourcePage, actualImageList, isScrollMode, accountRevision) {
         if (isScrollMode) return@LaunchedEffect
         val imageLoader = SingletonImageLoader.get(platformContext)
         val jobs = mutableMapOf<String, kotlinx.coroutines.Job>()
-        snapshotFlow { currentPage to displayedImage }.collect { (page, displayed) ->
-            val visible = actualImageList.getOrNull(page) ?: return@collect
-            val neighbors = listOfNotNull(actualImageList.getOrNull(page + 1), actualImageList.getOrNull(page - 1))
-                .distinct().filter { it != visible && !MissingThreadImage.isReaderUri(it) }
+        snapshotFlow {
+            val page = currentPage
+            val adjacent = listOfNotNull(
+                if (page == actualImageList.lastIndex) nextSegment?.images?.firstOrNull() else actualImageList.getOrNull(page + 1),
+                if (page == 0) previousSegment?.images?.lastOrNull() else actualImageList.getOrNull(page - 1),
+            )
+            Triple(actualImageList.getOrNull(page), displayedImage, adjacent)
+        }.collect { (visible, displayed, adjacent) ->
+            if (visible == null) return@collect
+            val neighbors = adjacent.distinct().filter { it != visible && !MissingThreadImage.isReaderUri(it) }
             // A preload that becomes the visible image still owns its in-flight network request.
             for (url in jobs.keys.toList()) {
                 if (url != visible && url !in neighbors) jobs.remove(url)?.cancel()
@@ -866,6 +972,124 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 }
             }
         }
+    }
+
+    fun requestNeighbor(forward: Boolean) {
+        if (forward && (nextRequest == 0 || nextError != null)) nextRequest++
+        if (!forward && (previousRequest == 0 || previousError != null)) previousRequest++
+    }
+
+    if (isCatalogMode && actualImageList.isNotEmpty()) for (forward in listOf(false, true)) key(forward) {
+        val step = if (forward) 1 else -1
+        val withinThread = sourcePage + step in 1..sourcePageCount && !(if (forward) exhaustedAfter else exhaustedBefore)
+        val known = if (withinThread) activeThread else if (forward) nextChapter else previousChapter
+        val catalogPage = if (withinThread || known != null) currentTagPage else (if (forward) afterCatalog else beforeCatalog) ?: currentTagPage
+        val available = if (forward) hasNextChapter else hasPrevChapter
+        LaunchedEffect(activeTid, sourcePage, sourceAuthor, accountRevision, withinThread, known?.tid, known?.author?.uid, catalogPage, emptyChapters.size, available) {
+            val owner = activeTid
+            val ownerPage = sourcePage
+            val ownerRevision = accountRevision
+            val retained = if (forward) nextSegment else previousSegment
+            // A promoted segment already knows the actual image on its return path, even across text-only pages.
+            if (available && retained != null && withinThread && retained.tid != owner) {
+                if (forward) exhaustedAfter = true else exhaustedBefore = true
+                return@LaunchedEffect
+            }
+            if (available && retained != null && retained.catalogPage == catalogPage &&
+                (known == null || known.tid == retained.tid) &&
+                (!withinThread || (retained.page - ownerPage) * step > 0)) return@LaunchedEffect
+            if (forward) { nextSegment = null; nextError = null }
+            else { previousSegment = null; previousError = null }
+            if (!available) return@LaunchedEffect
+            var lastAttempt = -1
+            snapshotFlow {
+                val demand = if (forward) nextRequest else previousRequest
+                val near = if (forward) currentPage >= actualImageList.lastIndex - 1 else currentPage <= 1
+                (demand > 0 || near && displayedImage != null && displayedImage == actualImageList.getOrNull(currentPage)) to demand
+            }.collect { (needed, demand) ->
+                if (!needed || lastAttempt == demand || (if (forward) nextSegment else previousSegment) != null) return@collect
+                lastAttempt = demand
+                if (forward) nextError = null else previousError = null
+                try {
+                    val chapters = if (catalogPage == currentTagPage) currentThreads else
+                        loadedThreadsByPage[catalogPage] ?: run {
+                            val catalog = loadCatalogPage(catalogPage, preferCache = true) ?: error(i18n("無法載入閱讀目錄"))
+                            currentTagTotalPages = catalog.pageNav?.totalPages ?: currentTagTotalPages
+                            catalog.threadSummaries.distinctBy { it.tid }.also { loadedThreadsByPage[catalogPage] = it }
+                        }
+                    // Refreshed catalog pages can overlap the page the reader just left.
+                    val chapter = known ?: (if (forward) chapters else chapters.asReversed()).firstOrNull { candidate ->
+                        candidate.tid !in emptyChapters && candidate.tid !in catalogIds
+                    }
+                        ?: return@collect // An overlapping/empty catalog page will advance the candidate on recomposition.
+                    val segment = loadMangaSegment(chapter, catalogPage, chapters,
+                        firstPage = if (withinThread) ownerPage + step else 1,
+                        fromEnd = !withinThread && !forward, forward = forward, newThread = !withinThread,
+                        sourceAuthor = if (withinThread) sourceAuthor else chapter.author?.uid.takeIf { smartMode },
+                        tagId = tagId, subscriptionId = rssSubscriptionId, offline = offlineOnly,
+                        downloads = downloadRepository, threads = threadRepository, errorMessage = { errorMessages.resolve(it) },
+                        awaitFurtherPages = {
+                            // A long discussion may contain many replies without a manga image.
+                            snapshotFlow { if (forward) nextRequest else previousRequest }.first { it > 0 }
+                        })
+                    if (activeTid == owner && sourcePage == ownerPage && UserStore.accountRevisions.value == ownerRevision) {
+                        if (segment == null && withinThread) {
+                            if (forward) exhaustedAfter = true else exhaustedBefore = true
+                        } else if (segment == null) {
+                            // Further cross-thread probes require a deliberate turn at the boundary.
+                            snapshotFlow { if (forward) nextRequest else previousRequest }.first { it > 0 }
+                            emptyChapters = emptyChapters + chapter.tid
+                        } else if (forward) nextSegment = segment else previousSegment = segment
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // A swipe joining an in-flight preload is still the same attempt.
+                    lastAttempt = if (forward) nextRequest else previousRequest
+                    val message = error.message ?: i18n("圖片載入失敗")
+                    if (forward) nextError = message else previousError = message
+                }
+            }
+        }
+    }
+
+    fun commitNeighbor(forward: Boolean, imageIndex: Int): Boolean {
+        val incoming = (if (forward) nextSegment else previousSegment) ?: return false
+        if (imageIndex !in incoming.images.indices) return false
+        val incomingFirst = scrollListState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull {
+            localStripIndex(it.key, incoming.tid, incoming.page)
+        }
+        stripHead = headFor(incomingFirst ?: imageIndex)
+        separatorForward = null
+        currentHistorySaver()
+        val outgoing = MangaSegment(activeTid, sourcePage, sourcePageCount, sourceAuthor,
+            actualImageList, imageFloors, actualPostId, currentTagPage, currentThreads, isDownloadedTagChapter)
+        previousSegment = if (forward) outgoing else null
+        nextSegment = if (forward) null else outgoing
+        previousError = null
+        nextError = null
+        previousRequest = 0
+        nextRequest = 0
+        pendingScrollRestore = null
+        passiveImageIndex = null
+        restoreHistoryForActiveThread = false
+        startFromLastPage = false
+        skipTextAnchor = false
+        if (currentTagPage != incoming.catalogPage) currentThreads = incoming.chapters
+        currentTagPage = incoming.catalogPage
+        adopted = incoming
+        activeTid = incoming.tid
+        sourceAuthor = incoming.author
+        sourcePage = incoming.page
+        sourcePageCount = incoming.pageCount
+        actualImageList = incoming.images
+        actualPostId = incoming.postId
+        imageFloors = incoming.floors
+        isDownloadedTagChapter = incoming.downloadedChapter
+        isLoadingImages = false
+        currentPage = imageIndex
+        snapNextTransition = true
+        return true
     }
 
     /** Reset zoom with animation */
@@ -883,9 +1107,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
     
-    // Scroll Mode boundary jumper accumulator
-    var scrollOverscrollY by remember { mutableFloatStateOf(0f) }
-
     fun prepareChapterSwitch(
         forward: Boolean,
         startAtLastPage: Boolean = false,
@@ -893,12 +1114,21 @@ internal fun IImageReaderScreen.RenderImageReader() {
         resumeTarget: Boolean = false,
     ) {
         currentHistorySaver()
+        adopted = null
+        stripHead = 0
+        separatorForward = null
+        previousSegment = null
+        nextSegment = null
+        previousError = null
+        nextError = null
+        previousRequest = 0
+        nextRequest = 0
         pendingScrollRestore = null
         passiveImageIndex = null
         skipTextAnchor = false
         cancelPageDrag()
         snapNextTransition = false
-        scrollOverscrollY = 0f
+        userScrollingStrip = false
         restoreHistoryForActiveThread = resumeTarget
         startFromLastPage = startAtLastPage
         pageTurnDirection = if (forward) 1 else -1
@@ -907,12 +1137,88 @@ internal fun IImageReaderScreen.RenderImageReader() {
         actualImageList = emptyList()
         actualPostId = null
         resetZoom()
-        if (isScrollMode) {
-            scope.launch { scrollListState.scrollToItem(0) }
+    }
+
+    var stripTurnDestination by remember { mutableStateOf<Triple<ThreadId, Int, Int>?>(null) }
+    var pendingPageTurn by remember(activeTid, sourcePage, readingMode, currentPage) { mutableStateOf<Boolean?>(null) }
+
+    fun neighborImageIndex(forward: Boolean): Int? {
+        val segment = (if (forward) nextSegment else previousSegment) ?: return null
+        return if (segment.images.isEmpty()) null else if (forward) 0 else segment.images.lastIndex
+    }
+
+    fun isSeparatorPage(page: Int) = page == -1 && hasSeparator(false) || page == actualImageList.size && hasSeparator(true)
+    fun canPreviewPage(page: Int): Boolean {
+        if (page in actualImageList.indices || isSeparatorPage(page)) return true
+        val forward = page >= actualImageList.size
+        val edge = if (forward) actualImageList.size else -1
+        val neighborPage = if (hasSeparator(forward)) edge + (if (forward) 1 else -1) else edge
+        return page == neighborPage && neighborImageIndex(forward) != null
+    }
+    fun commitPreviewPage(page: Int): Boolean {
+        if (isSeparatorPage(page)) {
+            separatorForward = page >= actualImageList.size
+            return true
+        }
+        if (page in actualImageList.indices) {
+            separatorForward = null
+            currentPage = page
+            return true
+        }
+        val forward = page >= actualImageList.size
+        val index = neighborImageIndex(forward) ?: return false
+        return commitNeighbor(forward, index)
+    }
+
+    @Composable
+    fun ChapterCard(forward: Boolean) {
+        val neighbor = if (forward) nextSegment else previousSegment
+        val title = neighbor?.let { part -> part.chapters.firstOrNull { it.tid == part.tid }?.title }
+        InterstitialCard(
+            prevTitle = if (forward) activeTitle else title, nextTitle = if (forward) title else activeTitle,
+            isPrev = !forward, isEnd = neighbor == null, readingMode = readingMode,
+        )
+    }
+
+    fun waitForNeighbor(forward: Boolean) {
+        val hasNeighbor = if (forward) hasNextChapter else hasPrevChapter
+        if ((!hasNeighbor && !awaitingCatalog) || actualImageList.isEmpty()) return
+        pendingPageTurn = forward
+        if (isScrollMode && neighborImageIndex(forward) == null) {
+            scrollListState.requestScrollToItem(if (forward) stripIndex(actualImageList.size) else 0)
+        }
+        if ((if (forward) nextError else previousError) == null) requestNeighbor(forward)
+    }
+
+    LaunchedEffect(pendingPageTurn, previousSegment, nextSegment, hasPrevChapter, hasNextChapter, awaitingCatalog, showOverlay, showCatalog, showSettings) {
+        val forward = pendingPageTurn ?: return@LaunchedEffect
+        if (showOverlay || showCatalog || showSettings || !awaitingCatalog && !(if (forward) hasNextChapter else hasPrevChapter) && !hasSeparator(forward)) {
+            pendingPageTurn = null
+            return@LaunchedEffect
+        }
+        if (!isScrollMode && hasSeparator(forward) && separatorForward == null) {
+            separatorForward = forward
+            pendingPageTurn = null
+            return@LaunchedEffect
+        }
+        val index = neighborImageIndex(forward) ?: return@LaunchedEffect
+        if (commitNeighbor(forward, index)) {
+            if (isScrollMode) stripTurnDestination = Triple(activeTid, sourcePage, index)
+            pendingPageTurn = null
+            snapNextTransition = true
+            resetZoom()
         }
     }
 
+    LaunchedEffect(stripTurnDestination, activeTid, sourcePage) {
+        val (tid, page, index) = stripTurnDestination ?: return@LaunchedEffect
+        if (tid == activeTid && page == sourcePage) restoreStripImage(index)
+        stripTurnDestination = null
+    }
+
     fun setReaderPage(page: Int) {
+        separatorForward = null
+        pendingPageTurn = null
         pendingScrollRestore = null
         cancelPageDrag()
         snapNextTransition = false
@@ -920,8 +1226,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
         currentPage = page
     }
 
-    fun sameChapterPreviewSide(targetPage: Int): Int {
-        val targetIsNext = targetPage > currentPage
+    fun pagePreviewSide(targetPage: Int): Int {
+        val targetIsNext = targetPage > pagerPosition()
         return if (isVerticalMode) {
             if (targetIsNext) 1 else -1
         } else if (isRtl) {
@@ -931,9 +1237,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    fun settleSameChapterDrag(targetPage: Int?, shouldCommit: Boolean) {
+    fun settlePageDrag(targetPage: Int?, shouldCommit: Boolean) {
         val axisSize = if (isVerticalMode) containerSize.height else containerSize.width
-        if (axisSize <= 0 || targetPage == null || targetPage !in actualImageList.indices) {
+        if (axisSize <= 0 || targetPage == null || !canPreviewPage(targetPage)) {
             cancelPageDrag()
             return
         }
@@ -943,15 +1249,16 @@ internal fun IImageReaderScreen.RenderImageReader() {
         pageAnimationOwner.launch(scope, onFinished = ::clearPageDrag) {
             val animation = Animatable(pageDragOffset)
             if (shouldCommit) {
-                val side = sameChapterPreviewSide(targetPage)
+                val side = pagePreviewSide(targetPage)
                 animation.animateTo(-side * axisSize.toFloat(), tween(180)) {
                     pageDragOffset = value
                 }
-                committedPageOverlay = targetPage
                 snapNextTransition = true
                 // Commit without cancelling our own frame handoff.
                 pageTurnDirection = 0
-                currentPage = targetPage
+                if (!commitPreviewPage(targetPage)) return@launch
+                committedPageOverlay = pagerPosition()
+                pageDragTarget = pagerPosition()
                 settlingCommitTarget = null
                 resetZoom()
                 // Let the snapped base content render beneath the already-visible preview.
@@ -961,66 +1268,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 animation.animateTo(0f, tween(180)) {
                     pageDragOffset = value
                 }
-            }
-        }
-    }
-
-    val launchNextChapter = {
-        if (isCatalogMode && !isLoadingImages && hasNextChapter) {
-            isLoadingImages = true
-            scope.launch {
-                if (smartMode && sourcePage < sourcePageCount) {
-                    prepareChapterSwitch(forward = true)
-                    sourcePage++
-                } else if (currentThreadIndex() >= 0 && currentThreadIndex() < currentThreads.lastIndex) {
-                    prepareChapterSwitch(forward = true)
-                    activeTid = currentThreads[currentThreadIndex() + 1].tid
-                } else if (currentTagPage < (currentTagTotalPages ?: 1)) {
-                    val pageToLoad = currentTagPage + 1
-                    val result = loadCatalogPage(pageToLoad, preferCache = true)
-                    if (result != null) {
-                        prepareChapterSwitch(forward = true)
-                        currentThreads = result.threadSummaries
-                        currentTagTotalPages = result.pageNav?.totalPages ?: currentTagTotalPages
-                        currentTagPage = pageToLoad
-                        if (currentThreads.isNotEmpty()) {
-                            activeTid = currentThreads.first().tid
-                        }
-                    } else {
-                        feedbackController.post(i18n("無法載入下一頁"))
-                    }
-                }
-                if (actualImageList.isNotEmpty()) isLoadingImages = false
-            }
-        }
-    }
-
-    val launchPrevChapter = {
-        if (isCatalogMode && !isLoadingImages && hasPrevChapter) {
-            isLoadingImages = true
-            scope.launch {
-                if (smartMode && sourcePage > 1) {
-                    prepareChapterSwitch(forward = false, startAtLastPage = true)
-                    sourcePage--
-                } else if (currentThreadIndex() > 0) {
-                    prepareChapterSwitch(forward = false, startAtLastPage = true)
-                    activeTid = currentThreads[currentThreadIndex() - 1].tid
-                } else if (currentTagPage > 1) {
-                    val pageToLoad = currentTagPage - 1
-                    val result = loadCatalogPage(pageToLoad, preferCache = true)
-                    if (result != null) {
-                        prepareChapterSwitch(forward = false, startAtLastPage = true)
-                        currentThreads = result.threadSummaries
-                        currentTagTotalPages = result.pageNav?.totalPages ?: currentTagTotalPages
-                        currentTagPage = pageToLoad
-                        if (currentThreads.isNotEmpty()) {
-                            activeTid = currentThreads.last().tid
-                        }
-                    } else {
-                        feedbackController.post(i18n("無法載入上一頁"))
-                    }
-                }
-                if (actualImageList.isNotEmpty()) isLoadingImages = false
             }
         }
     }
@@ -1059,21 +1306,22 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 isRtl = isRtl,
             )
             when (action) {
-                TouchAction.PREV -> {
+                TouchAction.PREV, TouchAction.NEXT -> {
+                    if (actualImageList.isEmpty()) return
+                    val forward = action == TouchAction.NEXT
+                    val target = pagerPosition() + if (forward) 1 else -1
                     if (isScrollMode) {
-                        if (currentPage == minPage() && hasPrevChapter) launchPrevChapter()
-                        return
+                        if (target !in actualImageList.indices) waitForNeighbor(forward)
+                    } else if (target in actualImageList.indices) {
+                        setReaderPage(target)
+                        resetZoom()
+                    } else if (canPreviewPage(target)) {
+                        cancelPageDrag()
+                        pageDragTarget = target
+                        settlePageDrag(target, shouldCommit = true)
+                    } else {
+                        waitForNeighbor(forward)
                     }
-                    if (currentPage > minPage()) { setReaderPage(currentPage - 1); resetZoom() }
-                    else if (currentPage == minPage() && hasPrevChapter) { launchPrevChapter() }
-                }
-                TouchAction.NEXT -> {
-                    if (isScrollMode) {
-                        if (currentPage == maxPage() && hasNextChapter) launchNextChapter()
-                        return
-                    }
-                    if (currentPage < maxPage()) { setReaderPage(currentPage + 1); resetZoom() }
-                    else if (currentPage == maxPage() && hasNextChapter) { launchNextChapter() }
                 }
                 TouchAction.MENU -> showOverlay = true
                 null -> {}
@@ -1082,6 +1330,33 @@ internal fun IImageReaderScreen.RenderImageReader() {
             showOverlay = !showOverlay
         }
     }
+
+    // Local function references compare equal even when they capture a different active page.
+    val latestSingleTap by rememberUpdatedState { x: Float, y: Float -> handleSingleTap(x, y) }
+    val latestPagerPosition by rememberUpdatedState { pagerPosition() }
+    val takeOverPageTurn by rememberUpdatedState {
+        val target = settlingCommitTarget
+        if (committedPageOverlay != null) {
+            clearPageDrag()
+        } else if (target != null) {
+            val previousPage = pagerPosition()
+            val previousTid = activeTid
+            val previousSource = sourcePage
+            val side = pagePreviewSide(target)
+            val axis = if (isVerticalMode) containerSize.height else containerSize.width
+            if (commitPreviewPage(target)) {
+                pageDragOffset = rebaseImagePageDragOffset(pageDragOffset, side, axis)
+                pageDragTarget = if (activeTid == previousTid && sourcePage == previousSource) previousPage
+                    else if (target > previousPage) -1 else actualImageList.size
+                settlingCommitTarget = null
+                snapNextTransition = true
+            } else clearPageDrag()
+        }
+    }
+    val latestCanPreview by rememberUpdatedState { page: Int -> canPreviewPage(page) }
+    val clearPendingPageTurn by rememberUpdatedState { pendingPageTurn = null }
+    val latestSettleDrag by rememberUpdatedState { page: Int?, commit: Boolean -> settlePageDrag(page, commit) }
+    val latestWaitForNeighbor by rememberUpdatedState { forward: Boolean -> waitForNeighbor(forward) }
 
     /** Handle double tap → animated zoom toggle */
     fun handleDoubleTap(tapOffset: Offset) {
@@ -1103,55 +1378,25 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    // Scroll Mode boundary jumper (Overscroll Chapter Jump)
-    val nestedScrollConnection = remember(activeTid, sourcePage, hasNextChapter, hasPrevChapter) {
+    val handleStripDrag by rememberUpdatedState { forward: Boolean ->
+        pendingScrollRestore = null
+        clearPendingPageTurn()
+        if (!restoreHistoryForActiveThread) {
+            stripForward = forward
+            userScrollingStrip = true
+            passiveImageIndex = null
+            if (forward && !scrollListState.canScrollForward && nextSegment == null && nextError == null) requestNeighbor(true)
+            if (!forward && !scrollListState.canScrollBackward) {
+                if (stripHead > 0) stripHead = (stripHead - STRIP_PREFIX_CHUNK).coerceAtLeast(0)
+                else if (previousSegment == null && previousError == null) requestNeighbor(false)
+            }
+        }
+    }
+    val stripScrollConnection = remember {
         object : NestedScrollConnection {
-            private val chapterAtStart = pageTransitionSerial
-            private var userScrolled = false
-
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) pendingScrollRestore = null
-                if (available.y > 0f && scrollListState.canScrollForward) scrollOverscrollY = 0f
-                if (available.y < 0f && scrollListState.canScrollBackward) scrollOverscrollY = 0f
+                if (source == NestedScrollSource.UserInput && available.y != 0f) handleStripDrag(available.y < 0)
                 return Offset.Zero
-            }
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    if (consumed.y != 0f && !restoreHistoryForActiveThread) {
-                        userScrolled = true
-                        passiveImageIndex = null
-                    }
-                    if (!scrollListState.canScrollForward && available.y < 0f) {
-                        scrollOverscrollY += available.y
-                        if (scrollOverscrollY < -100f && hasNextChapter) {
-                            scrollOverscrollY = 0f
-                            launchNextChapter()
-                        }
-                    } else if (!scrollListState.canScrollBackward && available.y > 0f) {
-                        scrollOverscrollY += available.y
-                        if (scrollOverscrollY > 100f && hasPrevChapter) {
-                            scrollOverscrollY = 0f
-                            launchPrevChapter()
-                        }
-                    } else {
-                        scrollOverscrollY = 0f
-                    }
-                } else {
-                    scrollOverscrollY = 0f
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (userScrolled && chapterAtStart == pageTransitionSerial) {
-                    userScrolled = false
-                    currentHistorySaver()
-                }
-                return Velocity.Zero
             }
         }
     }
@@ -1176,12 +1421,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     containerSize = it
                 }
                 // 1. Unified Tap Handler
-                .pointerInput(touchZoneLayout, reverseTouchZones, readingMode, actualImageList.size) {
+                .pointerInput(touchZoneLayout, reverseTouchZones, readingMode, activeTid, sourcePage, accountRevision) {
                     detectTapGestures(
                         onTap = { offset ->
                             val xFrac = offset.x / size.width.toFloat()
                             val yFrac = offset.y / size.height.toFloat()
-                            handleSingleTap(xFrac, yFrac)
+                            latestSingleTap(xFrac, yFrac)
                         },
                         onDoubleTap = { handleDoubleTap(it) },
                         onLongPress = {
@@ -1191,7 +1436,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     )
                 }
                 // 2. Swipe Handler for Single Page Mode
-                .pointerInput(readingMode, actualImageList.size) {
+                .pointerInput(readingMode, accountRevision) {
                     if (!isScrollMode) {
                         var dragAccX = 0f
                         var dragAccY = 0f
@@ -1200,26 +1445,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         var swipeVelocityTracker = VelocityTracker()
                         detectDragGestures(
                             onDragStart = {
+                                clearPendingPageTurn()
                                 pageAnimationOwner.cancel()
-                                if (committedPageOverlay != null) {
-                                    clearPageDrag()
-                                } else {
-                                    settlingCommitTarget?.let { target ->
-                                        // Honor the previous released swipe without jumping:
-                                        // swap base/preview and express the same position from
-                                        // the destination page before handling the next swipe.
-                                        val previous = currentPage
-                                        val axisSize = if (isVerticalMode) containerSize.height else containerSize.width
-                                        pageDragOffset = rebaseImagePageDragOffset(
-                                            pageDragOffset, sameChapterPreviewSide(target), axisSize,
-                                        )
-                                        pageDragTarget = previous
-                                        pageTurnDirection = 0
-                                        snapNextTransition = true
-                                        currentPage = target
-                                        settlingCommitTarget = null
-                                    }
-                                }
+                                // A second swipe starts on the destination of a released, committed turn.
+                                // This also applies when the destination belongs to a neighboring thread.
+                                takeOverPageTurn()
                                 dragAccX = if (isVerticalMode) 0f else pageDragOffset
                                 dragAccY = if (isVerticalMode) pageDragOffset else 0f
                                 gestureDragX = 0f
@@ -1228,55 +1458,31 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 isPageDragSettling = false
                             },
                             onDragEnd = {
-                                val sameChapterTarget = pageDragTarget
-                                var handledByPreviewAnimation = false
+                                val preview = pageDragTarget
                                 val axisSize = if (isVerticalMode) containerSize.height else containerSize.width
                                 val velocity = swipeVelocityTracker.calculateVelocity()
-                                // The inherited visual offset is not movement by this finger.
-                                val axisDrag = if (isVerticalMode) gestureDragY else gestureDragX
-                                val axisVelocity = if (isVerticalMode) velocity.y else velocity.x
                                 val dir = if (!isVerticalMode && isRtl) -1 else 1
-                                val effectiveDrag = axisDrag * dir
-                                val effectiveVelocity = axisVelocity * dir
-                                val distanceCommit = axisSize > 0 && abs(effectiveDrag) >= axisSize * 0.4f
-                                val velocityCommit = abs(effectiveVelocity) >= 1200f
-                                val shouldTurnPage = distanceCommit || velocityCommit
-                                val wantsNext = effectiveDrag < 0f || effectiveVelocity < -1200f
-                                val wantsPrev = effectiveDrag > 0f || effectiveVelocity > 1200f
-                                if (scaleAnim.value <= 1.05f) { // Only turn page if not zoomed in
-                                    if (shouldTurnPage && wantsNext) {
-                                        if (sameChapterTarget == currentPage + 1 && sameChapterTarget in actualImageList.indices) {
-                                            handledByPreviewAnimation = true
-                                            settleSameChapterDrag(sameChapterTarget, shouldCommit = true)
-                                        } else if (currentPage < maxPage()) {
-                                            handledByPreviewAnimation = true
-                                            setReaderPage(currentPage + 1)
-                                            resetZoom()
-                                        }
-                                        else if (currentPage == totalContentPages() && hasNextChapter) { launchNextChapter() }
-                                    } else if (shouldTurnPage && wantsPrev) {
-                                        if (sameChapterTarget == currentPage - 1 && sameChapterTarget in actualImageList.indices) {
-                                            handledByPreviewAnimation = true
-                                            settleSameChapterDrag(sameChapterTarget, shouldCommit = true)
-                                        } else if (currentPage > minPage()) {
-                                            handledByPreviewAnimation = true
-                                            setReaderPage(currentPage - 1)
-                                            resetZoom()
-                                        }
-                                        else if (currentPage == minPage() && hasPrevChapter) { launchPrevChapter() }
-                                    }
+                                val drag = (if (isVerticalMode) gestureDragY else gestureDragX) * dir
+                                val speed = (if (isVerticalMode) velocity.y else velocity.x) * dir
+                                val movement = when {
+                                    abs(speed) >= 1200f -> speed
+                                    axisSize > 0 && abs(drag) >= axisSize * 0.4f -> drag
+                                    else -> 0f
                                 }
-                                if (!handledByPreviewAnimation) {
-                                    if (sameChapterTarget != null) {
-                                        settleSameChapterDrag(sameChapterTarget, shouldCommit = false)
-                                    } else {
-                                        pageDragOffset = 0f
-                                        pageDragTarget = null
-                                    }
+                                val forward = movement < 0f
+                                val target = latestPagerPosition() + if (forward) 1 else -1
+                                val turn = movement != 0f && scaleAnim.value <= 1.05f
+                                if (turn && latestCanPreview(target)) {
+                                    if (preview != target) pageDragOffset = 0f
+                                    pageDragTarget = target
+                                    latestSettleDrag(target, true)
+                                } else {
+                                    if (turn) latestWaitForNeighbor(forward)
+                                    latestSettleDrag(preview, false)
                                 }
                             },
                             onDragCancel = {
-                                settleSameChapterDrag(pageDragTarget, shouldCommit = false)
+                                latestSettleDrag(pageDragTarget, false)
                             }
                         ) { change, dragAmount ->
                             if (scaleAnim.value <= 1.05f && !isPageDragSettling) {
@@ -1285,25 +1491,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 dragAccY += dragAmount.y
                                 gestureDragX += dragAmount.x
                                 gestureDragY += dragAmount.y
-                                val target = if (actualImageList.isNotEmpty() && currentPage in actualImageList.indices) {
-                                    if (isVerticalMode) {
-                                        when {
-                                            dragAccY < 0f && currentPage < actualImageList.lastIndex -> currentPage + 1
-                                            dragAccY > 0f && currentPage > 0 -> currentPage - 1
-                                            else -> null
-                                        }
-                                    } else {
-                                        val dir = if (isRtl) -1 else 1
-                                        val effectiveDrag = dragAccX * dir
-                                        when {
-                                            effectiveDrag < 0f && currentPage < actualImageList.lastIndex -> currentPage + 1
-                                            effectiveDrag > 0f && currentPage > 0 -> currentPage - 1
-                                            else -> null
-                                        }
-                                    }
-                                } else {
-                                    null
-                                }
+                                val effectiveDrag = if (isVerticalMode) dragAccY else dragAccX * if (isRtl) -1 else 1
+                                val target = when {
+                                    effectiveDrag == 0f -> null
+                                    effectiveDrag < 0f -> latestPagerPosition() + 1
+                                    else -> latestPagerPosition() - 1
+                                }?.takeIf(latestCanPreview)
                                 pageDragTarget = target
                                 pageDragOffset = if (target != null) {
                                     val rawOffset = if (isVerticalMode) dragAccY else dragAccX
@@ -1452,28 +1645,69 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 }
         ) {
             if (isScrollMode) {
-                LazyColumn(
-                    state = scrollListState,
-                    modifier = Modifier.fillMaxSize()
-                        .nestedScroll(nestedScrollConnection),
-                    verticalArrangement = Arrangement.Top,
-                ) {
-                    if (isCatalogMode) {
-                        item {
-                            Box(modifier = Modifier.clickable { if (hasPrevChapter) launchPrevChapter() }) {
-                                InterstitialCard(
-                                    item = ReaderItem.InterstitialItem(
-                                        prevTitle = prevThreadTitle,
-                                        nextTitle = activeTitle,
-                                        isEnd = !hasPrevChapter,
-                                        isPrev = true,
-                                        readingMode = readingMode
-                                    )
-                                )
+                val prev = previousSegment
+                val next = nextSegment
+                val beforeKey = "previous:${activeTid.value}:$sourcePage"
+                val afterKey = next?.let { "previous:${it.tid.value}:${it.page}" } ?: "next:${activeTid.value}:$sourcePage"
+                // A preceding scan re-enters composition on every backward drag. Reserve its
+                // measured height while Coil restores the painter so the gesture keeps its distance.
+                val scanHeights = remember(containerSize.width, accountRevision) { linkedMapOf<String, Int>() }
+                fun LazyListScope.segmentImages(tid: ThreadId, page: Int, urls: List<String>, first: Int, hasFollowing: Boolean) {
+                    val prefix = stripKeyPrefix(tid, page)
+                    val active = tid == activeTid && page == sourcePage
+                    items((urls.size - first).coerceAtLeast(0), key = { offset -> "$prefix${first + offset}" }) { offset ->
+                        val index = first + offset
+                        val url = urls[index]
+                        val target = pendingScrollRestore?.takeIf { active && it.first == index }
+                        var renderedHeight by remember(url) { mutableIntStateOf(0) }
+                        if (active && index == currentPage && renderedHeight > 0) {
+                            SideEffect { displayedImage = url }
+                        }
+                        if (target != null && renderedHeight != 0) {
+                            LaunchedEffect(target, renderedHeight, prev, previousError, hasPrevChapter) {
+                                if (pendingScrollRestore == target) {
+                                    if (target.second < 0 && hasPrevChapter && prev == null && previousError == null) {
+                                        requestNeighbor(false)
+                                        return@LaunchedEffect
+                                    }
+                                    if (renderedHeight > 0) {
+                                        scrollListState.requestScrollToItem(stripIndex(index), target.second.coerceAtMost(renderedHeight - 1))
+                                    }
+                                    pendingScrollRestore = null
+                                }
                             }
                         }
+                        ImageViewer(
+                            url = url,
+                            contentDescription = i18n("第{}頁", index + 1),
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier.fillMaxWidth(),
+                            cachedHeightPx = scanHeights[url] ?: scanHeights[actualImageList.getOrNull(currentPage)]
+                                ?: containerSize.height.takeIf { it > 0 },
+                            reuseCachedPainterWhileLoading = true,
+                            enableContextMenu = false,
+                            isDarkTheme = true,
+                            imageVerticalPadding = 0.dp,
+                            onRenderedHeightChanged = { height ->
+                                renderedHeight = height
+                                if (scanHeights.size >= STRIP_HEIGHT_CACHE_LIMIT && url !in scanHeights) {
+                                    scanHeights.remove(scanHeights.keys.first())
+                                }
+                                scanHeights[url] = height
+                            },
+                            onError = { _, _ -> renderedHeight = -1 },
+                            enableCrossfade = false,
+                        )
+                        if (readingMode == ReadingMode.SCROLL_GAP && (index < urls.lastIndex || hasFollowing)) {
+                            Spacer(Modifier.height(16.dp))
+                        }
                     }
-
+                }
+                LazyColumn(
+                    state = scrollListState,
+                    modifier = Modifier.fillMaxSize().nestedScroll(stripScrollConnection),
+                    verticalArrangement = Arrangement.Top,
+                ) {
                     if (actualImageList.isEmpty()) {
                         item {
                             Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
@@ -1501,68 +1735,64 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             }
                         }
                     } else {
-                        itemsIndexed(actualImageList, key = { index, url -> "${activeTid.value}:$index:$url" }) { index, url ->
-                            val listIndex = if (isCatalogMode) index + 1 else index
-                            val target = pendingScrollRestore?.takeIf { it.first == listIndex }
-                            var renderedHeight by remember { mutableIntStateOf(0) }
-                            if (target != null && renderedHeight != 0) {
-                                LaunchedEffect(target, renderedHeight) {
-                                    if (pendingScrollRestore == target) {
-                                        if (renderedHeight > 0) {
-                                            scrollListState.requestScrollToItem(listIndex, target.second.coerceAtMost(renderedHeight - 1))
-                                        }
-                                        pendingScrollRestore = null
-                                    }
-                                }
-                            }
-                            ImageViewer(
-                                url = url,
-                                contentDescription = i18n("第{}頁", index + 1),
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth(),
-                                // A short placeholder composes distant pages before the first image has dimensions.
-                                loadingPlaceholderModifier = Modifier.fillParentMaxHeight(),
-                                enableContextMenu = false,
-                                isDarkTheme = true,
-                                imageVerticalPadding = 0.dp,
-                                onRenderedHeightChanged = if (restoreHistoryForActiveThread || target != null) {
-                                    { renderedHeight = it }
-                                } else null,
-                                onError = if (restoreHistoryForActiveThread || target != null) {
-                                    { _, _ -> renderedHeight = -1 }
-                                } else null,
-                                enableCrossfade = false
-                            )
-                            if (readingMode == ReadingMode.SCROLL_GAP && index < actualImageList.lastIndex) {
-                                Spacer(Modifier.height(16.dp))
-                            }
+                        if (stripHead == 0 && prev != null) {
+                            segmentImages(prev.tid, prev.page, prev.images, (prev.images.size - STRIP_PREFIX_CHUNK).coerceAtLeast(0), hasFollowing = true)
                         }
-                    }
-
-                    if (isCatalogMode) {
-                        item {
-                            Spacer(Modifier.height(16.dp))
-                            Box(modifier = Modifier.clickable { if (hasNextChapter) launchNextChapter() }) {
-                                InterstitialCard(
-                                    item = ReaderItem.InterstitialItem(
-                                        prevTitle = activeTitle,
-                                        nextTitle = nextThreadTitle,
-                                        isEnd = !hasNextChapter,
-                                        isPrev = false,
-                                        readingMode = readingMode
-                                    )
-                                )
-                            }
+                        if (stripHead == 0 && isCatalogMode && hasLeadingStripItem()) item(key = beforeKey) {
+                            if (hasSeparator(false)) Box(Modifier.fillParentMaxSize()) { ChapterCard(false) }
+                            else StripNeighborStatus(previousError, { requestNeighbor(false) }, { showCatalog = true })
                         }
+                        segmentImages(activeTid, sourcePage, actualImageList, stripHead, hasFollowing = next != null)
+                        if (hasSeparator(true)) item(key = afterKey) { Box(Modifier.fillParentMaxSize()) { ChapterCard(true) } }
+                        else if (next == null && (hasNextChapter || awaitingCatalog)) item(key = afterKey) {
+                            StripNeighborStatus(nextError, { requestNeighbor(true) }, { showCatalog = true })
+                        }
+                        if (next != null) segmentImages(next.tid, next.page, next.images, 0, hasFollowing = false)
                     }
                 }
 
-                LaunchedEffect(scrollListState, actualImageList.size, activeTid) {
-                    snapshotFlow { scrollListState.firstVisibleItemIndex }
-                        .collect { index ->
-                            val adjustedIndex = if (isCatalogMode) index - 1 else index
-                            currentPage = adjustedIndex.coerceIn(minPage(), maxPage())
+                LaunchedEffect(activeTid, sourcePage, readingMode, prev, next, hasPrevChapter, hasNextChapter) {
+                    snapshotFlow {
+                        val layout = scrollListState.layoutInfo
+                        val visible = layout.visibleItemsInfo
+                        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+                        val first = visible.firstOrNull()
+                        val last = visible.lastOrNull()
+                        val selected = when {
+                            !isCatalogMode -> first
+                            !stripForward && !scrollListState.canScrollBackward -> first
+                            stripForward && !scrollListState.canScrollForward -> last
+                            else -> visible.lastOrNull { it.offset <= center } ?: first
                         }
+                        Triple(selected?.key, first?.key to last?.key, userScrollingStrip to scrollListState.isScrollInProgress)
+                    }.collect { (selected, edges, motion) ->
+                        if (motion.first && !restoreHistoryForActiveThread) {
+                            val previousIndex = prev?.let { localStripIndex(selected, it.tid, it.page) }
+                            val nextIndex = next?.let { localStripIndex(selected, it.tid, it.page) }
+                            val promoted = when {
+                                !stripForward && previousIndex != null -> commitNeighbor(false, previousIndex)
+                                stripForward && nextIndex != null -> commitNeighbor(true, nextIndex)
+                                else -> false
+                            }
+                            if (promoted) {
+                                if (!motion.second) userScrollingStrip = false
+                                return@collect
+                            }
+                            val localPage = when (selected) {
+                                beforeKey -> 0
+                                afterKey -> actualImageList.lastIndex
+                                else -> localStripIndex(selected, activeTid, sourcePage)
+                            }
+                            if (localPage != null && localPage in actualImageList.indices) currentPage = localPage
+                            localStripIndex(edges.first, activeTid, sourcePage)?.let { stripHead = headFor(it) }
+                            if (edges.first == beforeKey && prev == null && previousError == null) requestNeighbor(false)
+                            if (edges.second == afterKey && next == null && nextError == null) requestNeighbor(true)
+                            if (!motion.second) {
+                                userScrollingStrip = false
+                                currentHistorySaver()
+                            }
+                        }
+                    }
                 }
             } else {
                 @Composable
@@ -1572,86 +1802,75 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     showLoadingPlaceholder: Boolean = true,
                 ) {
                     Box(modifier = modifier) {
-                        when (page) {
-                            -1 -> InterstitialCard(
-                                item = ReaderItem.InterstitialItem(
-                                    prevTitle = prevThreadTitle,
-                                    nextTitle = activeTitle,
-                                    isEnd = !hasPrevChapter,
-                                    isPrev = true,
-                                    readingMode = readingMode
-                                )
-                            )
-                            totalContentPages() -> InterstitialCard(
-                                item = ReaderItem.InterstitialItem(
-                                    prevTitle = activeTitle,
-                                    nextTitle = nextThreadTitle,
-                                    isEnd = !hasNextChapter,
-                                    isPrev = false,
-                                    readingMode = readingMode
-                                )
-                            )
-                            else -> {
-                                if (actualImageList.isEmpty()) {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        if (isLoadingImages) {
-                                            CircularProgressIndicator(color = YamiboTheme.colors.brownPrimary)
-                                        } else {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Icon(
-                                                    imageVector = YamiboIcons.Book,
-                                                    contentDescription = null,
-                                                    tint = Color.White.copy(alpha = 0.5f),
-                                                    modifier = Modifier.size(48.dp)
-                                                )
-                                                Spacer(Modifier.height(16.dp))
-                                                Text(text = if (offlineOnly) i18n("此話尚無可離線閱讀的圖片") else i18n("沒有找到圖片"), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
-                                                Spacer(Modifier.height(16.dp))
-                                                OutlinedButton(
-                                                    onClick = { retryTrigger++ },
-                                                    colors = outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.8f))
-                                                ) {
-                                                    Text(i18n("重新載入"))
-                                                }
-                                            }
+                        if (actualImageList.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (isLoadingImages) {
+                                    CircularProgressIndicator(color = YamiboTheme.colors.brownPrimary)
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            imageVector = YamiboIcons.Book,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.5f),
+                                            modifier = Modifier.size(48.dp)
+                                        )
+                                        Spacer(Modifier.height(16.dp))
+                                        Text(text = if (offlineOnly) i18n("此話尚無可離線閱讀的圖片") else i18n("沒有找到圖片"), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+                                        Spacer(Modifier.height(16.dp))
+                                        OutlinedButton(
+                                            onClick = { retryTrigger++ },
+                                            colors = outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.8f))
+                                        ) {
+                                            Text(i18n("重新載入"))
                                         }
                                     }
-                                } else {
-                                    val imageUrl = actualImageList.getOrElse(page) { "" }
-                                    key(page, imageUrl, showLoadingPlaceholder) {
-                                        ImageViewer(
-                                            url = imageUrl,
-                                            onSuccess = { if (page == currentPage) displayedImage = imageUrl },
-                                            contentDescription = i18n("第{}頁", page + 1),
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize(),
-                                            fillContainer = true,
-                                            enableContextMenu = false,
-                                            isDarkTheme = true,
-                                            enableCrossfade = false,
-                                            showLoadingPlaceholder = showLoadingPlaceholder,
-                                            reuseCachedPainterWhileLoading = true,
-                                        )
-                                    }
                                 }
+                            }
+                        } else {
+                            if (isSeparatorPage(page)) {
+                                ChapterCard(page >= actualImageList.size)
+                                return@Box
+                            }
+                            val segment = when {
+                                page < 0 -> previousSegment
+                                page >= actualImageList.size -> nextSegment
+                                else -> null
+                            }
+                            val index = if (segment == null) page else if (page < 0) segment.images.lastIndex else 0
+                            val imageUrl = (segment?.images ?: actualImageList).getOrNull(index) ?: return@Box
+                            key(segment?.tid ?: activeTid, index, imageUrl, showLoadingPlaceholder) {
+                                ImageViewer(
+                                    url = imageUrl,
+                                    onSuccess = { if (segment == null && page == currentPage) displayedImage = imageUrl },
+                                    contentDescription = i18n("第{}頁", index + 1),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                    fillContainer = true,
+                                    enableContextMenu = false,
+                                    isDarkTheme = true,
+                                    enableCrossfade = false,
+                                    showLoadingPlaceholder = showLoadingPlaceholder,
+                                    reuseCachedPainterWhileLoading = true,
+                                )
                             }
                         }
                     }
                 }
 
+                val presentedPage = pagerPosition()
                 val dragTarget = pageDragTarget
                 val activeDragTarget = dragTarget?.takeIf {
                     hasPageDragOffset &&
-                        currentPage in actualImageList.indices &&
-                        it in actualImageList.indices &&
-                        (it != currentPage || committedPageOverlay == it) &&
+                        actualImageList.isNotEmpty() &&
+                        canPreviewPage(it) &&
+                        (it != presentedPage || committedPageOverlay == it) &&
                         containerSize != IntSize.Zero
                 }
                 Box(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
                         targetState = ImageReaderPageTarget(
                             threadId = activeTid.value,
-                            page = currentPage,
+                            page = presentedPage,
                             transitionSerial = pageTransitionSerial,
                             directionOverride = pageTurnDirection,
                             snap = snapNextTransition,
@@ -1703,11 +1922,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                         translationX = offset + side * containerSize.width
                                     }
                                 },
-                            showLoadingPlaceholder = false,
+                            showLoadingPlaceholder = activeDragTarget !in actualImageList.indices,
                         )
-                    } else if (committedPageOverlay != null && committedPageOverlay == currentPage) {
+                    } else if (committedPageOverlay != null && committedPageOverlay == presentedPage) {
                         SinglePageContent(
-                            page = currentPage,
+                            page = presentedPage,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .zIndex(2f),
@@ -1722,7 +1941,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
             if (actualImageList.isNotEmpty()) {
                 setReaderPage(0)
                 resetZoom()
-                if (isScrollMode) scrollListState.scrollToItem(if (isCatalogMode) 1 else 0)
+                restoreStripImage(0)
             }
         }
 
@@ -1743,6 +1962,15 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     .padding(bottom = 16.dp)
                     .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+
+        pendingPageTurn?.takeIf { !isScrollMode && !showOverlay }?.let { forward ->
+            PagerNeighborStatus(
+                forward = forward, failure = if (forward) nextError else previousError,
+                retry = { requestNeighbor(forward) },
+                openCatalog = { pendingPageTurn = null; showCatalog = true },
+                cancel = { pendingPageTurn = null }, modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
@@ -1771,10 +1999,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
             },
             onPageChange = { page ->
                 setReaderPage(page.coerceIn(0, actualImageList.lastIndex))
-                if (isScrollMode) {
-                    val targetIndex = if (isCatalogMode) currentPage + 1 else currentPage
-                    scope.launch { scrollListState.scrollToItem(targetIndex) }
-                }
+                restoreStripImage(currentPage)
                 resetZoom()
             },
             onDownload = if (smartMode && !offlineOnly) { { downloadSelection = true } } else null,
@@ -1815,7 +2040,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         offlineOnly = offlineOnly, fromModeSwitch = true,
                         offlinePage = if (offlineOnly) ThreadPageDownloadKey(activeTid.value, sourcePage, sourceAuthor?.value) else null,
                         initialPage = sourcePage,
-                        openingImage = lastSmartSnapshot))
+                        openingImage = lastImageSnapshot))
                     showOverlay = false
                 }
             }
@@ -1895,6 +2120,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 enter = EnterTransition.None,
                 exit = ExitTransition.None,
             ) {
+                val markOwner = if (smartMode) authRepository.currentUser()?.uid else null
                 TagCatalogPanel(
                     totalPages = currentTagTotalPages ?: 1,
                     smartDescending = smartDescending.takeIf { smartMode },
@@ -1907,11 +2133,40 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     currentThreadId = activeTid,
                     chapterStates = tagThreadChapterStates,
                     smartProgress = comicProgress,
-                    onMarkUnread = { thread ->
-                        val owner = authRepository.currentUser()?.uid
-                        if (owner != null && fid != null) scope.launch {
-                            smartCatalog.markUnread(owner, fid, thread.tid)
-                            comicProgressRevision++
+                    onSetSmartChapterRead = if (markOwner == null || fid == null) null else { thread, read ->
+                        val owner = markOwner
+                        val at = nextMangaObservation()
+                        val markRevision = accountRevision
+                        if (read) pendingUnread.remove(thread.tid) else pendingUnread[thread.tid] = at
+                        chapterMarkTimes.value = chapterMarkTimes.value + (thread.tid to at)
+                        if (!read && thread.tid == activeTid) {
+                            suppressedChapterPosition = sourcePage to currentPage
+                            lastImageSnapshot = null
+                        }
+                        appTaskManager.launch(
+                            key = AppTaskKey("reader-mark:${thread.tid.value}"),
+                            duplicatePolicy = AppTaskDuplicatePolicy.AllowParallel,
+                            instanceId = at.toString(),
+                        ) {
+                            withMangaHistory {
+                                if (authRepository.currentUser()?.uid != owner || UserStore.accountRevisions.value != markRevision ||
+                                    chapterMarkTimes.value[thread.tid] != at) return@withMangaHistory
+                                val old = smartCatalog.chapterProgress(owner, fid, thread.tid)
+                                if (old != null && old.observedAt > at) return@withMangaHistory
+                                val cleared = !read && old != null && old.imageCount > 0L &&
+                                    !smartCatalog.hasOtherChapterOwners(owner, fid, thread.tid) && run {
+                                        val visit = historyRepo.getImagePositionAt(thread.tid, old.observedAt)?.lastVisitTime
+                                            ?: smartCatalog.legacyImageVisit(owner, fid, thread.tid)
+                                        visit != null && historyRepo.deleteImagePositionAt(thread.tid, visit) { _, delete ->
+                                            smartCatalog.setRead(owner, fid, thread.tid, false, at, delete)
+                                        }
+                                    }
+                                if (!cleared) smartCatalog.setRead(owner, fid, thread.tid, read, at)
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                if (pendingUnread[thread.tid] == at) pendingUnread.remove(thread.tid)
+                                comicProgressRevision++
+                            }
                         }
                     },
                     onPageOrThreadClick = { page, targetThread ->
@@ -1920,14 +2175,17 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 scope.launch {
                                     val result = loadCatalogPage(page, preferCache = true)
                                     if (result != null) {
-                                        loadedThreadsByPage[page] = result.threadSummaries
+                                        loadedThreadsByPage[page] = result.threadSummaries.distinctBy { it.tid }
                                     }
                                 }
                             }
                         } else {
                             showCatalog = false
                             // Navigate to target thread by updating local state
-                            if (targetThread.tid != activeTid) {
+                            val targetState = tagThreadChapterStates[targetThread.tid.value.toLong()]
+                            val markedUnread = smartMode && (pendingUnread.containsKey(targetThread.tid) ||
+                                comicProgress[targetThread.tid.value.toLong()]?.let { it.imageCount == 0L && it.finished == 0L } == true)
+                            if (targetThread.tid != activeTid || markedUnread && suppressedChapterPosition != null) {
                                 val previousTagPage = currentTagPage
                                 val previousThreadIndex = currentThreadIndex()
                                 val pageThreads = loadedThreadsByPage[page] ?: currentThreads
@@ -1938,13 +2196,17 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                     targetThreadIndex >= 0 && previousThreadIndex >= 0 -> targetThreadIndex > previousThreadIndex
                                     else -> true
                                 }
-                                val targetStartPageIndex = tagThreadChapterStates[targetThread.tid.value.toLong()]
-                                    ?.lastPageIndex
+                                val targetStartPageIndex = targetState?.lastPageIndex
                                 prepareChapterSwitch(
                                     forward = movingForward,
                                     startPageIndex = targetStartPageIndex,
-                                    resumeTarget = smartMode,
+                                    resumeTarget = isCatalogMode,
                                 )
+                                if (activeTid == targetThread.tid) {
+                                    sourcePage = 1
+                                    sourceAuthor = targetThread.author?.uid.takeIf { smartMode }
+                                    retryTrigger++
+                                }
                                 activeTid = targetThread.tid
                                 if (page != previousTagPage) {
                                     currentTagPage = page

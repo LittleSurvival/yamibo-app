@@ -223,7 +223,8 @@ class MainActivity : ComponentActivity() {
             val diskCacheFactory = remember {
                 DiskCacheFactory(
                     dbFactory,
-                    cacheDirPath = context.cacheDir.absolutePath
+                    cacheDirPath = context.cacheDir.absolutePath,
+                    database = appDatabase,
                 )
             }
             

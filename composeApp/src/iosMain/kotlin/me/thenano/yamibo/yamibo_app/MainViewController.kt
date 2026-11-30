@@ -166,7 +166,7 @@ fun MainViewController() = ComposeUIViewController {
             true
         )
         val cacheDir = paths.first() as String
-        me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory(dbFactory, cacheDirPath = cacheDir) 
+        me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory(dbFactory, cacheDirPath = cacheDir, database = appDatabase)
     }
 
     val forumRepository = remember {
