@@ -203,6 +203,18 @@ internal class OperationRecordingReadHistoryRepository(
         }
     }
 
+    override suspend fun deleteImagePositionAt(tid: io.github.littlesurvival.dto.value.ThreadId, observedAt: Long, applyDelete: (() -> Unit) -> Unit): Boolean =
+        withContext(storageDispatcher) {
+            historyWriteMutex.withLock {
+                val image = delegate.getImagePositionAt(tid, observedAt) ?: return@withLock false
+                val deletion = draft("reading.image", image.postId.value.toString(), SyncOperationKind.Delete, image.fields())
+                recordAuthorizedDeleteBatch(listOf(deletion), "reading-history:selected-combined") {
+                    applyDelete { delegate.synchronousReaderPersistence().deleteCombinedHistoryBatchSynchronously(listOf(image)) }
+                }
+                true
+            }
+        }
+
     override suspend fun deleteCombinedHistoryBatch(items: List<ReadHistoryRepository.AnyReadingHistory>) =
         withContext(storageDispatcher) {
         historyWriteMutex.withLock {

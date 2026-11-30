@@ -231,7 +231,7 @@ fun RssSearchSubscriptionDetailScreen(
                     threadTitle = thread.title,
                     imageList = emptyList(),
                     initialPage = initialImagePage.coerceAtLeast(1),
-                    loadHistory = !isCompleted && threadHistory != null,
+                    loadHistory = !isCompleted && (threadHistory != null || threadState?.lastPageIndex != null),
                     authorId = thread.author?.uid,
                     rssSubscriptionId = subscriptionId,
                     rssTitle = currentTitle(),

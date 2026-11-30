@@ -296,6 +296,16 @@ class AndroidReadHistoryRepository(
     override suspend fun getLatestImagePosition(tid: ThreadId) =
         imageQueries.latestInThread(tid.value.toLong()).executeAsOneOrNull()?.toReaderPosition()
 
+    override suspend fun getImagePositionAt(tid: ThreadId, observedAt: Long) =
+        imageQueries.atObservation(tid.value.toLong(), observedAt).executeAsOneOrNull()?.toReaderPosition()
+
+    override suspend fun deleteImagePositionAt(tid: ThreadId, observedAt: Long, applyDelete: (() -> Unit) -> Unit): Boolean = db.transactionWithResult {
+        val id = tid.value.toLong()
+        if (imageQueries.atObservation(id, observedAt).executeAsOneOrNull() == null) return@transactionWithResult false
+        applyDelete { imageQueries.deleteAtObservation(id, observedAt) }
+        true
+    }
+
     private fun me.thenano.yamibo.yamibo_app.ImageReadingHistory.toReaderPosition(): ReadHistoryRepository.ImageReadingHistory {
         val anchor = imageQueries.getAnchor(postId, lastVisitTime).executeAsOneOrNull()
         return ReadHistoryRepository.ImageReadingHistory(

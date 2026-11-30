@@ -535,3 +535,60 @@ internal fun ReaderCatalogPanel(
         }
     }
 }
+
+@Composable
+internal fun CatalogBookMarkActionDialog(
+    bookmarked: Boolean = false,
+    read: Boolean,
+    hasProgress: Boolean,
+    onDismiss: () -> Unit,
+    onToggleBookMark: (() -> Unit)? = null,
+    onMarkRead: () -> Unit,
+    onMarkUnread: () -> Unit,
+    onClearHistory: (() -> Unit)? = null,
+) {
+    val colors = YamiboTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(i18n("閱讀標記"), color = colors.textStrong) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onToggleBookMark != null) {
+                    CatalogActionRow(if (bookmarked) i18n("移除書籤") else i18n("新增書籤"), onToggleBookMark)
+                }
+                if (hasProgress) {
+                    CatalogActionRow(i18n("標為已讀"), onMarkRead)
+                    CatalogActionRow(i18n("標為未讀"), onMarkUnread)
+                } else {
+                    CatalogActionRow(
+                        if (read) i18n("標為未讀") else i18n("標為已讀"),
+                        if (read) onMarkUnread else onMarkRead,
+                    )
+                }
+                if (onClearHistory != null) CatalogActionRow(i18n("清除全部閱讀紀錄"), onClearHistory)
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(i18n("取消"), color = colors.textStrong) }
+        },
+        containerColor = colors.creamSurface,
+    )
+}
+
+@Composable
+private fun CatalogActionRow(text: String, onClick: () -> Unit) {
+    val colors = YamiboTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = colors.creamBackground,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            color = colors.textDark,
+        )
+    }
+}

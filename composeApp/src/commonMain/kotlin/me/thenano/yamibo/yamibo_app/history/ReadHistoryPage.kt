@@ -118,7 +118,8 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                     tagName = topItem.tagName,
                     tagPage = topItem.tagPage,
                     tagThreads = emptyList(),
-                    initialPage = topItem.threadImagePageIndex + 1
+                    initialPage = topItem.threadImagePageIndex + 1,
+                    loadHistory = true
                 )
             )
             is ReadHistoryRepository.TagCatalogReadingHistory -> navigator.navigate(
@@ -145,6 +146,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                     authorId = null,
                     imageList = emptyList(),
                     initialPage = topItem.threadImagePageIndex + 1,
+                    loadHistory = true,
                     rssSubscriptionId = topItem.subscriptionId,
                     rssTitle = topItem.subscriptionTitle,
                     rssQuery = topItem.subscriptionQuery,

@@ -95,6 +95,7 @@ import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorCo
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadLoadingSkeleton
 import me.thenano.yamibo.yamibo_app.thread.image.*
 import me.thenano.yamibo.yamibo_app.thread.reader.components.CommentBanner
+import me.thenano.yamibo.yamibo_app.thread.reader.components.CatalogBookMarkActionDialog
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderCatalogPanel
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderDownloadSheet
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderOverlayMenu
@@ -5891,59 +5892,4 @@ private fun ThreadReaderProgressOverlay(
         visible = showHint,
         modifier = hintModifier,
     )
-}
-
-@Composable
-private fun CatalogBookMarkActionDialog(
-    bookmarked: Boolean,
-    read: Boolean,
-    hasProgress: Boolean,
-    onDismiss: () -> Unit,
-    onToggleBookMark: () -> Unit,
-    onMarkRead: () -> Unit,
-    onMarkUnread: () -> Unit,
-    onClearHistory: () -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(i18n("閱讀標記"), color = colors.textStrong) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CatalogActionRow(if (bookmarked) i18n("移除書籤") else i18n("新增書籤"), onToggleBookMark)
-                if (hasProgress) {
-                    CatalogActionRow(i18n("標為已讀"), onMarkRead)
-                    CatalogActionRow(i18n("標為未讀"), onMarkUnread)
-                } else {
-                    CatalogActionRow(
-                        if (read) i18n("標為未讀") else i18n("標為已讀"),
-                        if (read) onMarkUnread else onMarkRead,
-                    )
-                }
-                CatalogActionRow(i18n("清除全部閱讀紀錄"), onClearHistory)
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(i18n("取消"), color = colors.textStrong) }
-        },
-        containerColor = colors.creamSurface,
-    )
-}
-
-@Composable
-private fun CatalogActionRow(text: String, onClick: () -> Unit) {
-    val colors = YamiboTheme.colors
-    Surface(
-        onClick = onClick,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-        color = colors.creamBackground,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            color = colors.textDark,
-        )
-    }
 }

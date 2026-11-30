@@ -314,7 +314,7 @@ internal fun TagDetailScreen(
                     authorId = thread.author?.uid,
                     imageList = emptyList(),
                     initialPage = initialImagePage.coerceAtLeast(1),
-                    loadHistory = !isCompleted && threadHistory != null,
+                    loadHistory = !isCompleted && (threadHistory != null || threadState?.lastPageIndex != null),
                     tagId = tagId,
                     tagName = currentTagName,
                     tagThreads = threads,

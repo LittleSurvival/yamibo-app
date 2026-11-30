@@ -255,6 +255,13 @@ interface ReadHistoryRepository {
 
     suspend fun getLatestImagePosition(tid: ThreadId): ImageReadingHistory?
 
+    /** Rejoin a catalog position with the image snapshot saved by the same reader observation. */
+    suspend fun getImagePositionAt(tid: ThreadId, observedAt: Long): ImageReadingHistory? =
+        getLatestImagePosition(tid)?.takeIf { it.lastVisitTime == observedAt }
+
+    /** Run the caller's chapter reset with the matching snapshot deletion in the same database transaction. */
+    suspend fun deleteImagePositionAt(tid: ThreadId, observedAt: Long, applyDelete: (() -> Unit) -> Unit): Boolean = false
+
     /** Save or update a position for an image reading session */
     suspend fun saveImagePosition(history: ImageReadingHistory)
 
