@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.components.font.getFontFamily
+import me.thenano.yamibo.yamibo_app.components.theme.LocalYamiboColors
+import me.thenano.yamibo.yamibo_app.components.theme.resolveYamiboColors
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboSnackbarHost
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.systembars.SystemBarsScope
@@ -135,6 +137,7 @@ fun HomeScreenContent(
 }
 
 @Composable
+@OptIn(coil3.annotation.ExperimentalCoilApi::class)
 fun App() {
     val errorMessages = LocalForumErrorMessageResolver.current
     val downloads = LocalDownloadRepository.current
@@ -153,7 +156,10 @@ fun App() {
                 .components {
                     // Coil lazily retains this client for the singleton ImageLoader, allowing the
                     // in-memory WAF cookie to be reused without another app-level singleton.
-                    add(KtorNetworkFetcherFactory(httpClient = { HttpClientFactory.create() }))
+                    add(KtorNetworkFetcherFactory(
+                        httpClient = { HttpClientFactory.create() },
+                        concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() },
+                    ))
                     add(ArchivedImageFetcher)
                     add(SvgDecoder.Factory())
                 }
@@ -208,7 +214,8 @@ fun App() {
     val stack = navigator.stack
     val poppingIdx by navigator.poppingIndex
     val duration = 250
-    var completedPushTopId by remember { mutableStateOf(stack.lastOrNull()?.id) }
+    val pushSequence = navigator.pushSequence
+    var completedPushSequence by remember(navigator) { mutableLongStateOf(pushSequence) }
     val signReminder = rememberSaveable(
         saver = Saver<LaunchSignReminderState, Boolean>(
             save = { it.suppressed },
@@ -260,8 +267,11 @@ fun App() {
 
     AppLocaleProvider(appLanguage) {
         val rootTextStyle = LocalTextStyle.current
+        val scheme = appSettingsRepository.themeScheme.state()
+        val colors = remember(scheme) { resolveYamiboColors(scheme.toScheme()) }
         CompositionLocalProvider(
             LocalTextStyle provides rootTextStyle.copy(fontFamily = appFontFamily),
+            LocalYamiboColors provides colors,
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -275,21 +285,15 @@ fun App() {
                     priority = -1,
                 )
                 val topIndex = stack.lastIndex
-                val topId = stack.lastOrNull()?.id
                 val renderPreviousForPush =
                     navigator.lastAction == NavAction.Push &&
                         topIndex > 0 &&
-                        completedPushTopId != topId
+                        completedPushSequence != pushSequence
                 stack.forEachIndexed { index, navigatable ->
                     val isPopping = index == poppingIdx
                     val isTop = index == stack.lastIndex
                     val active = index == if (poppingIdx >= 0) poppingIdx - 1 else topIndex
-                    val isNewPush =
-                        navigator.lastAction == NavAction.Push &&
-                            isTop &&
-                            !isPopping &&
-                            topIndex > 0 &&
-                            completedPushTopId != navigatable.id
+                    val isNewPush = renderPreviousForPush && isTop && !isPopping
                     val shouldDraw =
                         isTop ||
                             isPopping ||
@@ -339,9 +343,9 @@ fun App() {
                                 navigator.completePop()
                             }
                         }
-                        if (isNewPush && visibleState.isIdle && visibleState.currentState && completedPushTopId != navigatable.id) {
-                            LaunchedEffect(navigatable.id) {
-                                completedPushTopId = navigatable.id
+                        if (isNewPush && visibleState.isIdle && visibleState.currentState) {
+                            LaunchedEffect(pushSequence) {
+                                completedPushSequence = pushSequence
                             }
                         }
                     }

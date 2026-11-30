@@ -1,5 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader
 
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import androidx.compose.runtime.Composable
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.value.ForumId
@@ -28,11 +29,15 @@ private data class ImageReaderRestorePayload(
     val authorId: Int? = null,
     val tagPage: Int? = null,
     val tagTotalPages: Int? = null,
+    val smartSeed: ThreadSummary? = null,
     val rssSubscriptionId: Long? = null,
     val rssTitle: String? = null,
     val rssQuery: String? = null,
     val rssPage: Int? = null,
     val rssTotalPages: Int? = null,
+    val offlineOnly: Boolean = false,
+    val offlinePage: ThreadPageDownloadKey? = null,
+    val fromModeSwitch: Boolean = false,
 )
 @RestorableScreenEntry
 class IImageReaderScreen(
@@ -40,7 +45,7 @@ class IImageReaderScreen(
     val postId: PostId?,
     val fid: ForumId?,
     val threadTitle: String,
-    private val imageList: List<String> = emptyList(),
+    internal val imageList: List<String> = emptyList(),
     val initialPage: Int = 1,
     val loadHistory: Boolean = false,
     
@@ -48,19 +53,27 @@ class IImageReaderScreen(
     val tagId: TagId? = null,
     val tagName: String? = null,
     val authorId: UserId? = null,
-    private val tagThreads: List<ThreadSummary>? = null,
+    internal val tagThreads: List<ThreadSummary>? = null,
     val tagPage: Int? = null,
     val tagTotalPages: Int? = null,
+
+    val smartSeed: ThreadSummary? = null,
+    internal val smartNeighbors: List<ThreadSummary> = emptyList(),
 
     // RSS Search Catalog Mode Fields:
     val rssSubscriptionId: Long? = null,
     val rssTitle: String? = null,
     val rssQuery: String? = null,
-    private val rssThreads: List<ThreadSummary>? = null,
+    internal val rssThreads: List<ThreadSummary>? = null,
     val rssPage: Int? = null,
     val rssTotalPages: Int? = null,
+    val offlineOnly: Boolean = false,
+    val offlinePage: ThreadPageDownloadKey? = null,
+    val fromModeSwitch: Boolean = false,
 ) : RestorableNavigatable {
-    override val id = buildId(tid.value, postId?.value, tagId?.value, rssSubscriptionId)
+    override val id = if (offlineOnly) buildId("download", tid.value, offlinePage?.stableId, tagId?.value, rssSubscriptionId)
+        else if (smartSeed != null) buildId("smart", fid?.value, tid.value)
+        else buildId(tid.value, postId?.value, tagId?.value, rssSubscriptionId)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(
@@ -77,37 +90,21 @@ class IImageReaderScreen(
             authorId = authorId?.value,
             tagPage = tagPage,
             tagTotalPages = tagTotalPages,
+            smartSeed = smartSeed,
             rssSubscriptionId = rssSubscriptionId,
             rssTitle = rssTitle,
             rssQuery = rssQuery,
             rssPage = rssPage,
             rssTotalPages = rssTotalPages,
+            offlineOnly = offlineOnly,
+            offlinePage = offlinePage,
+            fromModeSwitch = fromModeSwitch,
         ),
     )
 
     @Composable
     override fun Content() {
-        ImagesReaderScreen(
-            tid = tid,
-            postId = postId,
-            fid = fid,
-            threadTitle = threadTitle,
-            imageList = imageList,
-            initialPage = initialPage,
-            loadHistory = loadHistory,
-            tagId = tagId,
-            tagName = tagName,
-            authorId = authorId,
-            tagThreads = tagThreads,
-            tagPage = tagPage,
-            tagTotalPages = tagTotalPages,
-            rssSubscriptionId = rssSubscriptionId,
-            rssTitle = rssTitle,
-            rssQuery = rssQuery,
-            rssThreads = rssThreads,
-            rssPage = rssPage,
-            rssTotalPages = rssTotalPages,
-        )
+        RenderImageReader()
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IImageReaderScreen>(IImageReaderScreen::class) {
@@ -127,12 +124,16 @@ class IImageReaderScreen(
                 tagThreads = null,
                 tagPage = data.tagPage,
                 tagTotalPages = data.tagTotalPages,
+                smartSeed = data.smartSeed,
                 rssSubscriptionId = data.rssSubscriptionId,
                 rssTitle = data.rssTitle,
                 rssQuery = data.rssQuery,
                 rssThreads = null,
                 rssPage = data.rssPage,
                 rssTotalPages = data.rssTotalPages,
+                offlineOnly = data.offlineOnly,
+                offlinePage = data.offlinePage,
+                fromModeSwitch = data.fromModeSwitch,
             )
         }
     }

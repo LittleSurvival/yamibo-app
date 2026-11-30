@@ -1,13 +1,19 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
+
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -130,12 +136,19 @@ internal fun InterstitialCard(item: ReaderItem.InterstitialItem) {
 
 /** Chapter navigation panel for Tag */
 @Composable
-internal fun TagCatalogPanel(
+internal fun AnimatedVisibilityScope.TagCatalogPanel(
     totalPages: Int,
     loadedThreadsByPage: Map<Int, List<ThreadSummary>>,
     currentTagPage: Int,
     currentThreadId: ThreadId?,
     chapterStates: Map<Long, ChapterStateRepository.Entry> = emptyMap(),
+    smartProgress: Map<Long, me.thenano.yamibo.yamibo_app.SmartComicProgress> = emptyMap(),
+    onMarkUnread: (ThreadSummary) -> Unit = {},
+    smartDescending: Boolean? = null,
+    onReverse: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    loading: Boolean = false,
+    error: String? = null,
     onPageOrThreadClick: (Int, ThreadSummary?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -149,9 +162,11 @@ internal fun TagCatalogPanel(
         }
     }
 
-    // Scrim
+    val scrimOpacity by transition.animateFloat(transitionSpec = { tween(200) }) { state ->
+        if (state == EnterExitState.Visible) 0.5f else 0f
+    }
     Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(
+        modifier = Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = scrimOpacity) }.clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null
         ) { onDismiss() })
@@ -159,6 +174,10 @@ internal fun TagCatalogPanel(
     // Panel
     Box(
         modifier = Modifier.fillMaxWidth(0.8f).fillMaxHeight()
+            .animateEnterExit(
+                enter = slideInHorizontally(tween(250)) { -it } + fadeIn(tween(200)),
+                exit = slideOutHorizontally(tween(250)) { -it } + fadeOut(tween(200)),
+            )
             .background(colors.creamBackground, RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
     ) {
         Column {
@@ -180,6 +199,32 @@ internal fun TagCatalogPanel(
 
             HorizontalDivider(color = colors.brownPrimary.copy(alpha = 0.15f))
 
+            if (smartDescending != null) {
+                Row(modifier = Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YamiboActionChip(if (smartDescending) i18n("降冪") else i18n("升冪"), onReverse)
+                    YamiboActionChip(if (loading) i18n("載入中") else if (error != null) i18n("重試") else i18n("重新整理"),
+                        onRefresh, enabled = !loading)
+                }
+                if (error != null) Text(error, color = colors.textDark, modifier = Modifier.padding(12.dp))
+                val chapters = loadedThreadsByPage[1].orEmpty()
+                val ordered = remember(chapters, smartDescending) { if (smartDescending) chapters.asReversed() else chapters }
+                val active = remember(ordered, currentThreadId) { ordered.indexOfFirst { it.tid == currentThreadId } }
+                val listState = rememberLazyListState(initialFirstVisibleItemIndex = active.coerceAtLeast(0))
+                LaunchedEffect(smartDescending, chapters, currentThreadId) {
+                    if (active >= 0 && (listState.firstVisibleItemIndex != active || listState.firstVisibleItemScrollOffset != 0)) {
+                        listState.scrollToItem(active)
+                    }
+                }
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(ordered, key = { it.tid.value }) { thread ->
+                        CatalogChapterRow(thread, thread.tid == currentThreadId, null, smartProgress[thread.tid.value.toLong()],
+                            onMarkUnread = { onMarkUnread(thread) }) {
+                            onPageOrThreadClick(1, thread)
+                        }
+                    }
+                }
+                return@Column
+            }
             // Thread list
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(totalPages) { index ->
@@ -245,50 +290,8 @@ internal fun TagCatalogPanel(
                                 val pageThreads = loadedThreadsByPage[page] ?: emptyList()
                                 Column(modifier = Modifier.fillMaxWidth().background(colors.creamSurface)) {
                                     pageThreads.forEachIndexed { threadIndex, thread ->
-                                        val isCurrentThread = thread.tid == currentThreadId
-                                        val chapterState = chapterStates[thread.tid.value.toLong()]
-                                        val isRead = chapterState?.read == true
-                                        val progressText = chapterState?.chapterPageProgressLabel()
-                                        Surface(
-                                            color = if (isCurrentThread) colors.brownLight.copy(alpha = 0.15f) else colors.creamSurface,
-                                            onClick = { onPageOrThreadClick(page, thread) },
-                                            modifier = Modifier.fillMaxWidth().alpha(if (isRead) 0.6f else 1f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .let {
-                                                        if (isCurrentThread) {
-                                                            it.drawBehind {
-                                                                drawRect(
-                                                                    color = colors.brownPrimary,
-                                                                    size = size.copy(width = 4.dp.toPx())
-                                                                )
-                                                            }
-                                                        } else it
-                                                    }
-                                                    .padding(
-                                                        horizontal = 24.dp,
-                                                        vertical = if (isCurrentThread) 14.dp else 12.dp
-                                                    ),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = thread.title,
-                                                    color = if (isCurrentThread) colors.brownDeep else colors.textDark,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = if (isCurrentThread) FontWeight.Bold else FontWeight.Normal,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (!isRead && progressText != null) {
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        text = progressText,
-                                                        color = colors.orangeAccent,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                    )
-                                                }
-                                            }
+                                        CatalogChapterRow(thread, thread.tid == currentThreadId, chapterStates[thread.tid.value.toLong()]) {
+                                            onPageOrThreadClick(page, thread)
                                         }
                                         if (threadIndex < pageThreads.lastIndex) {
                                             HorizontalDivider(
@@ -304,6 +307,66 @@ internal fun TagCatalogPanel(
                         HorizontalDivider(color = colors.brownPrimary.copy(alpha = 0.15f))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogChapterRow(
+    thread: ThreadSummary,
+    isCurrentThread: Boolean,
+    chapterState: ChapterStateRepository.Entry?,
+    comic: me.thenano.yamibo.yamibo_app.SmartComicProgress? = null,
+    onMarkUnread: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val colors = YamiboTheme.colors
+    val isRead = comic?.finished == 1L || chapterState?.read == true
+    val progressText = comic?.let { "${it.imageIndex + 1}/${it.imageCount}" } ?: chapterState?.chapterPageProgressLabel()
+    Surface(
+        color = if (isCurrentThread) colors.brownLight.copy(alpha = 0.15f) else colors.creamSurface,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().alpha(if (isRead) 0.6f else 1f)
+    ) {
+        Row(
+            modifier = Modifier
+                .let {
+                    if (isCurrentThread) {
+                        it.drawBehind {
+                            drawRect(
+                                color = colors.brownPrimary,
+                                size = size.copy(width = 4.dp.toPx())
+                            )
+                        }
+                    } else it
+                }
+                .padding(
+                    horizontal = 24.dp,
+                    vertical = if (isCurrentThread) 14.dp else 12.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = thread.title,
+                color = if (isCurrentThread) colors.textStrong else colors.textDark,
+                fontSize = 14.sp,
+                fontWeight = if (isCurrentThread) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier.weight(1f)
+            )
+            if (isRead && onMarkUnread != null) {
+                TextButton(onClick = onMarkUnread, colors = ButtonDefaults.textButtonColors(contentColor = colors.brownPrimary)) {
+                    Text(i18n("標為未讀"))
+                }
+            }
+            if (!isRead && progressText != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = progressText,
+                    color = colors.orangeAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
     }

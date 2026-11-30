@@ -4,7 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -37,8 +40,11 @@ import me.thenano.yamibo.yamibo_app.util.imageErrorForDiagnostics
 import me.thenano.yamibo.yamibo_app.util.imageSourceForDiagnostics
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
+import org.jetbrains.compose.resources.painterResource
+import yamibo_app.composeapp.generated.resources.Res
+import yamibo_app.composeapp.generated.resources.image_icon
 
-val LocalReaderOverlayVisible = compositionLocalOf { false }
+val LocalReaderOverlayVisible = compositionLocalOf<() -> Boolean> { { false } }
 internal interface ReaderImagePainterCache {
     operator fun get(url: String): Painter?
     fun put(url: String, painter: Painter)
@@ -127,6 +133,7 @@ fun ImageViewer(
     maxRenderedHeight: Dp? = null,
     imageVerticalPadding: Dp = 1.dp,
     showLoadingPlaceholder: Boolean = true,
+    loadingPlaceholderModifier: Modifier = Modifier,
     suppressLoadingPlaceholderWhenCached: Boolean = false,
     reuseCachedPainterWhileLoading: Boolean = false,
     onRenderedHeightChanged: ((Int) -> Unit)? = null,
@@ -134,8 +141,9 @@ fun ImageViewer(
 ) {
     val missing = remember(url) { MissingThreadImage.fromReaderUri(url) }
     val original = normalizeImageUrl(url)
+    val localDownload = missing != null || original.startsWith("yamibo-image://")
     val colors = YamiboTheme.colors
-    val errorBgColor = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else colors.creamSurface
+    val errorBgColor = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else colors.readerImageErrorLightSurface
     val errorTextColor = if (isDarkTheme) Color.White else colors.textDark
     val errorSubTextColor = if (isDarkTheme) Color.White.copy(alpha = 0.5f) else colors.textDark.copy(alpha = 0.6f)
     val errorUrlColor = if (isDarkTheme) Color.White.copy(alpha = 0.3f) else colors.brownDeep
@@ -144,21 +152,33 @@ fun ImageViewer(
     val scope = rememberCoroutineScope()
     var repairedUri by remember(url) { mutableStateOf<String?>(null) }
     var repairing by remember(url) { mutableStateOf(false) }
-    var repairError by remember(url) { mutableStateOf<String?>(null) }
+    var repairFailed by remember(url) { mutableStateOf(false) }
+    val cachedHeight = with(LocalDensity.current) { cachedHeightPx?.toDp() }
+    fun placeholderHeight(width: Dp): Dp {
+        val estimated = cachedHeight ?: if (placeholderAspectRatio != null && width > 0.dp) {
+            (width * placeholderAspectRatio).coerceAtLeast(220.dp)
+        } else 220.dp
+        return maxRenderedHeight?.let { estimated.coerceAtMost(it) } ?: estimated
+    }
+    val repairMessage = if (repairFailed) i18n("下載失敗，請確認網路或登入狀態後再試。") else null
     val localUrl = if (missing == null) original else key(missing) {
         val local by remember(repository, missing) {
             repository.observeLocalImage(missing).catch { emit(null) }
         }.collectAsState(initial = null)
         val source = repairedUri ?: local
         if (source == null) {
-            BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+            BoxWithConstraints(
+                modifier = modifier.then(maxRenderedHeight?.let { Modifier.heightIn(max = it) } ?: Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                val reservedHeight = placeholderHeight(maxWidth)
                 if (repairing) {
-                    ImageLoadingContent(160.dp, onImageRetry = null)
+                    ImageLoadingContent(reservedHeight, onImageRetry = null)
                 } else {
                     ImageErrorContent(
-                        fullUrl = missing.sourceUrl,
-                        errorMessage = repairError.orEmpty(),
-                        compact = maxWidth <= 140.dp || maxHeight <= 140.dp,
+                        fullUrl = imageSourceForDiagnostics(missing.sourceUrl),
+                        errorMessage = repairMessage ?: i18n("這張圖片缺少離線檔案"),
+                        reservedHeight = reservedHeight,
                         errorBgColor = errorBgColor,
                         errorTextColor = errorTextColor,
                         errorSubTextColor = errorSubTextColor,
@@ -168,7 +188,7 @@ fun ImageViewer(
                             repairing = true
                             scope.launch {
                                 try {
-                                    repository.retryImage(missing).onSuccess { repairedUri = it }.onFailure { repairError = it.message }
+                                    repository.retryImage(missing).onSuccess { repairedUri = it; repairFailed = false }.onFailure { repairFailed = true }
                                 } finally {
                                     repairing = false
                                 }
@@ -197,11 +217,11 @@ fun ImageViewer(
                 val result = if (missing != null) repository.retryImage(missing, fullUrl)
                     else repository.retryArchivedImage(original, fullUrl)
                 result.onSuccess {
-                    repairError = null
+                    repairFailed = false
                     repairedUri = it
                     localRetryKey++
                     onReload?.invoke()
-                }.onFailure { repairError = it.message }
+                }.onFailure { repairFailed = true }
             } finally { repairing = false }
         }
     }
@@ -211,7 +231,6 @@ fun ImageViewer(
     var hasReportedError by remember(fullUrl, localRetryKey, externalRetryKey) { mutableStateOf(false) }
 
     val isOverlayOpen = LocalReaderOverlayVisible.current
-    val density = LocalDensity.current
 
     val onSingleTap = LocalImageClickListener.current
     val onDoubleTap = LocalImageDoubleClickListener.current
@@ -235,13 +254,14 @@ fun ImageViewer(
     }
     // Coil's default model equality ignores cache policies, so changing the request alone
     // does not restart a failed load. Each retry owns a fresh painter and request job.
-    val painter = key(fullUrl, localRetryKey, externalRetryKey) {
+    val painterKey = imageRequest.memoryCacheKey ?: fullUrl
+    val painter = key(painterKey, localRetryKey, externalRetryKey) {
         rememberAsyncImagePainter(model = sizedImageRequest)
     }
     val painterState by key(painter) { painter.state.collectAsState() }
     val sharedPainterCache = LocalReaderImagePainterCache.current
-    var lastSuccessfulPainter by remember(fullUrl) {
-        mutableStateOf(sharedPainterCache?.get(fullUrl) ?: ReaderImagePainterMemoryCache[fullUrl])
+    var lastSuccessfulPainter by remember(painterKey) {
+        mutableStateOf(sharedPainterCache?.get(painterKey) ?: ReaderImagePainterMemoryCache[painterKey])
     }
     val latestOverlayOpen by rememberUpdatedState(isOverlayOpen)
     val latestOnSingleTap by rememberUpdatedState(onSingleTap)
@@ -262,7 +282,7 @@ fun ImageViewer(
                                 latestOnDoubleTap?.invoke(original)
                             },
                             onLongPress = {
-                                if (latestEnableContextMenu && !latestOverlayOpen) {
+                                if (latestEnableContextMenu && !latestOverlayOpen()) {
                                     showMenu = true
                                 }
                             }
@@ -274,16 +294,7 @@ fun ImageViewer(
             ),
         contentAlignment = Alignment.Center
     ) {
-        val reservedHeight = remember(cachedHeightPx, placeholderAspectRatio, maxWidth, density, maxRenderedHeight) {
-            val estimatedHeight = when {
-                cachedHeightPx != null -> with(density) { cachedHeightPx.toDp() }
-                placeholderAspectRatio != null && maxWidth > 0.dp -> {
-                    (maxWidth * placeholderAspectRatio).coerceAtLeast(220.dp)
-                }
-                else -> 220.dp
-            }
-            maxRenderedHeight?.let { estimatedHeight.coerceAtMost(it) } ?: estimatedHeight
-        }
+        val reservedHeight = placeholderHeight(maxWidth)
 
         Box(
             modifier = (if (fillContainer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
@@ -294,8 +305,9 @@ fun ImageViewer(
                 ImageLoadingContent(reservedHeight, onImageRetry = null)
             } else if (blockedErrorMessage != null && repairedUri == null) {
                 ImageErrorContent(
-                    fullUrl = diagnosticUrl,
-                    errorMessage = repairError ?: imageErrorForDiagnostics(blockedErrorMessage, fullUrl),
+                    reservedHeight = reservedHeight,
+                    fullUrl = if (localDownload) failedImageSource(original, missing?.sourceUrl) else diagnosticUrl,
+                    errorMessage = if (localDownload) repairMessage ?: i18n("這張離線圖片無法讀取") else imageErrorForDiagnostics(blockedErrorMessage, fullUrl),
                     errorBgColor = errorBgColor,
                     errorTextColor = errorTextColor,
                     errorSubTextColor = errorSubTextColor,
@@ -319,6 +331,7 @@ fun ImageViewer(
                             ImageLoadingContent(
                                 reservedHeight = reservedHeight,
                                 onImageRetry = onReload,
+                                modifier = loadingPlaceholderModifier,
                             )
                         }
                     }
@@ -338,8 +351,9 @@ fun ImageViewer(
                         }
 
                         ImageErrorContent(
-                            fullUrl = diagnosticUrl,
-                            errorMessage = repairError ?: errorMsg,
+                            reservedHeight = reservedHeight,
+                            fullUrl = if (localDownload) failedImageSource(original, missing?.sourceUrl) else diagnosticUrl,
+                            errorMessage = if (localDownload) repairMessage ?: i18n("這張離線圖片無法讀取") else errorMsg,
                             errorBgColor = errorBgColor,
                             errorTextColor = errorTextColor,
                             errorSubTextColor = errorSubTextColor,
@@ -351,8 +365,8 @@ fun ImageViewer(
                     is AsyncImagePainter.State.Success -> {
                         SideEffect {
                             lastSuccessfulPainter = state.painter
-                            sharedPainterCache?.put(fullUrl, state.painter)
-                            ReaderImagePainterMemoryCache.put(fullUrl, state.painter)
+                            sharedPainterCache?.put(painterKey, state.painter)
+                            ReaderImagePainterMemoryCache.put(painterKey, state.painter)
                         }
                         LaunchedEffect(fullUrl, localRetryKey, externalRetryKey, onSuccess) {
                             if (!hasReportedSuccess) {
@@ -399,10 +413,11 @@ fun ImageViewer(
 private fun ImageLoadingContent(
     reservedHeight: Dp,
     onImageRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val colors = YamiboTheme.colors
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(reservedHeight)
             .padding(vertical = 1.dp),
@@ -442,90 +457,99 @@ private fun ImageLoadingContent(
 }
 
 @Composable
+private fun failedImageSource(uri: String, knownSource: String?): String {
+    if (knownSource != null) return imageSourceForDiagnostics(knownSource)
+    val repository = LocalDownloadRepository.current
+    val source by produceState<String?>(null, repository, uri) { value = repository.archivedImageSource(uri) }
+    return source?.let(::imageSourceForDiagnostics) ?: i18n("離線圖片")
+}
+
+@Composable
 private fun ImageErrorContent(
     fullUrl: String,
     errorMessage: String,
+    reservedHeight: Dp,
     errorBgColor: Color,
     errorTextColor: Color,
     errorSubTextColor: Color,
     errorUrlColor: Color,
-    compact: Boolean = false,
     onReload: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
 
-    val details: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier) {
-            Text(
-                text = i18n("圖片載入失敗"),
-                color = errorTextColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 14.sp,
-                lineHeight = 17.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (errorMessage.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val compact = maxWidth <= 140.dp || maxHeight <= 140.dp
+        val bounded = constraints.hasBoundedHeight
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = reservedHeight)
+                .padding(if (compact) 1.dp else 16.dp)
+                .background(errorBgColor, RoundedCornerShape(12.dp))
+                .padding(if (compact) 1.dp else 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            // In a fixed-height cover or page the retry action must stay reachable.
+            Column(
+                modifier = if (bounded) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val heading: @Composable () -> Unit = {
+                    Image(
+                        painter = painterResource(Res.drawable.image_icon),
+                        contentDescription = "Image Load Failed",
+                        modifier = Modifier.size(if (compact) 18.dp else 64.dp),
+                    )
+                    Spacer(Modifier.size(if (compact) 3.dp else 12.dp))
+                    Text(
+                        text = i18n("圖片載入失敗"),
+                        color = errorTextColor,
+                        fontSize = 14.sp,
+                        lineHeight = if (compact) 15.sp else TextUnit.Unspecified,
+                        maxLines = if (compact) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (compact) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { heading() }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { heading() }
+                }
+                Spacer(Modifier.height(if (compact) 0.dp else 6.dp))
                 Text(
                     text = errorMessage,
                     color = errorSubTextColor,
                     fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
+                    lineHeight = if (compact) 13.sp else TextUnit.Unspecified,
+                    maxLines = if (compact) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+                Text(
+                    text = fullUrl,
+                    color = errorUrlColor,
+                    fontSize = 10.sp,
+                    lineHeight = if (compact) 12.sp else TextUnit.Unspecified,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(textDecoration = TextDecoration.Underline)
+                )
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = fullUrl,
-                color = errorUrlColor,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(textDecoration = TextDecoration.Underline)
-            )
-        }
-    }
-    val retryButton: @Composable () -> Unit = {
-        OutlinedButton(
-            onClick = onReload,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = colors.brownPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = if (compact) 4.dp else 12.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = i18n("重新載入"),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-
-    if (compact) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .padding(2.dp)
-                .background(errorBgColor, RoundedCornerShape(12.dp))
-                .padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            details(Modifier)
-            retryButton()
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .background(errorBgColor, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            details(Modifier.weight(1f))
-            retryButton()
+            Spacer(Modifier.height(if (compact) 1.dp else 16.dp))
+            OutlinedButton(
+                onClick = onReload,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = colors.brownPrimary
+                ),
+                contentPadding = PaddingValues(horizontal = if (compact) 4.dp else 28.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = i18n("重新載入"),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }

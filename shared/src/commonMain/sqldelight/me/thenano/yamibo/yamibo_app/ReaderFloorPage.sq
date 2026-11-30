@@ -1,0 +1,30 @@
+-- Include pages cached before PID indexing. Only the current access scope can supply a candidate.
+getReaderPageKeys:
+SELECT cacheKey FROM DiskCacheEntry WHERE namespace = 'thread_page' AND cacheKey GLOB :pattern
+ORDER BY lastAccessedAt DESC LIMIT 50;
+
+getPage:
+SELECT page FROM ReaderFloorPage WHERE accessScope = ? AND threadId = ? AND authorScope = ? AND pid = ?;
+
+clearPage:
+DELETE FROM ReaderFloorPage WHERE accessScope = ? AND threadId = ? AND authorScope = ? AND page = ?;
+
+rememberFloor:
+INSERT OR REPLACE INTO ReaderFloorPage(accessScope, threadId, authorScope, pid, page) VALUES (?, ?, ?, ?, ?);
+
+rememberEightFloors:
+INSERT OR REPLACE INTO ReaderFloorPage(accessScope, threadId, authorScope, page, pid)
+VALUES (:scope, :thread, :author, :page, :pid1),
+       (:scope, :thread, :author, :page, :pid2),
+       (:scope, :thread, :author, :page, :pid3),
+       (:scope, :thread, :author, :page, :pid4),
+       (:scope, :thread, :author, :page, :pid5),
+       (:scope, :thread, :author, :page, :pid6),
+       (:scope, :thread, :author, :page, :pid7),
+       (:scope, :thread, :author, :page, :pid8);
+
+clearAll:
+DELETE FROM ReaderFloorPage;
+
+clearThread:
+DELETE FROM ReaderFloorPage WHERE threadId = ?;

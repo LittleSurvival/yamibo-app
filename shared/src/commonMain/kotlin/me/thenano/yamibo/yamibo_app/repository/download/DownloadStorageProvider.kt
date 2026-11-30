@@ -14,6 +14,11 @@ import okio.use
 import okio.Path
 
 interface DownloadStorageProvider {
+    val offlineFiles: OfflineFiles
+
+    /** False only when the provider can rule out local downloads without doing I/O. */
+    val mayHaveDownloads: Boolean get() = true
+
     suspend fun getSelectedFolderLabel(): String?
     suspend fun getStorageKey(): String? = getSelectedFolderLabel()
     suspend fun isReady(): Boolean
@@ -26,7 +31,7 @@ interface DownloadStorageProvider {
     suspend fun writeImage(
         storageKey: String, key: DownloadTaskKey, image: PendingDownloadedImage, manifestBytes: ByteArray,
     ): String
-    suspend fun readThreadPage(key: ThreadPageDownloadKey): ByteArray?
+    suspend fun readThreadPage(key: DownloadTaskKey): ByteArray?
     suspend fun readPageRecord(key: ThreadPageDownloadKey): Pair<ByteArray, ThreadPageDownloadManifest?>? =
         readThreadPage(key)?.let { it to readManifest(key) }
     suspend fun updateThreadPage(key: ThreadPageDownloadKey, manifestBytes: ByteArray, threadPageBytes: ByteArray)
@@ -106,12 +111,16 @@ internal fun groupMember(group: DownloadTaskKey, raw: String): DownloadTaskKey? 
 }
 
 @Serializable
-internal data class CatalogEdit(val removed: Set<DownloadTaskKey>, val replacement: DownloadedContentGroup?)
+internal data class CatalogEdit(
+    val removed: Set<DownloadTaskKey>,
+    val replacements: List<DownloadedContentGroup>,
+    val migrated: DownloadTaskKey? = null,
+)
 
 /** App-private, rebuildable index. Interrupted storage operations leave the dirty marker in place. */
 internal class DownloadCatalogIndex(root: Path, storage: String) {
     private val fs = FileSystem.SYSTEM
-    private val dir = root / storage.encodeUtf8().sha256().hex()
+    private val dir = root / storage.encodeUtf8().sha256().hex() / "owner-catalog-v3"
     private val snapshot = dir / "catalog-v1.json"
     private val journal = dir / "updates.jsonl"
     private val dirty = dir / "pending"

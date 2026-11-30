@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyColumn
+import me.thenano.yamibo.yamibo_app.repository.download.sourceKeys
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
@@ -48,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
+import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalDownloadRepository
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
@@ -107,14 +109,16 @@ fun DownloadQueueScreen(screenId: ScreenId) {
     val appSettingsRepository = LocalAppSettingsRepository.current
     val downloadedContentRefreshAutoUpdate = appSettingsRepository.downloadedContentRefreshAutoUpdate.state()
     val storageFolderUri = appSettingsRepository.backupFolderUri.state()
-    val entries by repository.queue.collectAsState()
+    val queue by repository.queue.collectAsState()
+    val owner = LocalAuthRepository.current.currentUser()?.uid?.value ?: 0
+    val entries = remember(queue, owner) { queue.filter { it.owner == null || it.owner == owner } }
     val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val scope = rememberCoroutineScope()
-    var summary by remember { mutableStateOf(DownloadQueueSummary()) }
+    var summary by remember(owner, storageFolderUri) { mutableStateOf(DownloadQueueSummary()) }
     var folderReady by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableStateOf(DownloadManagerTab.Queue) }
-    var contentState by remember { mutableStateOf<DownloadContentManagementState>(DownloadContentManagementState.Loading) }
+    var contentState by remember(owner, storageFolderUri) { mutableStateOf<DownloadContentManagementState>(DownloadContentManagementState.Loading) }
     var contentReloadToken by remember { mutableStateOf(0) }
     var catalogUpdateToken by remember { mutableStateOf(0) }
     var lastContentReloadToken by remember { mutableStateOf(0) }
@@ -123,12 +127,13 @@ fun DownloadQueueScreen(screenId: ScreenId) {
     var selectedContentFilterKeys by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val queueStatuses = remember(entries) { entries.map { it.key to it.status } }
     val contentRevision = remember(entries) { downloadedContentRevision(entries) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedKeys by remember { mutableStateOf(emptySet<DownloadTaskKey>()) }
+    var selectionMode by remember(owner, storageFolderUri) { mutableStateOf(false) }
+    var selectedKeys by remember(owner, storageFolderUri) { mutableStateOf(emptySet<DownloadTaskKey>()) }
     var confirmMigration by remember { mutableStateOf(false) }
+    var removeCorruptCbz by remember { mutableStateOf(false) }
     var migrationProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var migrationError by remember { mutableStateOf<String?>(null) }
-    var pendingRemoval by remember { mutableStateOf<DownloadRemovalRequest?>(null) }
+    var pendingRemoval by remember(owner, storageFolderUri) { mutableStateOf<DownloadRemovalRequest?>(null) }
     val removalProgress by downloadRemovalProgress.collectAsState()
     val lastRemoval = removalProgress.request
     val outcomes = removalProgress.outcomes
@@ -148,7 +153,7 @@ fun DownloadQueueScreen(screenId: ScreenId) {
         } else {
             filterAndSortDownloadedContentGroups(contentGroups, normalizedFilterKeys, contentSortMode, contentSortDescending)
                 .flatMap { it.items }.distinctBy { it.key }
-                .map { DownloadRemovalTarget(it.key, it.title, it.imageBytes) }
+                .flatMap { item -> item.sourceKeys.map { DownloadRemovalTarget(it, item.title) } }
         }
     }
     val selectableKeys = selectableTargets.mapTo(mutableSetOf()) { it.key }
@@ -217,14 +222,21 @@ fun DownloadQueueScreen(screenId: ScreenId) {
         }
     }
 
-    LaunchedEffect(selectedTab, queueStatuses, contentReloadToken, storageFolderUri) {
+    LaunchedEffect(selectedTab, owner, queueStatuses, contentReloadToken, storageFolderUri) {
         if (selectedTab == DownloadManagerTab.Queue) {
-            summary = repository.getSummary()
-            folderReady = repository.isStorageReady()
+            try {
+                summary = repository.getSummary()
+                folderReady = repository.isStorageReady()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Logger.e("DownloadQueueScreen", "Failed to load download summary", error)
+                feedbackController.post(error.message ?: i18n("載入下載內容失敗"))
+            }
         }
     }
 
-    LaunchedEffect(selectedTab, contentRevision, contentReloadToken, catalogUpdateToken, storageFolderUri) {
+    LaunchedEffect(selectedTab, owner, contentRevision, contentReloadToken, catalogUpdateToken, storageFolderUri) {
         if (selectedTab == DownloadManagerTab.Content) {
             val forceRefresh = lastContentReloadToken != contentReloadToken
             reloadContentManagement(forceRefresh)
@@ -318,7 +330,7 @@ fun DownloadQueueScreen(screenId: ScreenId) {
                 )
                 DownloadManagerTab.Content -> DownloadContentManagementTab(
                     state = contentState,
-                    onMigrate = { confirmMigration = true },
+                    onMigrate = { removeCorruptCbz = false; confirmMigration = true },
                     onRescan = { contentReloadToken++ },
                     migrationProgress = migrationProgress,
                     selectionActions = {
@@ -360,10 +372,10 @@ fun DownloadQueueScreen(screenId: ScreenId) {
                         }
                     },
                     onClearGroup = { group ->
-                        requestRemoval(false, group.items.map { DownloadRemovalTarget(it.key, it.title, it.imageBytes) })
+                        requestRemoval(false, group.items.flatMap { item -> item.sourceKeys.map { DownloadRemovalTarget(it, item.title) } })
                     },
                     onClearItem = { item ->
-                        requestRemoval(false, listOf(DownloadRemovalTarget(item.key, item.title, item.imageBytes)))
+                        requestRemoval(false, item.sourceKeys.map { DownloadRemovalTarget(it, item.title) })
                     },
                     onRefreshItem = { item ->
                         val handle = appTaskManager.launch(AppTaskKey("download-control:refresh:${item.key.stableId}")) {
@@ -400,9 +412,23 @@ fun DownloadQueueScreen(screenId: ScreenId) {
             onDismissRequest = { confirmMigration = false; migrationError = null },
             title = { Text(i18n("轉換舊版圖片")) },
             text = {
-                if (failure == null) Text(i18n("按頁或章節將現有圖片轉為 CBZ。中斷後可以繼續。"))
-                else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(failure.lines()) { Text(it) }
+                LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (failure == null) item { Text(i18n("將已下載的散圖和 CBZ 匯入共用下載庫。確認新檔可讀後才移除舊檔，中斷後可以繼續。")) }
+                    else items(failure.lines()) { Text(it) }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(value = removeCorruptCbz, role = Role.Checkbox,
+                                onValueChange = { removeCorruptCbz = it }).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DownloadSelectionMark(if (removeCorruptCbz) ToggleableState.On else ToggleableState.Off, true)
+                            Column {
+                                Text(i18n("自動移除損壞的 CBZ"), fontWeight = FontWeight.Medium)
+                                Text(i18n("僅限本次轉換。保留正文、閱讀進度和可讀圖片，缺圖可重新下載。"),
+                                    color = colors.textOnSurface, fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = { YamiboActionChip(if (failure == null) i18n("轉換") else i18n("重試"), onClick = {
@@ -411,9 +437,16 @@ fun DownloadQueueScreen(screenId: ScreenId) {
                 scope.launch {
                     migrationProgress = 0 to 0
                     try {
-                        val errors = repository.migrateImages { done, total -> migrationProgress = done to total }
-                        if (errors.isEmpty()) feedbackController.post(i18n("圖片轉換完成"))
-                        else migrationError = errors.entries.joinToString("\n") { (key, error) -> "${key.stableId} · ${error.message.orEmpty()}" }
+                        var removed = 0
+                        val errors = repository.migrateImages(removeCorruptCbz, { removed++ }) { done, total -> migrationProgress = done to total }
+                        if (removed > 0) feedbackController.post(i18n("已移除 {} 個損壞的 CBZ，缺圖可重新下載", removed))
+                        else if (errors.isEmpty()) feedbackController.post(i18n("圖片轉換完成"))
+                        if (errors.isNotEmpty()) {
+                            val titles = contentGroups.flatMap { it.items }.flatMap { item -> item.sourceKeys.map { it to item.title } }.toMap()
+                            migrationError = errors.entries.joinToString("\n") { (key, error) ->
+                                "${titles[key] ?: entries.firstOrNull { it.key == key }?.title ?: key.stableId} · ${error.message.orEmpty()}"
+                            }
+                        }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -656,7 +689,7 @@ private fun DownloadQueueEntryCard(
                 Text(entry.title, color = colors.textStrong, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${downloadEntryLabel(entry)} · ${entryDetailLabel(entry)}${entry.message?.let { " · ${i18n(forumErrorMessage(it))}" }.orEmpty()}",
-                    color = if (entry.status == DownloadStatus.Failed) colors.redAccent else colors.textDark.copy(alpha = 0.68f),
+                    color = if (entry.status == DownloadStatus.Failed) colors.textOnSurface else colors.textDark.copy(alpha = 0.68f),
                     fontSize = 12.sp,
                 )
             }
@@ -779,7 +812,7 @@ private fun DownloadContentManagementTab(
                                 selectionMode = selectionMode,
                                 selectedKeys = selectedKeys,
                                 busy = busy,
-                                onToggleSelection = { onToggle(group.items.mapTo(mutableSetOf()) { it.key }) },
+                                onToggleSelection = { onToggle(group.items.flatMapTo(mutableSetOf()) { it.sourceKeys }) },
                                 expanded = expanded,
                                 onToggleExpanded = {
                                     expandedGroups = if (expanded) expandedGroups - group.id else expandedGroups + group.id
@@ -789,7 +822,7 @@ private fun DownloadContentManagementTab(
                         if (expanded) {
                             itemsIndexed(group.items, key = { _, item -> "item:${group.id}:${item.key.stableId}" }, contentType = { _, _ -> "content" }) { index, item ->
                                 DownloadPanelSection(modifier = downloadPanelMotion(), last = selectionMode && index == group.items.lastIndex) {
-                                    DownloadContentItemRow(item, selectionMode, item.key in selectedKeys, busy, { onToggle(setOf(item.key)) }, onClearItem, onRefreshItem)
+                                    DownloadContentItemRow(item, selectionMode, item.key in selectedKeys, busy, { onToggle(item.sourceKeys.toSet()) }, onClearItem, onRefreshItem)
                                 }
                             }
                             if (!selectionMode) item(key = "clear:${group.id}", contentType = "clear") {
@@ -919,17 +952,14 @@ private fun DownloadContentSummaryCard(summary: DownloadedContentSummary) {
         YamiboStorageUsageOverview(
             title = i18n("儲存空間"),
             usages = listOf(
-                CacheStorageUsage("thread_downloads", i18n("Thread"), summary.threadImageBytes),
-                CacheStorageUsage("tag_manga_downloads", i18n("標籤漫畫"), summary.tagMangaImageBytes),
+                CacheStorageUsage("offline_images", i18n("下載圖片"), summary.imageBytes),
             ),
         )
         Spacer(Modifier.height(12.dp))
         Text(
             i18n(
-                "共 {} 項，Thread {} 頁，標籤漫畫 {} 章，圖片 {} 張",
+                "共 {} 帖，圖片 {} 張",
                 summary.totalItems,
-                summary.threadPages,
-                summary.tagMangaChapters,
                 summary.imageCount,
             ),
             color = colors.textDark.copy(alpha = 0.72f),
@@ -1045,6 +1075,8 @@ private fun DownloadContentItemRow(
     onClearItem: (DownloadedContentItem) -> Unit,
     onRefreshItem: (DownloadedContentItem) -> Unit,
 ) {
+    var opening by remember(item.key) { mutableStateOf(false) }
+    if (opening) DownloadedReaderDialog(item) { opening = false }
     val colors = YamiboTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth()
@@ -1053,7 +1085,7 @@ private fun DownloadContentItemRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectionMode) DownloadSelectionMark(if (selected) ToggleableState.On else ToggleableState.Off, !busy)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).then(if (selectionMode) Modifier else Modifier.clickable(enabled = !busy) { opening = true })) {
             Text(when (val key = item.key) {
                 is ThreadPageDownloadKey -> i18n("第 {} 頁", key.page)
                 else -> item.title

@@ -4,6 +4,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import YamiboIcons
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ fun ReaderFloatButtons(
     visible: Boolean,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
+    onReaderMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = YamiboTheme.colors
@@ -37,13 +39,19 @@ fun ReaderFloatButtons(
         // Refresh & Settings: tied to overlay visibility
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
         ) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
+                if (onReaderMode != null) {
+                    IconButton(onClick = onReaderMode, modifier = Modifier.size(56.dp)
+                        .background(colors.brownPrimary.copy(alpha = 0.2f), CircleShape)) {
+                        Icon(YamiboIcons.Book, contentDescription = i18n("閱讀模式"), tint = colors.brownPrimary)
+                    }
+                }
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier
