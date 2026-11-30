@@ -92,8 +92,12 @@ class CrashReportActivity : Activity() {
         }
         content.addView(details, -1, minOf(dp(230), resources.displayMetrics.heightPixels / 4))
         showDetails()
-        content.addView(action("上傳給開發者"))
-        val actions = LinearLayout(this).apply { gravity = Gravity.END }
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun addAction(button: Button, weight: Float) {
+            button.setPadding(dp(4), button.paddingTop, dp(4), button.paddingBottom)
+            actions.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, weight))
+        }
+        addAction(action("上傳給開發者"), 4f)
         val copy = action("複製日誌") {
             getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Yamibo 崩潰日誌", text))
@@ -101,8 +105,8 @@ class CrashReportActivity : Activity() {
                 Toast.makeText(this, "已複製日誌", Toast.LENGTH_SHORT).show()
             }
         }
-        actions.addView(copy)
-        actions.addView(action("關閉") { finish() })
+        addAction(copy, 3f)
+        addAction(action("關閉") { finish() }, 2f)
         content.addView(actions)
         setContentView(ScrollView(this).apply { addView(content) })
         window.setBackgroundDrawable(GradientDrawable().apply {
