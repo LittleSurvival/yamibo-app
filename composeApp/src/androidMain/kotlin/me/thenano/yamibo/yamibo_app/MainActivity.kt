@@ -361,7 +361,9 @@ class MainActivity : ComponentActivity() {
             val backgroundAccessRepository = remember { AndroidBackgroundAccessRepository(context) }
             val novelCacheRepository = remember { AndroidNovelThreadCacheRepository(diskCacheFactory) }
             val inAppLinkNavigationRepository = remember {
-                DefaultInAppLinkNavigationRepository(threadRepository, novelCacheRepository)
+                DefaultInAppLinkNavigationRepository(threadRepository, novelCacheRepository) { fid ->
+                    appSettingsRepository.forumReadingMode(fid).getValue()
+                }
             }
             val readHistoryRepository = remember {
                 appSyncService.readHistoryRepository(AndroidReadHistoryRepository(appDatabase))

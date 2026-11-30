@@ -20,6 +20,8 @@ import io.github.littlesurvival.dto.value.UserId
 import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.LocalInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.forum.IForumScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
@@ -29,6 +31,7 @@ import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarg
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadTopBar
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
+import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.ICommentReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
@@ -101,6 +104,7 @@ private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
     val colors = YamiboTheme.colors
     val cardColors = CardDefaults.elevatedCardColors(containerColor = colors.creamSurface)
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val repository = LocalInAppLinkNavigationRepository.current
     var state by remember(url, context) { mutableStateOf<InAppLinkResolvingState>(InAppLinkResolvingState.Loading) }
     var progressText by remember(url, context) { mutableStateOf(i18n("準備定位")) }
@@ -113,7 +117,7 @@ private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
             val result = repository.resolve(url, context) { progressText = it }
         ) {
             is InAppLinkResolveResult.Resolved -> {
-                val opened = navigator.navigateInAppLinkTarget(result.target, replaceCurrent = true)
+                val opened = navigator.navigateInAppLinkTarget(result.target, threadOpener, replaceCurrent = true)
                 if (!opened) {
                     state = InAppLinkResolvingState.Error(i18n("此連結暫不支援 App 內開啟"), result.target)
                 }
@@ -198,7 +202,7 @@ private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
                                     horizontalArrangement = Arrangement.End,
                                 ) {
                                     current.fallbackTarget?.takeIf { it.canOpenInApp() }?.let { target ->
-                                        TextButton(onClick = { navigator.navigateInAppLinkTarget(target, replaceCurrent = true) }) {
+                                        TextButton(onClick = { navigator.navigateInAppLinkTarget(target, threadOpener, replaceCurrent = true) }) {
                                             Text(i18n("開啟替代頁"), color = colors.brownPrimary)
                                         }
                                     }
@@ -222,8 +226,9 @@ private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
     }
 }
 
-fun ComposableNavigator.navigateInAppLinkTarget(
+private fun ComposableNavigator.navigateInAppLinkTarget(
     target: InAppLinkTarget,
+    threadOpener: ForumThreadOpener,
     replaceCurrent: Boolean = false,
 ): Boolean {
     fun open(navigatable: Navigatable) {
@@ -232,6 +237,18 @@ fun ComposableNavigator.navigateInAppLinkTarget(
     when (target) {
         is InAppLinkTarget.ForumTarget -> open(
             IForumScreen(target.fid, target.title ?: "Forum ${target.fid.value}"),
+        )
+
+        is InAppLinkTarget.ForumThreadTarget -> threadOpener.open(
+            target.tid, target.title, target.fid, target.authorId, target.page, target.pid, replace = replaceCurrent,
+        )
+
+        is InAppLinkTarget.SmartComicPostTarget -> open(
+            IImageReaderScreen(
+                tid = target.thread.tid, postId = target.pid, fid = target.thread.fid,
+                threadTitle = target.thread.title, authorId = target.thread.author?.uid,
+                smartSeed = target.thread, linkedForumPage = target.page,
+            ),
         )
 
         is InAppLinkTarget.ThreadReaderTarget -> open(

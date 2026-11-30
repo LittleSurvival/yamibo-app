@@ -85,7 +85,7 @@ import me.thenano.yamibo.yamibo_app.repository.settings.TouchZoneLayout
 import me.thenano.yamibo.yamibo_app.repository.settings.resolveEffectiveReadingMode
 import me.thenano.yamibo.yamibo_app.task.AppTaskDuplicatePolicy
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.thread.image.ImageContextMenu
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.manga.*
@@ -131,6 +131,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         darkNavigationBarIcons = false,
     )
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
@@ -273,11 +274,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val entry = adopted?.takeIf { it.tid == activeTid }
     var actualImageList by remember(activeTid, accountRevision) { mutableStateOf(entry?.images ?: if (activeTid == tid) imageList else emptyList()) }
     var isLoadingImages by remember { mutableStateOf(actualImageList.isEmpty()) }
+    var linkedPost by remember(accountRevision) { mutableStateOf(postId.takeIf { linkedForumPage != null }) }
     var actualPostId by remember(activeTid, accountRevision) { mutableStateOf(entry?.postId ?: postId.takeIf { activeTid == tid }) }
     var imageFloors by remember(activeTid, accountRevision) { mutableStateOf(entry?.floors.orEmpty()) }
-    var sourcePage by remember(activeTid, accountRevision) { mutableIntStateOf(entry?.page ?: offlinePage?.takeIf { it.tid == activeTid.value }?.page ?: 1) }
+    var sourcePage by remember(activeTid, accountRevision) { mutableIntStateOf(entry?.page ?: linkedForumPage?.takeIf { linkedPost != null && activeTid == tid } ?: offlinePage?.takeIf { it.tid == activeTid.value }?.page ?: 1) }
     var sourcePageCount by remember(activeTid, accountRevision) { mutableIntStateOf(entry?.pageCount ?: 1) }
-    var sourceAuthor by remember(activeTid, accountRevision) { mutableStateOf(if (entry != null) entry.author else if (offlinePage?.tid == activeTid.value) offlinePage.authorId?.let(::UserId) else activeAuthorId.takeIf { smartMode }) }
+    var sourceAuthor by remember(activeTid, accountRevision) { mutableStateOf(if (entry != null) entry.author else if (offlinePage?.tid == activeTid.value) offlinePage.authorId?.let(::UserId) else activeAuthorId.takeIf { smartMode && linkedPost == null }) }
     var usingOfflineFallback by remember(activeTid) { mutableStateOf(false) }
     var skipTextAnchor by remember(activeTid) { mutableStateOf(false) }
     var passiveImageIndex by remember(activeTid) { mutableStateOf<Int?>(null) }
@@ -630,7 +632,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     if (p != null) {
                         actualPostId = p.pid
                         imageFloors = withContext(Dispatchers.Default) { threadPage.readerImages(activeAuthorId ?: sourceAuthor) }
-                        val textIndex = textAnchor?.let { text ->
+                        val linkedIndex = linkedPost?.let { pid -> imageFloors.indexOfFirst { it.postId == pid } }
+                        if (linkedIndex == -1) {
+                            navigator.replace(IThreadReaderScreen(activeTid, activeTitle, initialPage = sourcePage, targetPid = linkedPost))
+                            return
+                        }
+                        val textIndex = linkedIndex ?: textAnchor?.let { text ->
                             val exact = imageFloors.indexOfFirst {
                                 it.postId == text.postId && matchesReaderImageSource(it.url, it.sourceId, text.imageSource) && it.occurrence == text.imageOccurrence
                             }
@@ -655,6 +662,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             currentPage = actualImageList.size - 1
                             restoreStripImage(currentPage)
                         } else if (textIndex != null) {
+                            linkedPost = null
                             currentPage = textIndex
                             snapNextTransition = true
                             restoreStripImage(textIndex)
@@ -724,6 +732,13 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 }
             }
 
+            if (linkedPost != null) {
+                // findpost cached the exact full-view page; its page number differs from author-only pagination.
+                val linkedPage = withContext(Dispatchers.Default) { threadRepository.getCachedThread(activeTid, null, sourcePage) }
+                if (linkedPage != null) processThreadResult(cached = linkedPage)
+                else processThreadResult(result = threadRepository.fetchThread(activeTid, page = sourcePage))
+                return@LaunchedEffect
+            }
             val local = if (forceNetworkLoadTrigger == 0) {
                 downloadRepository.getDownloadedReaderPage(activeTid, sourceAuthor, sourcePage,
                     allowFullView = textAnchor == null && anchor == null && sourcePage == 1)
@@ -2007,18 +2022,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
             onDismiss = { showOverlay = false },
             onCatalog = if (isCatalogMode) { { showCatalog = true; showOverlay = false } } else null,
             onNavigateToThread = if (smartMode) { { showReadingMode = true } } else if (isCatalogMode) { {
-                if (activeFid != null && YamiboForum.isNovelForum(activeFid)) {
-                    navigator.navigate(INovelThreadDetailScreen(activeTid, activeTitle, activeAuthorId))
-                } else {
-                    navigator.navigate(
-                        IThreadReaderScreen(
-                            tid = activeTid,
-                            title = activeTitle,
-                            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-                            authorId = null
-                        )
-                    )
-                }
+                threadOpener.open(activeTid, activeTitle, activeFid, activeAuthorId, summary = activeThread,
+                    forumReader = if (offlineOnly) IThreadReaderScreen(activeTid, activeTitle,
+                        offlineOnly = true, offlinePage = offlinePage?.takeIf { it.tid == activeTid.value }) else null)
             } } else null,
             subtitle = catalogTitle,
             onShare = {

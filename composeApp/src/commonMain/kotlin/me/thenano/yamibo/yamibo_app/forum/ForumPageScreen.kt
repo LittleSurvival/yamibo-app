@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.forum
 
-import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
@@ -44,7 +43,6 @@ import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -81,7 +79,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
     var isRefreshing by remember { mutableStateOf(false) }
     var selectedOrderType by remember { mutableStateOf<OrderType?>(null) }
     var selectedFilterType by remember { mutableStateOf<FilterType?>(null) }
-    val readingMode = LocalAppSettingsRepository.current.forumReadingMode(fid)
+    val threadOpener = rememberForumThreadOpener()
     var chooseMode by remember { mutableStateOf(false) }
     var showOrderDialog by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
@@ -291,12 +289,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                             onPinnedItemClick = { item ->
                                 when (item) {
                                     is PinnedItem.Thread -> {
-                                        navigator.navigate(
-                                            IThreadReaderScreen(
-                                                tid = item.tid,
-                                                title = item.title
-                                            )
-                                        )
+                                        threadOpener.open(item.tid, item.title)
                                     }
                                     is PinnedItem.Announcement -> {
                                         scope.launch {
@@ -309,7 +302,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                                 }
                             },
                             onThreadClick = { thread ->
-                                navigator.navigate(forumThreadDestination(readingMode.getValue(), fid, thread, current.page.threads))
+                                threadOpener.open(thread.tid, thread.title, fid, summary = thread, neighbors = current.page.threads)
                             },
                             onAuthorClick = { user ->
                                 navigator.navigate(IUserSpaceScreen(user.uid, user.name))

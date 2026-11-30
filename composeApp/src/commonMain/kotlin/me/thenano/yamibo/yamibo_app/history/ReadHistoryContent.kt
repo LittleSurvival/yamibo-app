@@ -1,5 +1,7 @@
 ﻿package me.thenano.yamibo.yamibo_app.history
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
+import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import YamiboIcons
@@ -35,7 +37,6 @@ import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadingHistory
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
@@ -82,7 +83,7 @@ internal fun ThreadHistoryItem(
     onFavorite: () -> Unit,
     onFavoriteLongPress: () -> Unit,
     favoriteRefreshToken: Int,
-    navigator: ComposableNavigator,
+    threadOpener: ForumThreadOpener,
 ) {
     val favoriteRepository = LocalFavoriteRepository.current
     val target = remember(history) {
@@ -111,44 +112,8 @@ internal fun ThreadHistoryItem(
         isSelectMode = pageMode == PageMode.Select,
         isSelected = history in selectedItems,
         isFavorited = favoriteSelection?.item != null,
-        onClick = {
-            if (pageMode == PageMode.Select) {
-                onToggleSelection()
-            } else {
-                navigator.navigate(
-                    IThreadReaderScreen(
-                        tid = history.threadId,
-                        title = history.threadName,
-                        threadType = history.threadType,
-                        authorId = history.authorId,
-                        initialPage = history.page,
-                    )
-                )
-            }
-        },
-        onCoverClick = {
-            if (pageMode == PageMode.Select) {
-                onToggleSelection()
-            } else if (history.threadType == ReadHistoryRepository.ThreadEntryType.Novel) {
-                navigator.navigate(
-                    INovelThreadDetailScreen(
-                        tid = history.threadId,
-                        title = history.threadName,
-                        authorId = history.authorId,
-                    )
-                )
-            } else {
-                navigator.navigate(
-                    IThreadReaderScreen(
-                        tid = history.threadId,
-                        title = history.threadName,
-                        threadType = history.threadType,
-                        authorId = history.authorId,
-                        initialPage = history.page,
-                    )
-                )
-            }
-        },
+        onClick = { if (pageMode == PageMode.Select) onToggleSelection() else threadOpener.openHistory(history) },
+        onCoverClick = { if (pageMode == PageMode.Select) onToggleSelection() else threadOpener.openHistory(history) },
         onDelete = onDelete,
         onFavorite = onFavorite,
         onFavoriteLongPress = onFavoriteLongPress,
@@ -243,6 +208,7 @@ internal fun TagCatalogHistoryItem(
     favoriteRefreshToken: Int,
     navigator: ComposableNavigator,
 ) {
+    val threadOpener = rememberForumThreadOpener()
     val favoriteRepository = LocalFavoriteRepository.current
     val target = remember(history) {
         FavoriteTargetPayload.TagManga(
@@ -283,7 +249,7 @@ internal fun TagCatalogHistoryItem(
             if (pageMode == PageMode.Select) {
                 onToggleSelection()
             } else {
-                navigator.navigate(
+                threadOpener.openCatalog(
                     IThreadReaderScreen(
                         tid = history.threadId,
                         title = history.threadTitle,
@@ -401,6 +367,7 @@ internal fun RssCatalogHistoryItem(
     favoriteRefreshToken: Int,
     navigator: ComposableNavigator,
 ) {
+    val threadOpener = rememberForumThreadOpener()
     val favoriteRepository = LocalFavoriteRepository.current
     val target = remember(history) {
         FavoriteTargetPayload.RssSearch(
@@ -442,7 +409,7 @@ internal fun RssCatalogHistoryItem(
             if (pageMode == PageMode.Select) {
                 onToggleSelection()
             } else {
-                navigator.navigate(
+                threadOpener.openCatalog(
                     IThreadReaderScreen(
                         tid = history.threadId,
                         title = history.threadTitle,

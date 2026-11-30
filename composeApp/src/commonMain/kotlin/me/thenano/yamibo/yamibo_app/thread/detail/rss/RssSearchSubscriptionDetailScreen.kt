@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.detail.rss
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +27,6 @@ import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.download.RssMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.thread.detail.components.*
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
@@ -47,6 +47,7 @@ fun RssSearchSubscriptionDetailScreen(
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val repository = LocalRssSearchSubscriptionRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
     val favoriteSyncRepository = LocalFavoriteSyncRepository.current
@@ -210,8 +211,6 @@ fun RssSearchSubscriptionDetailScreen(
     fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: PageNav?) {
         val fid = thread.fid
         val isManga = isCatalogMangaThread(thread)
-        val isNovel = fid?.let { YamiboForum.isNovelForum(it) } == true ||
-            thread.tag?.let { YamiboForum.isNovelForum(it) } == true
         if (isMangaMode && isManga) {
             val threadState = threadChapterStates[thread.tid.value.toLong()]
             val threadHistory = rssHistory?.takeIf { it.threadId == thread.tid }
@@ -241,10 +240,8 @@ fun RssSearchSubscriptionDetailScreen(
                     rssTotalPages = pageNav?.totalPages ?: 1,
                 )
             )
-        } else if (isNovel) {
-            navigator.navigate(INovelThreadDetailScreen(thread.tid, thread.title, thread.author?.uid))
         } else {
-            navigator.navigate(
+            threadOpener.openCatalog(
                 IThreadReaderScreen(
                     tid = thread.tid,
                     title = thread.title,
@@ -254,7 +251,7 @@ fun RssSearchSubscriptionDetailScreen(
                     catalogRssTitle = currentTitle(),
                     catalogRssQuery = currentQuery(),
                     catalogRssPage = currentPage,
-                )
+                ), thread,
             )
         }
     }
@@ -300,7 +297,7 @@ fun RssSearchSubscriptionDetailScreen(
                         )
                     )
                 } else {
-                    navigator.navigate(
+                    threadOpener.openCatalog(
                         IThreadReaderScreen(
                             tid = history.threadId,
                             title = history.threadTitle,
@@ -317,7 +314,7 @@ fun RssSearchSubscriptionDetailScreen(
             }
         } else if (rssCatalogHistory != null) {
             val catalogHistory = rssCatalogHistory ?: return
-            navigator.navigate(
+            threadOpener.openCatalog(
                 IThreadReaderScreen(
                     tid = catalogHistory.threadId,
                     title = catalogHistory.threadTitle,

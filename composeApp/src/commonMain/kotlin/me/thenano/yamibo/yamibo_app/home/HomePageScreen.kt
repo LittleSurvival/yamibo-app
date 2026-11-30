@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.home
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.animation.*
@@ -55,7 +56,6 @@ import me.thenano.yamibo.yamibo_app.forum.IForumScreen
 import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.state
 import org.jetbrains.compose.resources.painterResource
@@ -275,7 +275,7 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
 @Composable
 private fun HomeSwiper(images: List<SwiperImages>) {
     val colors = YamiboTheme.colors
-    val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { images.size })
     val page = pagerState.currentPage.coerceIn(0, images.lastIndex)
@@ -310,7 +310,7 @@ private fun HomeSwiper(images: List<SwiperImages>) {
                     indication = null,
                 ) {
                     current.tId?.let { tid ->
-                        navigator.navigate(IThreadReaderScreen(tid = tid, title = i18n("首頁輪播圖")))
+                        threadOpener.open(tid, i18n("首頁輪播圖"))
                     }
                 },
         ) {

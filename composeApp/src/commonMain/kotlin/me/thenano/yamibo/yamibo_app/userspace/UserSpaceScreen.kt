@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.userspace
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
@@ -18,11 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
-import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.*
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
@@ -40,10 +39,7 @@ import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
 import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
-import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -104,6 +100,7 @@ fun UserSpaceScreen(
     val repository = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
     val appTaskManager = me.thenano.yamibo.yamibo_app.LocalAppTaskManager.current
@@ -272,7 +269,7 @@ fun UserSpaceScreen(
                                     state = UserSpaceState.Loading
                                     scope.launch { loadTab(selectedTab, page) }
                                 },
-                                onThreadClick = { thread -> navigateThread(thread, navigator) },
+                                onThreadClick = { thread -> threadOpener.open(thread.tid, thread.title, summary = thread) },
                                 onUserClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
                                 onOpenPrivateMessage = { user -> navigator.navigate(IPrivateMessageScreen(user.uid, user.name)) },
                                 onBlogClick = { blog ->
@@ -664,15 +661,6 @@ private fun topBarTitle(
         UserSpaceSection.Threads -> if (isSelf) i18n("我的主題") else i18n("{} - Ta的主題", name)
         UserSpaceSection.Blogs -> if (isSelf) i18n("我的日志") else i18n("{} - Ta的日志", name)
         UserSpaceSection.Friends -> tab.title(isSelf)
-    }
-}
-
-private fun navigateThread(thread: ThreadSummary, navigator: ComposableNavigator) {
-    val fid = thread.fid
-    if (fid != null && YamiboForum.isNovelForum(fid)) {
-        navigator.navigate(INovelThreadDetailScreen(thread.tid, thread.title, thread.author?.uid))
-    } else {
-        navigator.navigate(IThreadReaderScreen(tid = thread.tid, title = thread.title))
     }
 }
 

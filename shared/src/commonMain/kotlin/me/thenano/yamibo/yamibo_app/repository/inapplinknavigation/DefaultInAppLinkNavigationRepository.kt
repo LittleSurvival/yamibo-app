@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.Post
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.BlogId
@@ -14,11 +15,14 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.InAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.repository.NovelPrePostCommentsCacheRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 
 class DefaultInAppLinkNavigationRepository(
     private val threadRepository: ThreadRepository,
     private val novelCacheRepository: NovelPrePostCommentsCacheRepository,
+    private val readingMode: (ForumId) -> ForumReadingMode,
 ) : InAppLinkNavigationRepository {
     override suspend fun resolve(
         url: String,
@@ -53,7 +57,7 @@ class DefaultInAppLinkNavigationRepository(
         val tid = (extractInt(pathAndQuery, "ptid", "tid") ?: extractThreadId(pathAndQuery))?.let(::ThreadId)
             ?: context.currentTid
             ?: return unsupported(fullUrl, "missing tid")
-        val pid = extractInt(pathAndQuery, "pid")?.let(::PostId)
+        val pid = extractPostId(pathAndQuery)
             ?: return unsupported(fullUrl, "missing pid")
         val targetContext = context.takeIf { it.currentTid == tid }
 
@@ -67,17 +71,25 @@ class DefaultInAppLinkNavigationRepository(
         val forumId = fullPage.thread.forum.fid
         onProgress(i18n("判斷討論區類型"))
 
-        if (!YamiboForum.isNovelForum(forumId)) {
+        val mode = readingMode(forumId)
+        if (mode != ForumReadingMode.Novel) {
             threadRepository.setCachedThread(tid, null, currentPage, fullPage)
-            return InAppLinkResolveResult.Resolved(
-                InAppLinkTarget.ThreadReaderTarget(
-                    tid = tid,
-                    title = title,
-                    threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-                    initialPage = currentPage,
-                    targetPid = pid,
-                ),
-            )
+            val post = fullPage.posts.firstOrNull { it.pid == pid }
+            if (mode == ForumReadingMode.SmartComic && post != null && post.readerImageUrls().isNotEmpty()) {
+                val author = fullPage.posts.firstOrNull { it.floor == 1 }?.author
+                    ?: if (currentPage > 1) {
+                        val first = threadRepository.getCachedThread(tid, null, 1)
+                            ?: (threadRepository.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value
+                        first?.posts?.firstOrNull { it.floor == 1 }?.author
+                    } else null
+                if (author != null && author.uid == post.author.uid) {
+                    val seed = ThreadSummary(tid, title, forumId, hasPoll = false, url = fullUrl, author = author)
+                    return InAppLinkResolveResult.Resolved(InAppLinkTarget.SmartComicPostTarget(seed, currentPage, pid))
+                }
+            }
+            return InAppLinkResolveResult.Resolved(InAppLinkTarget.ThreadReaderTarget(
+                tid, title, ReadHistoryRepository.ThreadEntryType.Normal, initialPage = currentPage, targetPid = pid,
+            ))
         }
 
         novelCacheRepository.setCachedFullPage(tid, currentPage, fullPage)
@@ -256,42 +268,19 @@ class DefaultInAppLinkNavigationRepository(
     ): InAppLinkResolveResult {
         val tid = extractThreadId(pathAndQuery)?.let(::ThreadId)
             ?: return unsupported(fullUrl, "missing tid")
-        val pid = extractInt(pathAndQuery, "pid")?.let(::PostId)
+        val pid = extractPostId(pathAndQuery)
         if (pid != null) {
             return resolveFindPost(pathAndQuery, fullUrl, context, onProgress)
         }
 
         val page = extractInt(pathAndQuery, "page") ?: extractDashPage(pathAndQuery) ?: 1
         val targetContext = context.takeIf { it.currentTid == tid }
-        targetContext?.currentFid?.let { fid ->
-            if (YamiboForum.isNovelForum(fid) || targetContext.currentThreadType == ReadHistoryRepository.ThreadEntryType.Novel) {
-                return InAppLinkResolveResult.Resolved(
-                    InAppLinkTarget.NovelDetailTarget(tid, targetContext.currentTitle ?: "Thread ${tid.value}", targetContext.currentAuthorId),
-                )
-            }
-        }
-
-        onProgress(i18n("讀取帖子首頁"))
-        val threadPage = when (val result = threadRepository.fetchThread(tid, page = page)) {
-            is YamiboResult.Success -> result.value
-            else -> return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), result.message())
-        }
-        val isNovel = YamiboForum.isNovelForum(threadPage.thread.forum.fid)
-        return if (isNovel) {
-            val authorId = findNovelAuthorId(tid, threadPage.resolvedCurrentPage(), threadPage)
-            InAppLinkResolveResult.Resolved(
-                InAppLinkTarget.NovelDetailTarget(tid, threadPage.thread.title, authorId),
-            )
-        } else {
-            InAppLinkResolveResult.Resolved(
-                InAppLinkTarget.ThreadReaderTarget(
-                    tid = tid,
-                    title = threadPage.thread.title,
-                    threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-                    initialPage = threadPage.resolvedCurrentPage().takeIf { it > 0 } ?: page,
-                ),
-            )
-        }
+        return InAppLinkResolveResult.Resolved(
+            InAppLinkTarget.ForumThreadTarget(
+                tid, targetContext?.currentTitle ?: "Thread ${tid.value}",
+                targetContext?.currentFid, targetContext?.currentAuthorId, page,
+            ),
+        )
     }
 
     private fun resolveForum(pathAndQuery: String, fullUrl: String): InAppLinkResolveResult {
@@ -374,6 +363,9 @@ class DefaultInAppLinkNavigationRepository(
             }
             return null
         }
+
+        fun extractPostId(path: String): PostId? =
+            (extractInt(path, "pid") ?: Regex("""#pid(\d+)$""").find(path)?.groupValues?.get(1)?.toIntOrNull())?.let(::PostId)
 
         fun extractForumId(path: String): Int? {
             return extractInt(path, "fid") ?: Regex("""forum-(\d+)""").find(path)?.groupValues?.getOrNull(1)?.toIntOrNull()

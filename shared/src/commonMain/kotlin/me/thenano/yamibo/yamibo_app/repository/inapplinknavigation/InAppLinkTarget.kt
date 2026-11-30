@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
+import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PostId
@@ -10,6 +11,11 @@ import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 
 sealed interface InAppLinkTarget {
     data class ForumTarget(val fid: ForumId, val title: String? = null, val page: Int? = null) : InAppLinkTarget
+    data class ForumThreadTarget(
+        val tid: ThreadId, val title: String, val fid: ForumId?, val authorId: UserId? = null,
+        val page: Int = 1, val pid: PostId? = null,
+    ) : InAppLinkTarget
+    data class SmartComicPostTarget(val thread: ThreadSummary, val page: Int, val pid: PostId) : InAppLinkTarget
     data class ThreadReaderTarget(
         val tid: ThreadId,
         val title: String,
