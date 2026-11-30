@@ -1,6 +1,8 @@
 package me.thenano.yamibo.yamibo_app.favorite
 
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
+import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,10 +42,8 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.*
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.FavoriteSortMode
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 
@@ -145,6 +145,7 @@ fun FavoritePage() {
     val rssRepository = LocalRssSearchSubscriptionRepository.current
     val readHistoryRepository = LocalReadHistoryRepository.current
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val appTaskManager = LocalAppTaskManager.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
@@ -799,7 +800,7 @@ fun FavoritePage() {
                 onToggleCollection = { id -> selectedCollectionIds = selectedCollectionIds.toggle(id) },
                 onEnterSelectItem = { id -> selectedItemIds = selectedItemIds + id },
                 onEnterSelectCollection = { id -> selectedCollectionIds = selectedCollectionIds + id },
-                onOpenItem = { openFavoriteItem(navigator, it) },
+                onOpenItem = { openFavoriteItem(navigator, threadOpener, it) },
             )
         }
 
@@ -1525,10 +1526,11 @@ private fun favoriteItemMatchesQuery(
         item.forumName?.contains(query, ignoreCase = true) == true
 }
 
-private fun openFavoriteItem(navigator: ComposableNavigator, item: FavoriteItem) {
+private fun openFavoriteItem(navigator: ComposableNavigator, threadOpener: ForumThreadOpener, item: FavoriteItem) {
     when (item.targetType) {
-        FavoriteTargetType.ThreadNormal -> navigator.navigate(IThreadReaderScreen(tid = ThreadId(item.targetId.toInt()), title = item.title, threadType = ReadHistoryRepository.ThreadEntryType.Normal))
-        FavoriteTargetType.ThreadNovel -> navigator.navigate(INovelThreadDetailScreen(tid = ThreadId(item.targetId.toInt()), title = item.title, authorId = item.authorId))
+        FavoriteTargetType.ThreadNormal, FavoriteTargetType.ThreadNovel ->
+            threadOpener.open(ThreadId(item.targetId.toInt()), item.title, item.forumId,
+                item.authorId.takeIf { item.targetType == FavoriteTargetType.ThreadNovel })
         FavoriteTargetType.TagManga -> navigator.navigate(ITagDetailScreen(tagId = TagId(item.targetId.toInt()), title = item.title))
         FavoriteTargetType.RssSearch -> navigator.navigate(IRssSearchSubscriptionDetailScreen(subscriptionId = item.targetId))
     }

@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.detail.tag
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +29,6 @@ import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.thread.detail.components.*
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
@@ -51,6 +51,7 @@ internal fun TagDetailScreen(
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val tagRepository = LocalTagRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
     val favoriteSyncRepository = LocalFavoriteSyncRepository.current
@@ -292,8 +293,6 @@ internal fun TagDetailScreen(
     fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: PageNav?) {
         val fid = thread.fid
         val isManga = fid?.let { YamiboForum.isMangaForum(it) } == true
-        val isNovel = fid?.let { YamiboForum.isNovelForum(it) } == true
-
         if (isMangaMode && isManga) {
             val threadState = threadChapterStates[thread.tid.value.toLong()]
             val threadHistory = mangaTagHistory?.takeIf { it.threadId == thread.tid }
@@ -322,16 +321,8 @@ internal fun TagDetailScreen(
                     tagTotalPages = pageNav?.totalPages ?: 1
                 )
             )
-        } else if (isNovel) {
-            navigator.navigate(
-                INovelThreadDetailScreen(
-                    tid = thread.tid,
-                    title = thread.title,
-                    authorId = thread.author?.uid
-                )
-            )
         } else {
-            navigator.navigate(
+            threadOpener.openCatalog(
                 IThreadReaderScreen(
                     tid = thread.tid,
                     title = thread.title,
@@ -341,7 +332,7 @@ internal fun TagDetailScreen(
                     catalogTagId = tagId,
                     catalogTagName = currentTagName,
                     catalogTagPage = currentPage,
-                )
+                ), thread,
             )
         }
     }
@@ -387,7 +378,7 @@ internal fun TagDetailScreen(
                         )
                     )
                 } else {
-                    navigator.navigate(
+                    threadOpener.openCatalog(
                         IThreadReaderScreen(
                             tid = history.threadId,
                             title = history.threadTitle,
@@ -404,7 +395,7 @@ internal fun TagDetailScreen(
             }
         } else if (tagCatalogHistory != null) {
             val catalogHistory = tagCatalogHistory ?: return
-            navigator.navigate(
+            threadOpener.openCatalog(
                 IThreadReaderScreen(
                     tid = catalogHistory.threadId,
                     title = catalogHistory.threadTitle,

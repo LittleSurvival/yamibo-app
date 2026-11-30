@@ -280,7 +280,9 @@ fun MainViewController() = ComposeUIViewController {
     val backgroundAccessRepository = remember { IOSBackgroundAccessRepository() }
     val novelCacheRepository = remember { IOSNovelThreadCacheRepository(diskCacheFactory) }
     val inAppLinkNavigationRepository = remember {
-        DefaultInAppLinkNavigationRepository(threadRepository, novelCacheRepository)
+        DefaultInAppLinkNavigationRepository(threadRepository, novelCacheRepository) { fid ->
+            appSettingsRepository.forumReadingMode(fid).getValue()
+        }
     }
     val readHistoryRepository = remember {
         appSyncService.readHistoryRepository(IOSReadHistoryRepository(appDatabase))

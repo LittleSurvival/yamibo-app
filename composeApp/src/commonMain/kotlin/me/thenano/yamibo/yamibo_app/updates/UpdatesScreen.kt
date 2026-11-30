@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.updates
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
+import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
 import YamiboIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -13,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.littlesurvival.dto.value.ThreadId
+import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -38,13 +41,10 @@ import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
-import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
-import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.updates.components.*
 import me.thenano.yamibo.yamibo_app.util.state
 import kotlin.time.Duration.Companion.milliseconds
@@ -118,6 +118,7 @@ fun UpdatesScreen() {
     val favoriteUpdateAutoDownload = appSettingsRepository.favoriteUpdateAutoDownload.state()
     val favoriteUpdateHiddenRunId = appSettingsRepository.favoriteUpdateHiddenRunId.state()
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
 
@@ -455,7 +456,7 @@ fun UpdatesScreen() {
                                                 }
                                             } else {
                                                 scope.launch { favoriteUpdateRepository.markEventRead(event.id) }
-                                                navigateFavoriteUpdateEvent(event, navigator)
+                                                navigateFavoriteUpdateEvent(event, navigator, threadOpener)
                                             }
                                         }
                                     )
@@ -581,6 +582,7 @@ private fun FavoriteUpdateRepository.RunState.refreshKey(): String = when (this)
 private fun navigateFavoriteUpdateEvent(
     event: FavoriteUpdateRepository.UpdateEvent,
     navigator: ComposableNavigator,
+    threadOpener: ForumThreadOpener,
 ) {
     when (event.targetType) {
         FavoriteStoreRepository.FavoriteTargetType.TagManga -> navigator.navigate(
@@ -589,20 +591,9 @@ private fun navigateFavoriteUpdateEvent(
                 title = event.title,
             )
         )
-        FavoriteStoreRepository.FavoriteTargetType.ThreadNovel -> navigator.navigate(
-            INovelThreadDetailScreen(
-                tid = ThreadId(event.targetId.toInt()),
-                title = event.title,
-                authorId = event.authorId?.toInt()?.let { UserId(it) },
-            )
-        )
-        FavoriteStoreRepository.FavoriteTargetType.ThreadNormal -> navigator.navigate(
-            IThreadReaderScreen(
-                tid = ThreadId(event.targetId.toInt()),
-                title = event.title,
-                threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-            )
-        )
+        FavoriteStoreRepository.FavoriteTargetType.ThreadNovel, FavoriteStoreRepository.FavoriteTargetType.ThreadNormal ->
+            threadOpener.open(ThreadId(event.targetId.toInt()), event.title, event.fid?.let(::ForumId),
+                event.authorId?.toInt()?.let(::UserId)?.takeIf { event.targetType == FavoriteStoreRepository.FavoriteTargetType.ThreadNovel })
         FavoriteStoreRepository.FavoriteTargetType.RssSearch -> navigator.navigate(
             IRssSearchSubscriptionDetailScreen(subscriptionId = event.targetId)
         )

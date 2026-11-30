@@ -38,6 +38,7 @@ private data class ImageReaderRestorePayload(
     val offlineOnly: Boolean = false,
     val offlinePage: ThreadPageDownloadKey? = null,
     val fromModeSwitch: Boolean = false,
+    val linkedForumPage: Int? = null,
 )
 @RestorableScreenEntry
 class IImageReaderScreen(
@@ -70,6 +71,7 @@ class IImageReaderScreen(
     val offlineOnly: Boolean = false,
     val offlinePage: ThreadPageDownloadKey? = null,
     val fromModeSwitch: Boolean = false,
+    val linkedForumPage: Int? = null,
 ) : RestorableNavigatable {
     override val id = if (offlineOnly) buildId("download", tid.value, offlinePage?.stableId, tagId?.value, rssSubscriptionId)
         else if (smartSeed != null) buildId("smart", fid?.value, tid.value)
@@ -99,6 +101,7 @@ class IImageReaderScreen(
             offlineOnly = offlineOnly,
             offlinePage = offlinePage,
             fromModeSwitch = fromModeSwitch,
+            linkedForumPage = linkedForumPage,
         ),
     )
 
@@ -134,6 +137,7 @@ class IImageReaderScreen(
                 offlineOnly = data.offlineOnly,
                 offlinePage = data.offlinePage,
                 fromModeSwitch = data.fromModeSwitch,
+                linkedForumPage = data.linkedForumPage,
             )
         }
     }

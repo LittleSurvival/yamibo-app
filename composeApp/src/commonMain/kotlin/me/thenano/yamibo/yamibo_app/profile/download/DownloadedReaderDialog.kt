@@ -12,10 +12,12 @@ import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.forum.label
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadEntryType
 import me.thenano.yamibo.yamibo_app.repository.download.*
+import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 
@@ -37,6 +39,7 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
     var chapters by remember(key) { mutableStateOf(emptyList<ThreadSummary>()) }
     var author by remember(key) { mutableStateOf<User?>(null) }
     var imageOnly by remember(key) { mutableStateOf(false) }
+    var chooseMode by remember(key) { mutableStateOf(false) }
     var ready by remember(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(key) {
@@ -88,13 +91,29 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
                 Text(current?.thread?.title ?: item.title)
                 if (!ready) CircularProgressIndicator(color = colors.brownPrimary)
                 if (current != null) {
-                    TextButton({ onDismiss(); navigator.navigate(IThreadReaderScreen(tid, current.thread.title,
-                        threadType = ThreadEntryType.Normal, authorId = pageKey.authorId?.let(::UserId), initialPage = pageKey.page,
-                        offlineOnly = true, offlinePage = pageKey)) }, colors = actions) { Text(i18n("論壇模式")) }
-                    TextButton({ onDismiss(); navigator.navigate(IThreadReaderScreen(tid, current.thread.title,
-                        threadType = ThreadEntryType.Novel, authorId = author?.uid, initialPage = pageKey.page,
-                        offlineOnly = true, offlinePage = pageKey)) }, enabled = author != null, colors = actions) { Text(i18n("小說閱讀")) }
-                    if (seed != null && author != null) TextButton({ openComic(seed) }, colors = actions) { Text(i18n("智能漫畫")) }
+                    val preferred = LocalAppSettingsRepository.current.forumReadingMode(current.thread.forum.fid).getValue()
+                    val available = ForumReadingMode.entries.filter { mode ->
+                        mode == ForumReadingMode.Forum || author != null && (mode != ForumReadingMode.SmartComic || seed != null)
+                    }
+                    val default = preferred.takeIf { it in available } ?: ForumReadingMode.Forum
+                    val modes = if (chooseMode) listOf(default) + (available - default) else listOf(default)
+                    modes.forEach { mode ->
+                        TextButton({
+                            if (mode == ForumReadingMode.SmartComic && seed != null) {
+                                openComic(seed)
+                            } else {
+                                onDismiss()
+                                val novel = mode == ForumReadingMode.Novel
+                                navigator.navigate(IThreadReaderScreen(tid, current.thread.title,
+                                    threadType = if (novel) ThreadEntryType.Novel else ThreadEntryType.Normal,
+                                    authorId = if (novel) author?.uid else pageKey.authorId?.let(::UserId),
+                                    initialPage = pageKey.page, offlineOnly = true, offlinePage = pageKey))
+                            }
+                        }, colors = actions) { Text(mode.label()) }
+                    }
+                    if (!chooseMode && available.size > 1) TextButton({ chooseMode = true }, colors = actions) {
+                        Text(i18n("閱讀模式"))
+                    }
                     val last = chapters.firstOrNull { it.tid != tid }
                     if (last != null) TextButton({ openComic(last) }, colors = actions) { Text(i18n("繼續這部作品")) }
                 } else if (imageOnly) {

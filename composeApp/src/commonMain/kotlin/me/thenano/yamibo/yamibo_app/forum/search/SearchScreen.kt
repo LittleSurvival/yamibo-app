@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.forum.search
 
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -47,9 +48,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
-import me.thenano.yamibo.yamibo_app.forum.forumThreadDestination
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
-import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository as FavoriteStoreRepositoryType
 import me.thenano.yamibo.yamibo_app.util.state
@@ -86,6 +85,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val rssRepository = LocalRssSearchSubscriptionRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
     val navigator = LocalNavigator.current
+    val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appSettingsRepository = LocalAppSettingsRepository.current
@@ -112,14 +112,10 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
 
     fun navigateThread(thread: ThreadSummary) {
         val board = thread.fid ?: thread.tag?.let(YamiboForum::toForumId) ?: fid
-        if (board == null) {
-            navigator.navigate(IThreadReaderScreen(tid = thread.tid, title = thread.title))
-            return
-        }
         val neighbors = (state as? SearchState.Success)?.page?.threads.orEmpty().filter {
             (it.fid ?: it.tag?.let(YamiboForum::toForumId) ?: fid) == board
         }
-        navigator.navigate(forumThreadDestination(appSettingsRepository.forumReadingMode(board).getValue(), board, thread, neighbors))
+        threadOpener.open(thread.tid, thread.title, board, summary = thread, neighbors = neighbors)
     }
 
     fun restorePreviousSearchPage(): Boolean {
