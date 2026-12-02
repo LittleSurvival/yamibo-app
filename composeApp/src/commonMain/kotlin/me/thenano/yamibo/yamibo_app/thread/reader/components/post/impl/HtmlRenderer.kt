@@ -57,12 +57,15 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.looksLikeSupportedYamiboInAppLink
+import me.thenano.yamibo.yamibo_app.repository.FontRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.theme.ensureContrastOn
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
+import me.thenano.yamibo.yamibo_app.thread.reader.debug.isThreadReaderPerfDebugEnabled
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.state
@@ -70,117 +73,115 @@ import me.thenano.yamibo.yamibo_app.webview.IPlatformWebView
 
 internal fun normalizeHtmlBlocks(rawBlocks: List<HtmlBlock>): List<HtmlBlock> {
     val maxMergedTextLength = 320
-    val filteredBlocks = rawBlocks.filterIndexed { index, block ->
-        if (block is HtmlBlock.Text) {
-            val content = block.annotatedString.text.trim()
-            if (content.isEmpty()) {
-                val prev = rawBlocks.getOrNull(index - 1)
-                val next = rawBlocks.getOrNull(index + 1)
-                val adjacentVisualBlock =
-                    prev is HtmlBlock.Image || next is HtmlBlock.Image ||
-                        prev is HtmlBlock.Attachment || next is HtmlBlock.Attachment
-                return@filterIndexed !adjacentVisualBlock
-            }
-        }
-        true
-    }
-
     val mergedBlocks = mutableListOf<HtmlBlock>()
-    var pendingTextBuilder: AnnotatedString.Builder? = null
-    var pendingTextAlign: TextAlign? = null
-    var pendingTextAnchorId: String? = null
-    val pendingRubies = mutableListOf<HtmlBlock.RubyText>()
-    val pendingParagraphStartOffsets = mutableListOf<Int>()
+    var pending: HtmlBlock.Text? = null
+    var builder: AnnotatedString.Builder? = null
+    var lastChar: Char? = null
+    val rubies = mutableListOf<HtmlBlock.RubyText>()
+    val paragraphs = mutableListOf<Int>()
 
     fun flushPendingText() {
-        val builder = pendingTextBuilder ?: return
-        val text = builder.toAnnotatedString()
-        if (text.isNotEmpty()) {
-            mergedBlocks += HtmlBlock.Text(
-                annotatedString = text,
-                textAlign = pendingTextAlign ?: TextAlign.Start,
-                rubies = pendingRubies.toList(),
-                paragraphStartOffsets = pendingParagraphStartOffsets.toList(),
-                anchorId = pendingTextAnchorId.orEmpty(),
+        val first = pending ?: return
+        val combined = builder
+        if (combined == null) {
+            if (first.annotatedString.isNotEmpty()) mergedBlocks += first
+        } else if (combined.length > 0) {
+            mergedBlocks += first.copy(
+                annotatedString = combined.toAnnotatedString(),
+                rubies = rubies.toList(),
+                paragraphStartOffsets = paragraphs.toList(),
             )
         }
-        pendingTextBuilder = null
-        pendingTextAlign = null
-        pendingTextAnchorId = null
-        pendingRubies.clear()
-        pendingParagraphStartOffsets.clear()
+        pending = null
+        builder = null
+        lastChar = null
+        rubies.clear()
+        paragraphs.clear()
     }
 
     fun appendTextBlock(block: HtmlBlock.Text) {
-        val builder = pendingTextBuilder
-        val pendingLength = builder?.length ?: 0
-        var appendOffset = pendingLength
-        val shouldSplitLongText = builder != null &&
-            pendingLength > 0 &&
-            pendingLength + block.annotatedString.length > maxMergedTextLength
-        if (builder == null || pendingTextAlign != block.textAlign || shouldSplitLongText) {
+        val first = pending
+        val pendingLength = builder?.length ?: first?.annotatedString?.length ?: 0
+        if (first == null || first.textAlign != block.textAlign ||
+            (pendingLength > 0 && pendingLength + block.annotatedString.length > maxMergedTextLength)
+        ) {
             flushPendingText()
-            pendingTextBuilder = AnnotatedString.Builder()
-            pendingTextAlign = block.textAlign
-            pendingTextAnchorId = block.anchorId
-            appendOffset = 0
-        } else {
-            val currentText = builder.toAnnotatedString().text
-            val nextText = block.annotatedString.text
-            if (currentText.isNotEmpty() && currentText.last() != '\n' && nextText.firstOrNull() != '\n') {
-                builder.append("\n")
-                appendOffset += 1
-            }
+            pending = block
+            lastChar = block.annotatedString.lastOrNull()
+            return
         }
-        pendingTextBuilder?.append(block.annotatedString)
-        pendingRubies += block.rubies.map { ruby ->
-            ruby.copy(
-                start = ruby.start + appendOffset,
-                end = ruby.end + appendOffset,
-            )
+
+        val combined = builder ?: AnnotatedString.Builder(first.annotatedString).also {
+            builder = it
+            rubies.addAll(first.rubies)
+            paragraphs.addAll(first.paragraphStartOffsets)
         }
-        pendingParagraphStartOffsets += block.paragraphStartOffsets.map { it + appendOffset }
+        val next = block.annotatedString
+        if (pendingLength > 0 && lastChar != '\n' && next.firstOrNull() != '\n') {
+            combined.append('\n')
+            lastChar = '\n'
+        }
+        val offset = combined.length
+        combined.append(next)
+        if (next.isNotEmpty()) lastChar = next.last()
+        block.rubies.forEach { rubies += it.copy(start = it.start + offset, end = it.end + offset) }
+        block.paragraphStartOffsets.forEach { paragraphs += it + offset }
     }
 
-    fun splitLongTextBlock(block: HtmlBlock.Text): List<HtmlBlock.Text> {
-        if (block.annotatedString.length <= maxMergedTextLength) return listOf(block)
-
-        val chunks = mutableListOf<HtmlBlock.Text>()
+    fun appendLongTextBlock(block: HtmlBlock.Text) {
+        val chunkStarts = mutableListOf(0)
         val text = block.annotatedString.text
         var start = 0
         while (start < text.length) {
             val preferredEnd = (start + maxMergedTextLength).coerceAtMost(text.length)
             val end = if (preferredEnd < text.length) {
-                val newline = text.lastIndexOf('\n', preferredEnd)
-                if (newline > start + maxMergedTextLength / 3) newline + 1 else preferredEnd
+                val minimum = start + maxMergedTextLength / 3
+                var newline = preferredEnd
+                while (newline > minimum && text[newline] != '\n') newline--
+                if (newline > minimum) newline + 1 else preferredEnd
             } else {
                 preferredEnd
             }
-            val chunk = block.annotatedString.subSequence(start, end)
-            if (chunk.isNotEmpty()) {
-                val chunkRubies = block.rubies
-                    .filter { it.start >= start && it.end <= end }
-                    .map { ruby ->
-                        ruby.copy(
-                            start = ruby.start - start,
-                            end = ruby.end - start,
-                        )
-                    }
-                chunks += block.copy(
-                    annotatedString = chunk,
-                    rubies = chunkRubies,
-                    paragraphStartOffsets = block.paragraphStartOffsets.sliceParagraphStartOffsets(start, end),
-                    anchorId = if (start == 0) block.anchorId else "${block.anchorId}-$start",
-                )
-            }
+            if (end < text.length) chunkStarts += end
             start = end
         }
-        return chunks
+
+        fun chunkIndex(offset: Int): Int {
+            val result = chunkStarts.binarySearch(offset)
+            return if (result >= 0) result else -result - 2
+        }
+        val paragraphsByChunk = block.paragraphStartOffsets.groupBy(::chunkIndex)
+        val hasEmptyRuby = block.rubies.any { it.start >= it.end }
+        val rubiesByChunk = if (hasEmptyRuby) emptyMap() else block.rubies.groupBy { chunkIndex(it.start) }
+        chunkStarts.forEachIndexed { index, chunkStart ->
+            val end = chunkStarts.getOrNull(index + 1) ?: text.length
+            val candidates = if (hasEmptyRuby) block.rubies else rubiesByChunk[index].orEmpty()
+            val chunkRubies = candidates.mapNotNull { ruby ->
+                if (ruby.start >= chunkStart && ruby.end <= end) ruby.copy(start = ruby.start - chunkStart, end = ruby.end - chunkStart)
+                else null
+            }
+            appendTextBlock(block.copy(
+                annotatedString = block.annotatedString.subSequence(chunkStart, end),
+                rubies = chunkRubies,
+                paragraphStartOffsets = paragraphsByChunk[index].orEmpty().mapNotNull {
+                    if (it < end) it - chunkStart else null
+                },
+                anchorId = if (chunkStart == 0) block.anchorId else "${block.anchorId}-$chunkStart",
+            ))
+        }
     }
 
-    filteredBlocks.forEach { block ->
+    rawBlocks.forEachIndexed { index, block ->
         if (block is HtmlBlock.Text) {
-            splitLongTextBlock(block).forEach(::appendTextBlock)
+            if (block.annotatedString.text.isBlank()) {
+                val prev = rawBlocks.getOrNull(index - 1)
+                val next = rawBlocks.getOrNull(index + 1)
+                if (prev is HtmlBlock.Image || next is HtmlBlock.Image ||
+                    prev is HtmlBlock.Attachment || next is HtmlBlock.Attachment
+                ) return@forEachIndexed
+            }
+            if (block.annotatedString.length <= maxMergedTextLength) appendTextBlock(block)
+            else appendLongTextBlock(block)
         } else {
             flushPendingText()
             mergedBlocks += block
@@ -243,6 +244,7 @@ private data class SpoilerRange(
 )
 
 private fun findSpoilerRanges(text: AnnotatedString): List<SpoilerRange> {
+    if (text.spanStyles.none { it.start < it.end && it.item.background != Color.Unspecified }) return emptyList()
     val directRanges = text.spanStyles.mapNotNull { range ->
         val color = range.item.color
         val background = range.item.background
@@ -289,7 +291,7 @@ private fun Color.isVisuallySameAs(other: Color): Boolean {
 private fun AnnotatedString.adjustDarkText(defaultText: Color, pageBackground: Color): AnnotatedString {
     val styles = spanStyles.filter { it.item.color != Color.Unspecified || it.item.background != Color.Unspecified }
     if (styles.isEmpty()) return this
-    val builder = AnnotatedString.Builder(this)
+    var builder: AnnotatedString.Builder? = null
     // Foreground and background can come from different, nested HTML elements.
     styles.flatMap { listOf(it.start, it.end) }.distinct().sorted().zipWithNext { start, end ->
         val foreground = styles.lastOrNull { it.start <= start && it.end >= end && it.item.color != Color.Unspecified }?.item?.color
@@ -301,9 +303,12 @@ private fun AnnotatedString.adjustDarkText(defaultText: Color, pageBackground: C
             text.red <= 0.2f && text.green <= 0.2f && text.blue <= 0.2f && text.alpha > 0f -> Color.White.copy(alpha = 0.9f)
             else -> text
         }
-        if (adjusted != text) builder.addStyle(SpanStyle(color = adjusted), start, end)
+        if (adjusted != text) {
+            val adjustedText = builder ?: AnnotatedString.Builder(this).also { builder = it }
+            adjustedText.addStyle(SpanStyle(color = adjusted), start, end)
+        }
     }
-    return builder.toAnnotatedString()
+    return builder?.toAnnotatedString() ?: this
 }
 
 private fun htmlTextLineHeightSp(
@@ -422,10 +427,11 @@ fun HtmlRenderer(
     onImageHeightChanged: ((String, Int) -> Unit)? = null,
     onImageAspectRatioChanged: ((String, Float) -> Unit)? = null,
 ) {
-    DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
+    if (isThreadReaderPerfDebugEnabled()) {
+        DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
+    }
     val convertedHtml = rememberConvertedText(html)
-    val rawBlocks = remember(convertedHtml) { HtmlParser.parseHtml(convertedHtml) }
-    val blocks = remember(rawBlocks) { normalizeHtmlBlocks(rawBlocks) }
+    val blocks = remember(convertedHtml) { normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml)) }
     HtmlBlocksRenderer(
         blocks = blocks,
         tid = tid,
@@ -442,6 +448,87 @@ fun HtmlRenderer(
         maxImageHeight = maxImageHeight,
         onImageHeightChanged = onImageHeightChanged,
         onImageAspectRatioChanged = onImageAspectRatioChanged,
+    )
+}
+
+private data class HtmlTextSettings(
+    val fontSize: Int,
+    val lineSpacing: Float,
+    val defaultBold: Boolean,
+    val defaultItalic: Boolean,
+    val firstLineIndent: Boolean,
+    val firstLineIndentChars: Float,
+    val fontFamily: FontFamily,
+) {
+    val fontWeight: FontWeight get() = if (defaultBold) FontWeight.Bold else FontWeight.Normal
+    val fontStyle: FontStyle get() = if (defaultItalic) FontStyle.Italic else FontStyle.Normal
+}
+
+private class ReaderPostSettings(
+    val repository: NovelReaderSettingsRepository,
+    val fontRepository: FontRepository,
+    val width: State<Float>,
+    val text: State<HtmlTextSettings>,
+)
+
+private val LocalReaderPostSettings = compositionLocalOf<ReaderPostSettings?> { null }
+
+@Composable
+private fun readerFontFamily(repository: FontRepository, fontId: String): FontFamily =
+    remember(repository, fontId) { repository.getFontFamily(fontId) ?: HtmlDefaultFontFamily }
+
+@Composable
+internal fun readerPostSettingsProvider(
+    repository: NovelReaderSettingsRepository,
+    contentWidthFraction: Float,
+    fontSize: Int,
+    lineSpacing: Float,
+    firstLineIndent: Boolean,
+    firstLineIndentChars: Float,
+    readerFontId: String,
+): ProvidedValue<*> {
+    val fontRepository = LocalFontRepository.current
+    val width = rememberUpdatedState(contentWidthFraction)
+    val text = rememberUpdatedState(HtmlTextSettings(
+        fontSize = fontSize,
+        lineSpacing = lineSpacing,
+        defaultBold = repository.defaultBold.state(),
+        defaultItalic = repository.defaultItalic.state(),
+        firstLineIndent = firstLineIndent,
+        firstLineIndentChars = firstLineIndentChars,
+        fontFamily = readerFontFamily(fontRepository, readerFontId),
+    ))
+    // Only consumers of the changed state are invalidated when width or typography changes.
+    val settings = remember(repository, fontRepository) {
+        ReaderPostSettings(repository, fontRepository, width, text)
+    }
+    return LocalReaderPostSettings provides settings
+}
+
+@Composable
+internal fun readerPostContentWidth(): Float {
+    val repository = LocalNovelReaderSettingsRepository.current
+    val shared = LocalReaderPostSettings.current
+    return if (shared != null && shared.repository === repository) shared.width.value
+    else repository.contentWidthFraction.state()
+}
+
+@Composable
+private fun readerTextSettings(): HtmlTextSettings {
+    val settings = LocalNovelReaderSettingsRepository.current
+    val fontRepository = LocalFontRepository.current
+    val shared = LocalReaderPostSettings.current
+    if (shared != null && shared.repository === settings && shared.fontRepository === fontRepository) {
+        return shared.text.value
+    }
+    return HtmlTextSettings(
+        fontSize = settings.fontSize.state(),
+        lineSpacing = settings.lineSpacing.state(),
+        defaultBold = settings.defaultBold.state(),
+        defaultItalic = settings.defaultItalic.state(),
+        firstLineIndent = settings.firstLineIndent.state(),
+        firstLineIndentChars = settings.firstLineIndentChars.state(),
+        fontFamily = readerFontFamily(fontRepository, settings.readerFontId.state()),
     )
 }
 
@@ -463,19 +550,16 @@ fun HtmlBlocksRenderer(
     onImageHeightChanged: ((String, Int) -> Unit)? = null,
     onImageAspectRatioChanged: ((String, Float) -> Unit)? = null,
 ) {
-    val novelSettingsRepo = LocalNovelReaderSettingsRepository.current
-    val fontRepository = LocalFontRepository.current
-    val readerFontId = novelSettingsRepo.readerFontId.state()
-    val readerFontFamily = remember(readerFontId) {
-        fontRepository.getFontFamily(readerFontId) ?: HtmlDefaultFontFamily
+    val hasSelectableText = remember(blocks) { blocks.any { it is HtmlBlock.Text } }
+    val usesReaderText = hasSelectableText || remember(blocks) {
+        blocks.any { it is HtmlBlock.Quote || it is HtmlBlock.Collapse || it is HtmlBlock.Locked || it is HtmlBlock.Table }
     }
-    val hasSelectableText = remember(blocks) {
-        blocks.any { it is HtmlBlock.Text }
-    }
+    val textSettings = if (usesReaderText) readerTextSettings() else null
     val content: @Composable () -> Unit = {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(0.dp)) {
             blocks.forEach { block ->
                 HtmlBlockRenderer(
+                    textSettings = textSettings,
                     block = block,
                     tid = tid,
                     linkContext = linkContext,
@@ -490,7 +574,6 @@ fun HtmlBlocksRenderer(
                     maxImageHeight = maxImageHeight,
                     onImageHeightChanged = onImageHeightChanged,
                     onImageAspectRatioChanged = onImageAspectRatioChanged,
-                    fontFamily = readerFontFamily,
                 )
             }
         }
@@ -645,23 +728,12 @@ private fun HtmlBlockRenderer(
     maxImageHeight: Dp? = null,
     onImageHeightChanged: ((String, Int) -> Unit)? = null,
     onImageAspectRatioChanged: ((String, Float) -> Unit)? = null,
-    fontFamily: FontFamily = HtmlDefaultFontFamily,
+    textSettings: HtmlTextSettings?,
 ) {
-    DebugRecomposeProbe("HtmlBlockRenderer", "${block::class.simpleName}:${block.hashCode()}")
+    if (isThreadReaderPerfDebugEnabled()) {
+        DebugRecomposeProbe("HtmlBlockRenderer", "${block::class.simpleName}:${block.hashCode()}")
+    }
     val colors = YamiboTheme.colors
-    val uriHandler = LocalUriHandler.current
-    val navigator = LocalNavigator.current
-    
-    val novelSettingsRepo = LocalNovelReaderSettingsRepository.current
-    val fontSize = novelSettingsRepo.fontSize.state()
-    val lineSpacing = novelSettingsRepo.lineSpacing.state()
-    val defaultBold = novelSettingsRepo.defaultBold.state()
-    val defaultItalic = novelSettingsRepo.defaultItalic.state()
-    val firstLineIndent = novelSettingsRepo.firstLineIndent.state()
-    val firstLineIndentChars = novelSettingsRepo.firstLineIndentChars.state()
-    val defaultFontWeight = if (defaultBold) FontWeight.Bold else FontWeight.Normal
-    val defaultFontStyle = if (defaultItalic) FontStyle.Italic else FontStyle.Normal
-    @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val isDarkTheme = (colors.creamBackground.red + colors.creamBackground.green + colors.creamBackground.blue) < 1.5f
 
     val adjustAnnotatedString: @Composable (AnnotatedString) -> AnnotatedString = { input ->
@@ -672,11 +744,16 @@ private fun HtmlBlockRenderer(
 
     when (block) {
         is HtmlBlock.Text -> {
+            val settings = textSettings ?: readerTextSettings()
+            val fontSize = settings.fontSize
+            val lineSpacing = settings.lineSpacing
+            val firstLineIndent = settings.firstLineIndent
+            val firstLineIndentChars = settings.firstLineIndentChars
+            val navigator = LocalNavigator.current
             var showLongPressMenu by remember { mutableStateOf<LinkMenuState?>(null) }
             var revealedSpoilerKeys by remember(block.anchorId, block.annotatedString.text) {
                 mutableStateOf(emptySet<String>())
             }
-            val layoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
             val displayBlock = remember(block, firstLineIndent, firstLineIndentChars) {
                 applyFirstLineIndent(block, firstLineIndent, firstLineIndentChars)
             }
@@ -704,17 +781,16 @@ private fun HtmlBlockRenderer(
             }
             val inlineContent = remember(adjustedAnnotatedString) { firstLineIndentContent(adjustedAnnotatedString) }
             val hasLinks = remember(adjustedAnnotatedString) {
-                adjustedAnnotatedString.getStringAnnotations("URL", 0, adjustedAnnotatedString.length).isNotEmpty()
+                adjustedAnnotatedString.hasStringAnnotations("URL", 0, adjustedAnnotatedString.length)
             }
             val hasSpoilers = remember(adjustedAnnotatedString) {
-                adjustedAnnotatedString.getStringAnnotations(SPOILER_ANNOTATION_TAG, 0, adjustedAnnotatedString.length)
-                    .isNotEmpty()
+                adjustedAnnotatedString.hasStringAnnotations(SPOILER_ANNOTATION_TAG, 0, adjustedAnnotatedString.length)
             }
+            val layoutResult = if (hasLinks || hasSpoilers) remember { mutableStateOf<TextLayoutResult?>(null) } else null
             val textModifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 0.dp)
                 .then(
-                    if (hasLinks || hasSpoilers) {
+                    if (layoutResult != null) {
                         Modifier.pointerInput(adjustedAnnotatedString, linkContext, hasLinks, hasSpoilers) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -803,34 +879,36 @@ private fun HtmlBlockRenderer(
                     text = adjustedAnnotatedString,
                     rubies = displayBlock.rubies,
                     textAlign = block.textAlign,
-                    fontFamily = fontFamily,
+                    fontFamily = settings.fontFamily,
                     fontSizeSp = fontSize.toFloat(),
                     lineHeightSp = lineHeightSp,
                     textColor = colors.htmlTextDark,
-                    fontWeight = defaultFontWeight,
-                    fontStyle = defaultFontStyle,
+                    fontWeight = settings.fontWeight,
+                    fontStyle = settings.fontStyle,
                     modifier = textModifier,
-                    onTextLayout = { layoutResult.value = it },
+                    onTextLayout = { layoutResult?.value = it },
                 )
             } else {
                 Text(
                     text = adjustedAnnotatedString,
                     style = TextStyle(
                         color = colors.htmlTextDark,
-                        fontFamily = fontFamily,
+                        fontFamily = settings.fontFamily,
                         fontSize = fontSize.sp,
                         lineHeight = lineHeightSp.sp,
-                        fontWeight = defaultFontWeight,
-                        fontStyle = defaultFontStyle,
+                        fontWeight = settings.fontWeight,
+                        fontStyle = settings.fontStyle,
                         textAlign = block.textAlign
                     ),
                     modifier = textModifier,
                     inlineContent = inlineContent,
-                    onTextLayout = { layoutResult.value = it }
+                    onTextLayout = { layoutResult?.value = it }
                 )
             }
 
             if (!isBlankText && showLongPressMenu != null) {
+                val uriHandler = LocalUriHandler.current
+                @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
                 DisableSelection {
                     val menu = showLongPressMenu!!
                     val fullUrl = menu.url
@@ -907,7 +985,7 @@ private fun HtmlBlockRenderer(
         }
 
         is HtmlBlock.Image -> {
-            val url = normalizeImageUrl(block.url)
+            val url = remember(block.url) { normalizeImageUrl(block.url) }
             if (block.isEmoticon) {
                 AsyncImage(
                     model = rememberImageRequest(url, enableCrossfade = false),
@@ -1032,6 +1110,9 @@ private fun HtmlBlockRenderer(
             }
 
             if (showAttachmentMenu) {
+                val navigator = LocalNavigator.current
+                val uriHandler = LocalUriHandler.current
+                @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
                 DisableSelection {
                     AlertDialog(
                         onDismissRequest = { showAttachmentMenu = false },
@@ -1144,6 +1225,7 @@ private fun HtmlBlockRenderer(
                             )
                             block.contentBlocks.forEach {
                                 HtmlBlockRenderer(
+                                    textSettings = textSettings,
                                     block = it,
                                     tid = tid,
                                     linkContext = linkContext,
@@ -1158,7 +1240,6 @@ private fun HtmlBlockRenderer(
                                     maxImageHeight = maxImageHeight,
                                     onImageHeightChanged = onImageHeightChanged,
                                     onImageAspectRatioChanged = onImageAspectRatioChanged,
-                                    fontFamily = fontFamily,
                                 )
                             }
                         }
@@ -1199,6 +1280,7 @@ private fun HtmlBlockRenderer(
                     Spacer(modifier = Modifier.height(8.dp))
                     block.contentBlocks.forEach {
                         HtmlBlockRenderer(
+                            textSettings = textSettings,
                             block = it,
                             tid = tid,
                             linkContext = linkContext,
@@ -1213,7 +1295,6 @@ private fun HtmlBlockRenderer(
                             maxImageHeight = maxImageHeight,
                             onImageHeightChanged = onImageHeightChanged,
                             onImageAspectRatioChanged = onImageAspectRatioChanged,
-                            fontFamily = fontFamily,
                         )
                     }
                 }
@@ -1237,6 +1318,7 @@ private fun HtmlBlockRenderer(
                 Column(modifier = Modifier.padding(12.dp)) {
                     block.contentBlocks.forEach {
                         HtmlBlockRenderer(
+                            textSettings = textSettings,
                             block = it,
                             tid = tid,
                             linkContext = linkContext,
@@ -1251,7 +1333,6 @@ private fun HtmlBlockRenderer(
                             maxImageHeight = maxImageHeight,
                             onImageHeightChanged = onImageHeightChanged,
                             onImageAspectRatioChanged = onImageAspectRatioChanged,
-                            fontFamily = fontFamily,
                         )
                     }
                 }
@@ -1276,6 +1357,7 @@ private fun HtmlBlockRenderer(
         }
 
         is HtmlBlock.Table -> {
+            val settings = textSettings ?: readerTextSettings()
             val rows = block.rows
             if (rows.isEmpty()) return
 
@@ -1319,27 +1401,28 @@ private fun HtmlBlockRenderer(
                                                 cell.blocks.forEach { innerBlock ->
                                                     when (innerBlock) {
                                                         is HtmlBlock.Text -> {
-                                                            val tableFontSize = (fontSize - 3).coerceAtLeast(10)
+                                                            val tableFontSize = (settings.fontSize - 3).coerceAtLeast(10)
                                                             val adjustedTableText = adjustAnnotatedString(innerBlock.annotatedString)
                                                             val tableLineHeightSp = htmlTextLineHeightSp(
                                                                 baseFontSizeSp = tableFontSize.toFloat(),
-                                                                lineSpacing = lineSpacing,
+                                                                lineSpacing = settings.lineSpacing,
                                                                 text = adjustedTableText,
                                                             )
                                                             Text(
                                                                 text = adjustedTableText,
                                                                 style = TextStyle(
                                                                     color = cellTextColor,
-                                                                    fontFamily = fontFamily,
+                                                                    fontFamily = settings.fontFamily,
                                                                     fontSize = tableFontSize.sp,
                                                                     lineHeight = tableLineHeightSp.sp,
-                                                                    fontWeight = if (cell.isHeader || defaultBold) FontWeight.Bold else FontWeight.Normal,
-                                                                    fontStyle = defaultFontStyle,
+                                                                    fontWeight = if (cell.isHeader || settings.defaultBold) FontWeight.Bold else FontWeight.Normal,
+                                                                    fontStyle = settings.fontStyle,
                                                                     textAlign = innerBlock.textAlign
                                                                 )
                                                             )
                                                         }
                                                         else -> HtmlBlockRenderer(
+                                                            textSettings = textSettings,
                                                             block = innerBlock,
                                                             tid = tid,
                                                             linkContext = linkContext,
@@ -1354,7 +1437,6 @@ private fun HtmlBlockRenderer(
                                                             maxImageHeight = maxImageHeight,
                                                             onImageHeightChanged = onImageHeightChanged,
                                                             onImageAspectRatioChanged = onImageAspectRatioChanged,
-                                                            fontFamily = fontFamily,
                                                         )
                                                     }
                                                 }

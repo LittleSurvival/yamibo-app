@@ -13,6 +13,7 @@ import me.thenano.yamibo.yamibo_app.LocalChineseConversionRepository
 fun rememberConvertedText(text: String): String {
     val repository = LocalChineseConversionRepository.current
     val mode by repository.currentMode.collectAsState()
+    if (mode == null) return text
     var converted by remember(text, mode) { mutableStateOf(text) }
 
     LaunchedEffect(text, mode) {

@@ -33,11 +33,18 @@ fun List<ReaderImage>.positionOf(anchor: ImageAnchor): Int? {
     return if (exact >= 0) exact else indexOfFirst { it.postId == anchor.floorPid }.takeIf { it >= 0 }
 }
 
+private fun ThreadPage.readerPosts(authorId: UserId?): Sequence<Post> {
+    val author = authorId ?: posts.firstOrNull()?.author?.uid ?: return emptySequence()
+    return posts.asSequence().filter { it.author.uid == author }
+}
+
+/** Download bookkeeping needs display order, while history additionally needs an occurrence and source ID. */
+internal fun ThreadPage.readerImageUrls(authorId: UserId?): Sequence<String> =
+    readerPosts(authorId).flatMap { it.readerImageUrls() }
+
 fun ThreadPage.readerImages(authorId: UserId?): List<ReaderImage> {
-    val author = authorId ?: posts.firstOrNull()?.author?.uid ?: return emptyList()
     return buildList {
-        for (post in posts) {
-            if (post.author.uid != author) continue
+        for (post in readerPosts(authorId)) {
             val seen = mutableMapOf<String, Int>()
             for (url in post.readerImageUrls()) {
                 val occurrence = seen[url] ?: 0
@@ -48,7 +55,9 @@ fun ThreadPage.readerImages(authorId: UserId?): List<ReaderImage> {
     }
 }
 
-fun Post.readerImageUrls() = readerImageUrls(contentHtml, images.map { it.url })
+fun Post.readerImageUrls() = if (contentHtml.isBlank()) {
+    images.mapNotNull { visibleReaderImageSource(it.url) }
+} else readerImageUrls(contentHtml)
 
 fun Element.readerImageAttribute(): String =
     when {
@@ -63,20 +72,72 @@ fun visibleReaderHtml(html: String): Document = Ksoup.parseBodyFragment(html.rep
         .forEach(Element::remove)
 }
 
-fun readerImageUrls(html: String, fallback: List<String> = emptyList()): List<String> {
-    fun visibleSource(raw: String): String? {
-        if (raw.isBlank() || raw.contains("none.gif", true) || raw.contains("static/image/", true) ||
-            raw.contains("/smiley/", true)) return null
-        return normalizeDownloadImageUrl(raw)
+// Start at a literal punctuation mark so even a long inline payload can be searched without
+// performing a Unicode case-insensitive comparison at every character.
+private fun String.containsImageMarker(marker: String, punctuation: Int): Boolean {
+    val separator = marker[punctuation]
+    var index = indexOf(separator)
+    while (index >= 0) {
+        if (index >= punctuation && regionMatches(index - punctuation, marker, 0, marker.length, ignoreCase = true)) return true
+        index = indexOf(separator, index + 1)
     }
-    if (html.isBlank()) return fallback.mapNotNull(::visibleSource)
-    if (!html.contains("<img", ignoreCase = true)) return emptyList()
-    val document = visibleReaderHtml(html)
-    // The text reader renders these as plain text, ruby annotations, or an attachment control.
+    return false
+}
+
+private fun visibleReaderImageSource(raw: String): String? {
+    if (raw.isBlank() || raw.containsImageMarker("none.gif", 4) || raw.containsImageMarker("static/image/", 6) ||
+        raw.containsImageMarker("/smiley/", 0)) return null
+    return normalizeDownloadImageUrl(raw)
+}
+
+internal fun String.hasReaderImageTag(): Boolean {
+    var tag = indexOf('<')
+    while (tag >= 0) {
+        if (regionMatches(tag + 1, "img", 0, 3, ignoreCase = true)) return true
+        tag = indexOf('<', tag + 1)
+    }
+    return false
+}
+
+fun readerImageUrls(html: String, fallback: List<String> = emptyList()): List<String> {
+    if (html.isBlank()) return fallback.mapNotNull(::visibleReaderImageSource)
+    if (!html.hasReaderImageTag()) return emptyList()
+
+    val document = Ksoup.parseBodyFragment(html.replace("\r", ""))
+    return buildList {
+        for (image in document.getElementsByTag("img")) {
+            var ancestor: Element? = image
+            var inCollapseTitle = false
+            while (ancestor != null) {
+                val element = ancestor
+                if (element.hasClass("jammer") || element.hasAttr("style") &&
+                    element.attr("style").lowercase().replace(" ", "").contains("display:none")) break
+                when (element.normalName()) {
+                    "rt", "rp" -> break
+                    "div" -> if (element.hasClass("blockcode") || inCollapseTitle && element.hasClass("showcollapse_box")) break
+                    "a" -> if (element.hasAttr("data-cfemail")) break
+                    "ul" -> if (element.hasClass("post_attlist")) {
+                        // A list with a named link becomes an attachment control. Its link text
+                        // depends on what remains after hidden subtrees are removed from the DOM.
+                        return attachmentImageUrls(document)
+                    }
+                }
+                if (element.hasClass("showcollapse_title")) inCollapseTitle = true
+                ancestor = element.parent()
+            }
+            if (ancestor == null) visibleReaderImageSource(image.attr(image.readerImageAttribute()))?.let(::add)
+        }
+    }
+}
+
+private fun attachmentImageUrls(document: Document): List<String> {
+    document.select(".jammer").remove()
+    document.select("[style]").filter { it.attr("style").lowercase().replace(" ", "").contains("display:none") }
+        .forEach(Element::remove)
     document.select("div.blockcode, rt, rp, div.showcollapse_box .showcollapse_title, a[data-cfemail]").remove()
     document.select("ul.post_attlist").forEach { list ->
         val link = list.selectFirst("a[href]")
         if (link != null && link.attr("href").isNotBlank() && link.text().isNotBlank()) list.remove()
     }
-    return document.select("img").mapNotNull { visibleSource(it.attr(it.readerImageAttribute())) }
+    return document.getElementsByTag("img").mapNotNull { visibleReaderImageSource(it.attr(it.readerImageAttribute())) }
 }

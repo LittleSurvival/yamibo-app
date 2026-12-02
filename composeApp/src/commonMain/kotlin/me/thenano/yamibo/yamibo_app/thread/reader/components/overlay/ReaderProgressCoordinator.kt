@@ -145,7 +145,7 @@ internal class ReaderProgressCoordinator(
     suspend fun applyProgress(updates: List<ChapterStateRepository.ProgressUpdate>) {
         writeMutex.withLock {
             if (writesBlockedUntilScroll) {
-                debugPerfLog("progress_write_blocked|updates=${updates.size}")
+                debugPerfLog { "progress_write_blocked|updates=${updates.size}" }
                 return
             }
             val merged = LinkedHashMap<Long, ChapterStateRepository.ProgressUpdate>()
@@ -177,10 +177,10 @@ internal class ReaderProgressCoordinator(
             }
             if (merged.isEmpty()) {
                 pendingReadPosts.keys.removeAll { chapterStates.value[it]?.read == true }
-                debugPerfLog("progress_write_skipped|updates=${updates.size}")
+                debugPerfLog { "progress_write_skipped|updates=${updates.size}" }
                 return
             }
-            debugPerfLog("progress_write|updates=${merged.size}|targets=${merged.keys.joinToString(",")}")
+            debugPerfLog { "progress_write|updates=${merged.size}|targets=${merged.keys.joinToString(",")}" }
             repository.applyProgressUpdates(merged.values.toList())
             merged.forEach { (postId, update) ->
                 submittedStates[postId] = update.progressPercent to update.read

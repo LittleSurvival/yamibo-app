@@ -1,8 +1,8 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImages
 import com.fleeksoft.ksoup.Ksoup
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -521,9 +521,14 @@ class DownloadRepositoryImpl(
                 for (number in 1..(page.pageNav?.totalPages ?: 1)) {
                     val local = if (number == 1) page else getDownloadedPage(sourceKey.copy(page = number))
                     if (local == null) { complete = false; break }
-                    val images = local.readerImages(author)
-                    if (images.isNotEmpty()) hasImages = true
-                    if (images.any { MissingThreadImage.isReaderUri(it.url) }) { complete = false; break }
+                    for (url in local.readerImageUrls(author)) {
+                        hasImages = true
+                        if (MissingThreadImage.isReaderUri(url)) {
+                            complete = false
+                            break
+                        }
+                    }
+                    if (!complete) break
                 }
                 put(chapter.tid, complete && hasImages)
             }
@@ -1663,7 +1668,7 @@ class DownloadRepositoryImpl(
 
     private suspend fun persistChapter(key: DownloadTaskKey, authorId: Int?, page: ThreadPage,
                                       manifest: (List<DownloadedImage>, List<String>, String, Int) -> DownloadManifest): List<String> {
-        val order = page.readerImages(authorId?.let(::UserId)).map { it.url }
+        val order = page.readerImageUrls(authorId?.let(::UserId)).toList()
         check(order.isNotEmpty()) { "此章節沒有可下載圖片" }
         val saved = saveContent(key, page, order) { images, missing, generation ->
             manifest(images, order, generation, missing).sharedCopy(images, accountId(), generation)
@@ -2038,13 +2043,14 @@ private fun threadImageFileName(source: String): String {
 }
 
 private fun threadImageSource(raw: String): String? {
+    if (raw.startsWith("data:", ignoreCase = true) || raw.startsWith("yamibo-image://")) return null
     if (raw.isBlank() || raw.contains("none.gif", ignoreCase = true) || raw.contains("/smiley/", ignoreCase = true)) return null
     return normalizeDownloadImageUrl(raw).takeIf { it.startsWith("https://") || it.startsWith("http://") }
 }
 
 /** HTML readers prefer Discuz lazy-image attributes over the placeholder src. */
 private fun threadImageDocument(html: String) =
-    if (html.contains("<img", ignoreCase = true)) Ksoup.parseBodyFragment(html) else null
+    if (html.hasReaderImageTag()) Ksoup.parseBodyFragment(html) else null
 
 internal fun ThreadPage.threadImageUrls(): Set<String> = buildSet {
     for (post in posts) {
@@ -2055,6 +2061,7 @@ internal fun ThreadPage.threadImageUrls(): Set<String> = buildSet {
 /** Only the read-time copy contains local URIs and manual retry references. */
 private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPage = copy(posts = posts.map { post ->
     val document = threadImageDocument(post.contentHtml)
+    if (document == null && post.images.isEmpty()) return@map post
     val html = if (document != null) {
         document.outputSettings().prettyPrint(false)
         document.select("img").forEach { element ->
