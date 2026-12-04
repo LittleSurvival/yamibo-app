@@ -36,9 +36,14 @@ data class CacheStorageBreakdown(
 )
 
 @Serializable
-data class ThreadForumInfo(val fid: ForumId, val authorId: UserId? = null, val title: String = "") {
-    internal fun withKnownDetails(previous: ThreadForumInfo?): ThreadForumInfo =
-        if (previous?.fid == fid) copy(authorId = authorId ?: previous.authorId, title = title.ifBlank { previous.title }) else this
+data class ThreadForumInfo(val fid: ForumId, val authorId: UserId? = null, val title: String = "", val isRedirect: Boolean = false) {
+    internal fun withKnownDetails(previous: ThreadForumInfo?): ThreadForumInfo = when {
+        previous == null || previous.isRedirect -> this
+        // A redirect tells us the old board. Keep an already known destination.
+        isRedirect -> if (previous.fid != fid) previous else this
+        previous.fid == fid -> copy(authorId = authorId ?: previous.authorId, title = title.ifBlank { previous.title })
+        else -> this
+    }
 }
 
 private val threadForumLifetime = 24.hours

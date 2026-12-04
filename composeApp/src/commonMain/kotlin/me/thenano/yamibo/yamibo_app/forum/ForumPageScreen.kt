@@ -303,7 +303,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                                 }
                             },
                             onThreadClick = { thread ->
-                                threadOpener.open(thread.tid, thread.title, fid, summary = thread, neighbors = current.page.threads)
+                                threadOpener.open(thread.tid, thread.title, summary = thread, neighbors = current.page.threads, listedIn = fid)
                             },
                             onAuthorClick = { user ->
                                 navigator.navigate(IUserSpaceScreen(user.uid, user.name))

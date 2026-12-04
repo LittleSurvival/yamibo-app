@@ -1,10 +1,12 @@
 package me.thenano.yamibo.yamibo_app.repository.forum
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.core.flatMapSuccess
+import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.ForumPage
 import io.github.littlesurvival.dto.page.PinnedItem
 import io.github.littlesurvival.dto.value.ForumId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadLinkForumId
@@ -19,33 +21,44 @@ internal class ForumPageCache(factory: DiskCacheFactory) {
         val scope = readerAccessScope(session)
         val scopedKey = "${key}_$scope"
         val page = pages.get(scopedKey) ?: return null
-        if (page.isValidFor(fid)) return page.also { rememberThreads(scope, it, restored = true) }
+        if (page.isValidFor(fid)) {
+            threadForums.rememberListed(scope, page.threadForums(), restored = true)
+            return page
+        }
         pages.remove(scopedKey)
         return null
     }
 
-    fun store(key: String, fid: ForumId, session: String, result: YamiboResult<ForumPage>): YamiboResult<ForumPage> =
-        result.flatMapSuccess { page ->
-            if (!page.isValidFor(fid)) return@flatMapSuccess YamiboResult.Failure("版塊資料不完整，請重試")
-            val scope = readerAccessScope(session)
+    suspend fun store(key: String, fid: ForumId, session: String, result: YamiboResult<ForumPage>): YamiboResult<ForumPage> {
+        if (result !is YamiboResult.Success) return result
+        val page = result.value
+        if (!page.isValidFor(fid)) return YamiboResult.Failure("版塊資料不完整，請重試")
+        val scope = readerAccessScope(session)
+        withContext(Dispatchers.IO) {
             pages.set("${key}_$scope", page)
-            rememberThreads(scope, page, restored = false)
-            YamiboResult.Success(page)
+            for ((tid, info) in page.threadForums()) {
+                threadForums.remember(scope, tid, info)
+            }
         }
+        return result
+    }
 
-    private fun rememberThreads(scope: String, page: ForumPage, restored: Boolean) {
-        val entries = buildMap {
-            // Global pins can appear on several boards. Only their own link can identify the board.
-            for (pin in page.pinnedItems) {
-                if (pin is PinnedItem.Thread) threadLinkForumId(pin.url)?.let { put(pin.tid, ThreadForumInfo(it, title = pin.title)) }
-            }
-            for (thread in page.threads) {
-                val board = thread.fid?.takeIf { it.value > 0 } ?: threadLinkForumId(thread.url) ?: page.forum.fid
-                put(thread.tid, ThreadForumInfo(board, thread.author?.uid, thread.title))
-            }
+    private fun ForumPage.threadForums() = buildMap {
+        // Pins, moved threads and related groups may be listed outside their owning forum.
+        for (pin in pinnedItems) {
+            if (pin is PinnedItem.Thread) threadLinkForumId(pin.url)?.let { put(pin.tid, ThreadForumInfo(it, title = pin.title)) }
         }
-        threadForums.rememberListed(scope, entries, restored)
+        for (thread in threads) {
+            val board = thread.sourceForumId()
+            if (board != null) put(thread.tid, ThreadForumInfo(board, thread.author?.uid, thread.title))
+            else if (thread.hasMissingForumCounts()) put(thread.tid, ThreadForumInfo(forum.fid, isRedirect = true))
+        }
     }
 
     private fun ForumPage.isValidFor(fid: ForumId) = forum.fid == fid && forum.name.isNotBlank()
 }
+
+fun ThreadSummary.sourceForumId(): ForumId? = fid?.takeIf { it.value > 0 } ?: threadLinkForumId(url)
+
+// Discuz renders both counters as "-" when the row redirects to a moved thread.
+fun ThreadSummary.hasMissingForumCounts() = replyCount == null && viewCount == null

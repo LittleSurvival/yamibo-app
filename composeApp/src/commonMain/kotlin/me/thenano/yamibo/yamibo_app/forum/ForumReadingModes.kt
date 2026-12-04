@@ -38,7 +38,8 @@ import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.Navigatable
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
-import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadLinkForumId
+import me.thenano.yamibo.yamibo_app.repository.forum.hasMissingForumCounts
+import me.thenano.yamibo.yamibo_app.repository.forum.sourceForumId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
@@ -111,18 +112,21 @@ internal class ForumThreadOpener(
         tid: ThreadId, title: String, fid: ForumId? = null, authorId: UserId? = null,
         initialPage: Int = 1, targetPid: PostId? = null, summary: ThreadSummary? = null,
         neighbors: List<ThreadSummary> = emptyList(), replace: Boolean = false,
-        forumReader: IThreadReaderScreen? = null,
+        forumReader: IThreadReaderScreen? = null, listedIn: ForumId? = null,
     ) {
         lookup?.cancel()
-        val board = summary?.fid?.takeIf { it.value > 0 } ?: summary?.url?.let(::threadLinkForumId)
-            ?: fid?.takeIf { it.value > 0 } ?: summary?.tag?.let(YamiboForum::toForumId)
-        val author = summary?.author ?: authorId?.let { User(it, "") }
+        val board = summary?.sourceForumId()
+            ?: fid?.takeIf { it.value > 0 } ?: summary?.tag?.takeIf { listedIn == null }?.let(YamiboForum::toForumId)
+        val redirect = listedIn != null && board == null && summary?.hasMissingForumCounts() == true
+        val topic = summary?.takeUnless { redirect }
+        val author = topic?.author ?: authorId?.let { User(it, "") }
 
         fun enter(boardId: ForumId?, seed: ThreadSummary) {
             val destination: Navigatable = when (boardId?.let { settings.forumReadingMode(it).getValue() }) {
                 ForumReadingMode.SmartComic -> IImageReaderScreen(
                     tid = tid, postId = null, fid = boardId, threadTitle = seed.title,
-                    authorId = seed.author?.uid, smartSeed = seed, smartNeighbors = neighbors, loadHistory = true,
+                    authorId = seed.author?.uid, smartSeed = seed,
+                    smartNeighbors = if (listedIn == null || listedIn == boardId) neighbors else emptyList(), loadHistory = true,
                     offlineOnly = forumReader?.offlineOnly == true, offlinePage = forumReader?.offlinePage,
                 )
                 ForumReadingMode.Novel -> if (forumReader?.offlineOnly == true) {
@@ -134,7 +138,7 @@ internal class ForumThreadOpener(
             if (replace) navigator.replace(destination) else navigator.navigate(destination)
         }
 
-        val seed = summary?.copy(fid = board, title = title, author = author)
+        val seed = topic?.copy(fid = board, title = title, author = author)
             ?: ThreadSummary(tid, title, board, hasPoll = false, url = "", author = author)
         if (readyToOpen(seed)) {
             enter(board, seed)
@@ -144,7 +148,7 @@ internal class ForumThreadOpener(
         val source = navigator.currentScreen
         val account = UserStore.accountRevision
         lookup = scope.launch {
-            val resolved = resolveSeed(seed, forumReader?.offlineOnly == true, account)
+            val resolved = resolveSeed(seed, forumReader?.offlineOnly == true, account, listedIn, redirect)
             if (navigator.currentScreen !== source || navigator.poppingIndex.intValue >= 0 || UserStore.accountRevision != account) return@launch
             enter(resolved.fid, resolved)
         }
@@ -156,7 +160,7 @@ internal class ForumThreadOpener(
         return seed.author != null && seed.title.isNotBlank() && seed.title != "Thread ${seed.tid.value}"
     }
 
-    private suspend fun resolveSeed(seed: ThreadSummary, offlineOnly: Boolean, account: Long): ThreadSummary {
+    private suspend fun resolveSeed(seed: ThreadSummary, offlineOnly: Boolean, account: Long, listedIn: ForumId?, redirect: Boolean): ThreadSummary {
         val tid = seed.tid
         val (access, cached) = try {
             withContext(Dispatchers.IO) {
@@ -169,11 +173,12 @@ internal class ForumThreadOpener(
             Logger.w("ForumThreadOpener", "Failed to read board for thread ${tid.value}", error)
             null to null
         }
-        val known = cached?.takeIf { seed.fid == null || seed.fid == it.fid }
-        val candidate = if (known == null) seed else seed.copy(
-            fid = known.fid,
-            author = seed.author ?: known.authorId?.let { User(it, "") },
-            title = known.title.ifBlank { seed.title },
+        val movedFrom = if (redirect) listedIn else cached?.takeIf { it.isRedirect }?.fid
+        val known = cached?.takeIf { !it.isRedirect && it.fid != movedFrom && (seed.fid == null || seed.fid == it.fid) }
+        val candidate = seed.copy(
+            fid = seed.fid ?: known?.fid ?: listedIn?.takeUnless { it == movedFrom },
+            author = seed.author ?: known?.authorId?.let { User(it, "") },
+            title = known?.title?.ifBlank { seed.title } ?: seed.title,
         )
         if (readyToOpen(candidate)) return candidate
 
@@ -181,17 +186,19 @@ internal class ForumThreadOpener(
             withContext(Dispatchers.IO) {
                 val saved = threads.getCachedThread(tid, null, 1)?.takeIf { it.isValidThreadPage(tid, page = 1) }
                     ?: downloads.getDownloadedReaderPage(tid, candidate.author?.uid, 1, allowFullView = true)?.page
-                val first = saved ?: if (offlineOnly) null else
+                val usableSaved = saved?.takeUnless { !offlineOnly && it.thread.forum.fid == movedFrom }
+                val first = usableSaved ?: if (offlineOnly) null else
                     (threads.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value?.takeIf { it.isValidThreadPage(tid, page = 1) }
                 if (first == null) return@withContext candidate
 
                 val actual = first.thread.forum.fid.takeIf { it.value > 0 }
                 val author = first.posts.firstOrNull { it.floor == 1 }?.author
                 // A saved page can predate a board move observed in the list.
-                val board = if (saved != null) candidate.fid ?: actual else actual ?: candidate.fid
+                val board = if (usableSaved != null) candidate.fid ?: actual else actual ?: candidate.fid
                 val resolved = candidate.copy(fid = board, author = author ?: candidate.author,
                     title = first.thread.title.ifBlank { candidate.title })
-                if (saved != null && access != null && actual != null && actual == board && UserStore.accountRevision == account) {
+                if (usableSaved != null && access != null && actual != null && actual == board &&
+                    actual != movedFrom && UserStore.accountRevision == account) {
                     forums.remember(access, tid, ThreadForumInfo(actual, author?.uid, first.thread.title))
                 }
                 resolved
