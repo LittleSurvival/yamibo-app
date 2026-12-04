@@ -1,9 +1,18 @@
 package me.thenano.yamibo.yamibo_app.core.cache
 
+import io.github.littlesurvival.dto.value.ForumId
+import io.github.littlesurvival.dto.value.ThreadId
+import io.github.littlesurvival.dto.value.UserId
 import io.ktor.util.date.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
@@ -26,6 +35,79 @@ data class CacheStorageBreakdown(
     val usages: List<CacheStorageUsage>,
 )
 
+@Serializable
+data class ThreadForumInfo(val fid: ForumId, val authorId: UserId? = null, val title: String = "") {
+    internal fun withKnownDetails(previous: ThreadForumInfo?): ThreadForumInfo =
+        if (previous?.fid == fid) copy(authorId = authorId ?: previous.authorId, title = title.ifBlank { previous.title }) else this
+}
+
+private val threadForumLifetime = 24.hours
+
+class ThreadForumIndex internal constructor(private val disk: DiskCache<ThreadForumInfo>) {
+    private data class Listed(val info: ThreadForumInfo, val seenAt: Long, val restored: Boolean)
+    private val lists = MutableStateFlow<Map<String, Map<ThreadId, Listed>>>(emptyMap())
+    private val diskMutex = Mutex()
+
+    fun rememberListed(scope: String, entries: Map<ThreadId, ThreadForumInfo>, restored: Boolean = false) {
+        if (entries.isEmpty()) return
+        val now = getTimeMillis()
+        lists.update { current ->
+            val topics = LinkedHashMap(current[scope].orEmpty())
+            for ((tid, info) in entries) {
+                if (tid.value <= 0 || info.fid.value <= 0) continue
+                val previous = topics[tid]?.takeIf { now - it.seenAt <= threadForumLifetime.inWholeMilliseconds }
+                if (restored && previous != null) continue
+                topics.remove(tid)
+                topics[tid] = Listed(info.withKnownDetails(previous?.info), now, restored)
+            }
+            while (topics.size > 256) topics.remove(topics.keys.first())
+            val scopes = LinkedHashMap(current)
+            scopes.remove(scope)
+            scopes[scope] = topics
+            if (scopes.size > 4) scopes.remove(scopes.keys.first())
+            scopes
+        }
+    }
+
+    private fun listed(scope: String, tid: ThreadId) = lists.value[scope]?.get(tid)
+        ?.takeIf { getTimeMillis() - it.seenAt <= threadForumLifetime.inWholeMilliseconds }
+
+    suspend fun get(scope: String, tid: ThreadId): ThreadForumInfo? {
+        listed(scope, tid)?.takeUnless { it.restored }?.info
+            ?.takeIf { it.authorId != null && it.title.isNotBlank() }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            diskMutex.withLock {
+                val saved = disk.get("${scope}_${tid.value}")
+                val entry = listed(scope, tid) ?: return@withLock saved
+                if (entry.restored && saved != null) saved.withKnownDetails(entry.info) else entry.info.withKnownDetails(saved)
+            }
+        }
+    }
+
+    suspend fun remember(scope: String, tid: ThreadId, info: ThreadForumInfo) {
+        if (tid.value <= 0 || info.fid.value <= 0) return
+        withContext(Dispatchers.IO) {
+            diskMutex.withLock {
+                val key = "${scope}_${tid.value}"
+                val current = listed(scope, tid)
+                var resolved = info.withKnownDetails(current?.info)
+                try {
+                    val previous = disk.get(key)
+                    resolved = resolved.withKnownDetails(previous)
+                    if (previous != resolved) disk.set(key, resolved)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Logger.w("ThreadForumIndex", "Failed to cache board for thread ${tid.value}", error)
+                }
+                if (current == null || current.info != resolved || current.restored) rememberListed(scope, mapOf(tid to resolved))
+            }
+        }
+    }
+
+    internal fun clearMemory() { lists.value = emptyMap() }
+}
+
 class DiskCacheFactory(
     dbFactory: DatabaseFactory,
     val json: Json = Json { ignoreUnknownKeys = true },
@@ -38,6 +120,9 @@ class DiskCacheFactory(
     var imageCacheClearer: (suspend () -> okio.Path?)? = null
     @PublishedApi
     internal val memoryCacheClearers = mutableListOf<() -> Unit>()
+
+    val threadForums = ThreadForumIndex(create("thread_forum", maxSize = 512, expiration = threadForumLifetime))
+        .also { memoryCacheClearers += it::clearMemory }
 
     /**
      * Create a new DiskCache instance for a specific type <T>
@@ -146,6 +231,7 @@ class DiskCacheFactory(
         return when (namespace) {
             "forum_page",
             "thread_page",
+            "thread_forum",
             "tag_page",
             "novel_thread_cache" -> "pages"
             "user_space",

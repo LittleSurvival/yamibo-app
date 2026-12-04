@@ -278,7 +278,7 @@ class DefaultInAppLinkNavigationRepository(
         return InAppLinkResolveResult.Resolved(
             InAppLinkTarget.ForumThreadTarget(
                 tid, targetContext?.currentTitle ?: "Thread ${tid.value}",
-                targetContext?.currentFid, targetContext?.currentAuthorId, page,
+                targetContext?.currentFid ?: threadLinkForumId(pathAndQuery), targetContext?.currentAuthorId, page,
             ),
         )
     }
