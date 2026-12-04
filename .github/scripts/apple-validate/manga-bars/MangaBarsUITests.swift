@@ -60,16 +60,25 @@ final class MangaBarsUITests: XCTestCase {
         guard let source = screenshot.image.cgImage else { return false }
         let width = 48, height = 80
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
-        return rgba.withUnsafeMutableBytes { bytes in
+        let rendered = rgba.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Bool in
             guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
                 bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
             else { return false }
             context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-            let rgb = bytes.bindMemory(to: UInt8.self)
-            return stride(from: 0, to: rgb.count, by: 4).filter { i in
-                abs(Int(rgb[i]) - 103) <= 6 && abs(Int(rgb[i + 1]) - 138) <= 6 && abs(Int(rgb[i + 2]) - 188) <= 6
-            }.count > 72
+            return true
         }
+        guard rendered else { return false }
+        var matches = 0
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            let red = Int(rgba[i])
+            let green = Int(rgba[i + 1])
+            let blue = Int(rgba[i + 2])
+            if abs(red - 103) <= 6 && abs(green - 138) <= 6 && abs(blue - 188) <= 6 {
+                matches += 1
+                if matches > 72 { return true }
+            }
+        }
+        return false
     }
 }
