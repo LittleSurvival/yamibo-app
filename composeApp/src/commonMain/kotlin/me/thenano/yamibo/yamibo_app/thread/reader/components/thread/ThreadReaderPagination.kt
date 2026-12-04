@@ -290,23 +290,33 @@ private fun mergeSortedDistinctBoundaries(
     return result.copyOf(size)
 }
 
-private fun IntArray.lastValidBoundary(
-    start: Int,
-    maxEnd: Int,
-    forbiddenRanges: List<IntRange>,
-): Int? {
+private fun IntArray.lastIndexAtOrBefore(offset: Int): Int {
     var low = 0
     var high = lastIndex
     var bestIndex = -1
     while (low <= high) {
         val middle = (low + high) ushr 1
-        if (this[middle] <= maxEnd) {
+        if (this[middle] <= offset) {
             bestIndex = middle
             low = middle + 1
         } else {
             high = middle - 1
         }
     }
+    return bestIndex
+}
+
+private fun IntArray.containsBoundary(offset: Int): Boolean {
+    val index = lastIndexAtOrBefore(offset)
+    return index >= 0 && this[index] == offset
+}
+
+private fun IntArray.lastValidBoundary(
+    start: Int,
+    maxEnd: Int,
+    forbiddenRanges: List<IntRange>,
+): Int? {
+    var bestIndex = lastIndexAtOrBefore(maxEnd)
     while (bestIndex >= 0) {
         val candidate = this[bestIndex]
         if (candidate <= start) return null
@@ -1370,9 +1380,9 @@ internal fun Int.avoidShortCjkTrailingRun(
     if (!text.getOrNull(end - 1).isCjkReaderChar() || !text.getOrNull(end).isCjkReaderChar()) return end
     // Only the two offsets immediately before the end can change the result.
     for (offset in (end - 1) downTo maxOf(start + 1, end - 2)) {
-        if (breakMap.paragraphBreaks.binarySearch(offset) >= 0 ||
-            breakMap.sentenceBreaks.binarySearch(offset) >= 0 ||
-            breakMap.lineBreaks.binarySearch(offset) >= 0
+        if (breakMap.paragraphBreaks.containsBoundary(offset) ||
+            breakMap.sentenceBreaks.containsBoundary(offset) ||
+            breakMap.lineBreaks.containsBoundary(offset)
         ) return offset
     }
     return end

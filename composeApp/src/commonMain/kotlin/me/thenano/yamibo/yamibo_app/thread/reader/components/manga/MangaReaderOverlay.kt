@@ -77,6 +77,7 @@ fun MangaReaderOverlay(
                 subtitle = subtitle,
                 titleFontSize = 16,
                 onBack = onBack,
+                navigationBarColor = colors.brownDeep,
                 systemBarsPriority = 30,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                     .animateEnterExit(
@@ -85,7 +86,7 @@ fun MangaReaderOverlay(
                     ),
             )
             Surface(
-                color = colors.brownDeep.copy(alpha = 0.95f),
+                color = colors.brownDeep,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .animateEnterExit(
                         enter = slideInVertically(tween(150)) { it },

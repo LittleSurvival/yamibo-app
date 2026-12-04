@@ -67,11 +67,10 @@ struct CrashReportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(argb: palette.line)))
                 .padding(.bottom, 12)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { actions }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .trailing, spacing: 4) { actions }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(spacing: 4) { actions }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             if copied {
                 Text("已複製日誌")
                     .font(.footnote)

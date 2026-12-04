@@ -236,7 +236,8 @@ internal fun AnimatedVisibilityScope.TagCatalogPanel(
 
     // Panel
     Box(
-        modifier = Modifier.fillMaxWidth(0.8f).fillMaxHeight()
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            .fillMaxWidth(0.8f).fillMaxHeight()
             .animateEnterExit(
                 enter = slideInHorizontally(tween(250)) { -it } + fadeIn(tween(200)),
                 exit = slideOutHorizontally(tween(250)) { -it } + fadeOut(tween(200)),
