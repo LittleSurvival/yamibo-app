@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class MangaBarsUITests: XCTestCase {
     func testDefaultBars() throws { try verify(theme: "DEFAULT") }
@@ -16,8 +17,7 @@ final class MangaBarsUITests: XCTestCase {
         func control(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
         }
-        func capture(_ name: String) throws {
-            let screenshot = XCUIScreen.main.screenshot()
+        func capture(_ name: String, screenshot: XCUIScreenshot = XCUIScreen.main.screenshot()) throws {
             let item = XCTAttachment(screenshot: screenshot)
             item.name = "\(theme)-\(name)"
             item.lifetime = .keepAlways
@@ -34,7 +34,14 @@ final class MangaBarsUITests: XCTestCase {
         fixture.tap()
         let page = control("第1頁")
         XCTAssertTrue(page.waitForExistence(timeout: 45), app.debugDescription)
-        try capture("reader")
+        print("Reader accessibility frame \(page.frame)")
+        let deadline = Date().addingTimeInterval(15)
+        var reader = XCUIScreen.main.screenshot()
+        while !Self.showsFixture(reader), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.35)
+            reader = XCUIScreen.main.screenshot()
+        }
+        try capture("reader", screenshot: reader)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let catalog = control("☰")
         XCTAssertTrue(catalog.waitForExistence(timeout: 8), app.debugDescription)
@@ -47,5 +54,22 @@ final class MangaBarsUITests: XCTestCase {
         XCTAssertTrue(control("QA Comic 第3話").exists, app.debugDescription)
         Thread.sleep(forTimeInterval: 0.5)
         try capture("catalog")
+    }
+
+    private static func showsFixture(_ screenshot: XCUIScreenshot) -> Bool {
+        guard let source = screenshot.image.cgImage else { return false }
+        let width = 48, height = 80
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        return rgba.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let rgb = bytes.bindMemory(to: UInt8.self)
+            return stride(from: 0, to: rgb.count, by: 4).filter { i in
+                abs(Int(rgb[i]) - 103) <= 6 && abs(Int(rgb[i + 1]) - 138) <= 6 && abs(Int(rgb[i + 2]) - 188) <= 6
+            }.count > 72
+        }
     }
 }

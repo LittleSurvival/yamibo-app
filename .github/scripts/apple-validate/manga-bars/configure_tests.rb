@@ -18,8 +18,6 @@ tests.build_configurations.each do |config|
     'CODE_SIGNING_ALLOWED' => 'NO'
   )
 end
-page = project.main_group.new_file('../.github/scripts/apple-validate/manga-bars/qa-comic.png')
-app.resources_build_phase.add_file_reference(page)
 project.save
 scheme = Xcodeproj::XCScheme.new
 scheme.add_build_target(app)

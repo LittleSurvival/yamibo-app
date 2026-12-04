@@ -1,13 +1,23 @@
 """Select a fixture-backed production destination and record native window geometry."""
 from pathlib import Path
+import plistlib
+import sys
 from PIL import Image, ImageDraw
 
-support = Path(__file__).parent
+origin = Path(sys.argv[1])
+origin.mkdir(exist_ok=True)
 page = Image.new("RGB", (320, 420), "#678abc")
 draw = ImageDraw.Draw(page)
 draw.rectangle((32, 32, 288, 160), fill="#fff3d6")
 draw.line([(32, 340), (128, 210), (192, 310), (260, 230), (288, 340)], fill="#233859", width=12)
-page.save(support / "qa-comic.png")
+page.save(origin / "qa-comic.png")
+info = Path("iosApp/iosApp/Info.plist")
+plist = plistlib.loads(info.read_bytes())
+plist["NSAppTransportSecurity"] = {
+    "NSAllowsLocalNetworking": True,
+    "NSExceptionDomains": {"127.0.0.1": {"NSExceptionAllowsInsecureHTTPLoads": True}},
+}
+info.write_bytes(plistlib.dumps(plist))
 
 
 def replace(path, original, replacement):
@@ -29,6 +39,7 @@ replace(base / "MainViewController.kt", "            App()", """            Box(
 # Board mode resolution, chapter matching, reader gestures and both panels are unchanged.
 route = Path("composeApp/src/commonMain/kotlin/me/thenano/yamibo/yamibo_app/forum/ForumReadingModes.kt")
 replace(route, "internal class ForumThreadOpener(", """internal var mangaBarsFixturePage: String? = null
+internal var mangaBarsObservePage: ((String) -> Unit)? = null
 
 internal class ForumThreadOpener(""")
 anchor = "                    authorId = seed.author?.uid, smartSeed = seed,"
@@ -45,10 +56,11 @@ import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.forum.mangaBarsFixturePage
+import me.thenano.yamibo.yamibo_app.forum.mangaBarsObservePage
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
-import platform.Foundation.NSBundle
+import platform.Foundation.NSUserDefaults
 
 @Composable
 internal fun MangaBarsFixture(modifier: Modifier) {
@@ -61,14 +73,29 @@ internal fun MangaBarsFixture(modifier: Modifier) {
             ThreadSummary(ThreadId(900000 + number), "QA Comic 第${number}話", board, hasPoll = false, url = "", author = author)
         }
         val seed = chapters.first()
-        val path = checkNotNull(NSBundle.mainBundle.pathForResource("qa-comic", ofType = "png"))
-        mangaBarsFixturePage = "file://$path"
+        val defaults = NSUserDefaults.standardUserDefaults
+        val theme = defaults.stringForKey("appsettings.themescheme") ?: "DEFAULT"
+        mangaBarsFixturePage = "http://127.0.0.1:18928/qa-comic.png?theme=$theme"
+        mangaBarsObservePage = { observation ->
+            defaults.setObject(observation, forKey = "mangaBarsPainter")
+            defaults.synchronize()
+        }
         settings.forumReadingMode(board).setValue(ForumReadingMode.SmartComic)
         opener.open(seed.tid, seed.title, fid = board, summary = seed, neighbors = chapters,
             listedIn = board, forumReader = IThreadReaderScreen(seed.tid, seed.title, offlineOnly = true))
     }) { Text("Open fixture chapter") }
 }
 """, encoding="utf-8")
+
+viewer = Path("composeApp/src/commonMain/kotlin/me/thenano/yamibo/yamibo_app/thread/image/ImageViewer.kt")
+anchor = "                                .onSizeChanged { size ->"
+replace(viewer, anchor, anchor + """
+                                    if (fullUrl.contains("127.0.0.1:18928/qa-comic")) {
+                                        val image = state.result.image
+                                        me.thenano.yamibo.yamibo_app.forum.mangaBarsObservePage?.invoke(
+                                            "Coil " + state.result.dataSource + " decoded " + image.width + "x" + image.height +
+                                                ", rendered node " + size.width + "x" + size.height)
+                                    }""")
 
 hook = "        updateReaderTrackInsets()\n        updateScrollToTopOwnership()"
 replace("iosApp/iosApp/ContentView.swift", hook, hook + """

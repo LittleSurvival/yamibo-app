@@ -37,6 +37,16 @@ def sample(image, name, y, expected):
     checks.append(dict(name=name, y=y, expected=expected, colors=colors, passed=hits >= 4))
 
 
+def check_scrim(image, reader, name, y):
+    points = [(round(x * image.width), round(y * image.height / height))
+              for x in [0.09, 0.13, 0.19, 0.23, 0.29, 0.67]]
+    colors = [image.getpixel(point) for point in points]
+    expected = [tuple(round(value / 2) for value in reader.getpixel(point)) for point in points]
+    hits = sum(distance(color, background) <= 5 and distance(color, panel) > 5
+               for color, background in zip(colors, expected))
+    checks.append(dict(name=name, y=y, expected=expected, colors=colors, passed=hits >= 4))
+
+
 reader = open_image("reader")
 fixture = (103, 138, 188)
 grid = list(reader.resize((80, 80)).getdata())
@@ -49,10 +59,10 @@ sample(image, "toolbar inside native bottom inset", height - bottom / 2, toolbar
 sample(image, "toolbar at screen edge", height - 2, toolbar)
 
 image = open_image("catalog")
-sample(image, "above panel", top - 3, (0, 0, 0))
+check_scrim(image, reader, "above panel", top - 3)
 sample(image, "panel begins at safe top", top + 3, panel)
 sample(image, "panel ends at safe bottom", height - bottom - 3, panel)
-sample(image, "below panel", height - bottom + 3, (0, 0, 0))
+check_scrim(image, reader, "below panel", height - bottom + 3)
 
 report = dict(window=window, checks=checks)
 (directory / "pixels.json").write_text(json.dumps(report, indent=2))

@@ -6,7 +6,9 @@ support=.github/scripts/apple-validate/manga-bars
 mkdir -p "$out"
 derived="$(mktemp -d)"
 udid=
+origin_pid=
 cleanup() {
+  if [[ -n "$origin_pid" ]]; then kill "$origin_pid" || true; fi
   if [[ -n "$udid" ]]; then
     xcrun simctl shutdown "$udid" || true
     xcrun simctl delete "$udid"
@@ -19,7 +21,11 @@ gem install xcodeproj -v 1.27.0 --no-document --user-install
 python3 -m venv "$derived/py"
 py="$derived/py/bin/python"
 "$py" -m pip install --disable-pip-version-check Pillow
-"$py" "$support/instrument.py"
+"$py" "$support/instrument.py" "$derived/origin"
+"$py" -u -m http.server 18928 --bind 127.0.0.1 --directory "$derived/origin" > "$out/image-origin.log" 2>&1 &
+origin_pid=$!
+curl --fail --silent --retry 6 --retry-connrefused "http://127.0.0.1:18928/qa-comic.png" -o "$out/origin-image.png"
+cmp "$derived/origin/qa-comic.png" "$out/origin-image.png"
 ruby "$support/configure_tests.rb"
 echo "::endgroup::"
 echo "::group::Prepare arm64 simulator framework"
@@ -63,6 +69,8 @@ for theme in DEFAULT CLASSIC_BLACK; do
       -resultBundlePath "$out/$theme.xcresult" test-without-building; then status=1; fi
   runner="$(xcrun simctl get_app_container "$udid" com.yamibo.bbs.mangabarsqa.uitests.xctrunner data)"
   container="$(xcrun simctl get_app_container "$udid" "$bundle" data)"
+  plutil -extract mangaBarsPainter raw "$container/Library/Preferences/$bundle.plist" > "$out/$theme/painter.txt" || true
+  if ! grep -F "GET /qa-comic.png?theme=$theme HTTP/1." "$out/image-origin.log" | grep -q ' 200 '; then status=1; fi
   for name in reader toolbar catalog; do
     if [[ -f "$runner/tmp/$theme-$name.png" ]]; then cp "$runner/tmp/$theme-$name.png" "$out/$theme/$name.png"; fi
   done
