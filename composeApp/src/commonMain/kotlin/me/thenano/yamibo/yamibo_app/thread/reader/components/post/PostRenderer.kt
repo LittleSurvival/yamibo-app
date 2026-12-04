@@ -107,6 +107,7 @@ fun PostRenderer(
     totalReplies: Int? = null,
     linkContext: InAppLinkContext = InAppLinkContext(),
     bottomPadding: Dp = verticalPadding,
+    blocksForHtml: ((String) -> List<HtmlBlock>)? = null,
 ) {
     DebugRecomposeProbe("PostRenderer", "${post.pid.value}#${post.floor}")
 
@@ -314,6 +315,7 @@ fun PostRenderer(
             } else {
                 HtmlRenderer(
                     html = post.contentHtml,
+                    blocksForHtml = blocksForHtml,
                     linkContext = linkContext,
                     onImageSuccess = onImageSuccess,
                     onImageError = onImageError,

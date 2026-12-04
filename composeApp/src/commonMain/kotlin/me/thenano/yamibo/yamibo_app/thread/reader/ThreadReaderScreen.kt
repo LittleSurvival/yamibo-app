@@ -10,6 +10,7 @@ import me.thenano.yamibo.yamibo_app.repository.thread.textReaderStart
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.repository.thread.fetchReaderStartPage
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 
@@ -188,8 +189,8 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
                 old
             } else {
                 val html = if (mode == null) post.contentHtml else convert(post.contentHtml, mode)
-                prepareReaderBody(post, html, prepareOpeningSinglePageBodies) { blocks ->
-                    if (!retainNormalizedBlocks) return@prepareReaderBody
+                prepareReaderBody(post, html, prepareOpeningSinglePageBodies) { blocks, segmented ->
+                    if (!retainNormalizedBlocks && segmented) return@prepareReaderBody
                     if (newlyParsedBlocks.size >= DEFAULT_NORMALIZED_BLOCK_CAPACITY) {
                         newlyParsedBlocks.remove(newlyParsedBlocks.keys.first())
                     }
@@ -632,10 +633,10 @@ internal fun splitLongReaderBlock(block: HtmlBlock): List<HtmlBlock> = when (blo
 private inline fun prepareReaderBody(
     post: Post,
     contentHtml: String,
-    prepareSinglePageBody: Boolean = false,
-    onParsed: (List<HtmlBlock>) -> Unit,
+    prepareSinglePageBody: Boolean,
+    onParsed: (List<HtmlBlock>, segmented: Boolean) -> Unit,
 ): PreparedReaderBody {
-    val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.contains("<img", ignoreCase = true)
+    val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.hasReaderImageTag()
     val shouldSegmentLongText = contentHtml.length >= LONG_READER_HTML_THRESHOLD
     val shouldSegment = shouldSegmentImages || shouldSegmentLongText
     val blocks = if (shouldSegment || prepareSinglePageBody) {
@@ -648,14 +649,15 @@ private inline fun prepareReaderBody(
             if (shouldSegment) throw error else null
         }
     } else null
-    if (blocks != null) onParsed(blocks)
+    val segments = if (shouldSegment && blocks != null) {
+        buildReaderBodySegments(blocks, shouldSegmentImages, shouldSegmentLongText)
+    } else null
+    if (blocks != null) onParsed(blocks, segments != null)
     return PreparedReaderBody(
         sourceHtml = post.contentHtml,
         hasImages = post.images.isNotEmpty(),
         displayHtml = contentHtml,
-        segments = if (shouldSegment && blocks != null) {
-            buildReaderBodySegments(blocks, shouldSegmentImages, shouldSegmentLongText)
-        } else null,
+        segments = segments,
     )
 }
 
@@ -682,9 +684,7 @@ private fun buildReaderBodySegments(
         currentTextLength = 0
     }
 
-    val segmentableBlocks = blocks.flatMap { block ->
-        if (shouldSegmentLongText) splitLongReaderBlock(block) else listOf(block)
-    }
+    val segmentableBlocks = if (shouldSegmentLongText) blocks.flatMap(::splitLongReaderBlock) else blocks
 
     val occurrences = mutableMapOf<String, Int>()
     segmentableBlocks.forEach { block ->
@@ -1261,9 +1261,7 @@ internal fun ThreadReaderScreen(
             if (mode != chineseConversionRepository.currentMode.value) continue
             if (mode != appliedConversionMode || (mode != null && pageNumber != null)) convertedContentVersion++
             appliedConversionMode = mode
-            if (novelSettingsRepository.threadReaderMode.getValue() != ThreadReaderMode.SCROLL_CONTINUOUS) {
-                singlePagePlanningCache.seedNormalizedBlocks(projected.newlyParsedBlocks)
-            }
+            singlePagePlanningCache.seedNormalizedBlocks(projected.newlyParsedBlocks)
             preparedBodies = projected.bodies
             if (pageNumber != null) loadedPostsByPage[pageNumber] = incoming
             posts = projected.posts
@@ -4481,8 +4479,19 @@ internal fun ThreadReaderScreen(
                                         }
                                         when (entry.kind) {
                                             ReaderEntryKind.WholePost -> {
+                                                val blocksForHtml: ((String) -> List<HtmlBlock>)? = if (isSinglePageMode) null else {
+                                                    remember(singlePagePlanningCache, postId) {
+                                                        { displayHtml: String ->
+                                                            val key = SinglePageNormalizedBlocksKey(postId, displayHtml)
+                                                            singlePagePlanningCache.normalizedBody(key) {
+                                                                normalizeHtmlBlocks(HtmlParser.parseHtml(displayHtml))
+                                                            }.blocks
+                                                        }
+                                                    }
+                                                }
                                                 PostRenderer(
                                                     post = post,
+                                                    blocksForHtml = blocksForHtml,
                                                     showFooter = !entry.separateHeavyFooter,
                                                     bottomPadding = if (entry.separateHeavyFooter) 0.dp else 8.dp,
                                                     modifier = Modifier.onSizeChanged { size ->

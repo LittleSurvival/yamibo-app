@@ -90,7 +90,7 @@ private fun visibleReaderImageSource(raw: String): String? {
     return normalizeDownloadImageUrl(raw)
 }
 
-internal fun String.hasReaderImageTag(): Boolean {
+fun String.hasReaderImageTag(): Boolean {
     var tag = indexOf('<')
     while (tag >= 0) {
         if (regionMatches(tag + 1, "img", 0, 3, ignoreCase = true)) return true

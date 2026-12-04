@@ -426,12 +426,15 @@ fun HtmlRenderer(
     maxImageHeight: Dp? = null,
     onImageHeightChanged: ((String, Int) -> Unit)? = null,
     onImageAspectRatioChanged: ((String, Float) -> Unit)? = null,
+    blocksForHtml: ((String) -> List<HtmlBlock>)? = null,
 ) {
     if (isThreadReaderPerfDebugEnabled()) {
         DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
     }
     val convertedHtml = rememberConvertedText(html)
-    val blocks = remember(convertedHtml) { normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml)) }
+    val blocks = remember(convertedHtml, blocksForHtml) {
+        blocksForHtml?.invoke(convertedHtml) ?: normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml))
+    }
     HtmlBlocksRenderer(
         blocks = blocks,
         tid = tid,
