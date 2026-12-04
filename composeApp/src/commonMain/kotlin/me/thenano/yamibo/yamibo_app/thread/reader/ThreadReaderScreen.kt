@@ -10,6 +10,7 @@ import me.thenano.yamibo.yamibo_app.repository.thread.textReaderStart
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.repository.thread.fetchReaderStartPage
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 
@@ -156,6 +157,7 @@ private data class ReaderPostsProjection(
     val mode: ChineseConversionMode?,
     val posts: List<Post>,
     val bodies: Map<Long, PreparedReaderBody>,
+    val newlyParsedBlocks: Map<SinglePageNormalizedBlocksKey, List<HtmlBlock>>,
     val postIndexByPid: Map<Long, Int>,
     val pageByPid: Map<Long, Int>,
     val pageIndexBounds: Map<Int, IntRange>,
@@ -165,9 +167,12 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
     pages: Map<Int, List<Post>>,
     mode: ChineseConversionMode?,
     previous: Map<Long, PreparedReaderBody>,
+    retainNormalizedBlocks: Boolean,
+    prepareOpeningSinglePageBodies: Boolean = false,
 ): ReaderPostsProjection {
     val posts = mutableListOf<Post>()
     val bodies = mutableMapOf<Long, PreparedReaderBody>()
+    val newlyParsedBlocks = mutableMapOf<SinglePageNormalizedBlocksKey, List<HtmlBlock>>()
     val postIndex = mutableMapOf<Long, Int>()
     val pageByPid = mutableMapOf<Long, Int>()
     val bounds = mutableMapOf<Int, IntRange>()
@@ -184,7 +189,13 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
                 old
             } else {
                 val html = if (mode == null) post.contentHtml else convert(post.contentHtml, mode)
-                PreparedReaderBody(post.contentHtml, hasImages, html, buildReaderBodySegments(post, html))
+                prepareReaderBody(post, html, prepareOpeningSinglePageBodies) { blocks, segmented ->
+                    if (!retainNormalizedBlocks && segmented) return@prepareReaderBody
+                    if (newlyParsedBlocks.size >= DEFAULT_NORMALIZED_BLOCK_CAPACITY) {
+                        newlyParsedBlocks.remove(newlyParsedBlocks.keys.first())
+                    }
+                    newlyParsedBlocks[SinglePageNormalizedBlocksKey(pid, html)] = blocks
+                }
             }
             pageByPid[pid] = page
             postIndex[pid] = posts.size
@@ -192,7 +203,7 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
         }
         if (startIndex < posts.size) bounds[page] = startIndex..posts.lastIndex
     }
-    return ReaderPostsProjection(mode, posts, bodies, postIndex, pageByPid, bounds)
+    return ReaderPostsProjection(mode, posts, bodies, newlyParsedBlocks, postIndex, pageByPid, bounds)
 }
 
 private data class ReaderBodySegment(
@@ -234,7 +245,26 @@ private data class ThreadReaderSinglePageEntry(
     val sourceEntry: ReaderListEntry,
     val page: ThreadReaderPlannedPage,
     val renderEntry: ReaderListEntry,
-)
+    private val bodyStableId: String? = null,
+) {
+    fun stablePageId(): String = bodyStableId ?: page.semanticStableId()
+}
+
+private fun Map<Int, ThreadReaderPageProgressState>.indexForPostPage(
+    current: ThreadReaderPageProgressState,
+    requested: Int,
+): Int? {
+    val local = requested.coerceIn(0, current.currentPostPageCount - 1)
+    // The planner emits all body and footer pages of a post together.
+    val index = current.currentPageIndex - current.currentPostPageIndex + local
+    val candidate = this[index]
+    if (candidate != null && candidate.currentPostId == current.currentPostId && candidate.currentPostPageIndex == local) {
+        return index
+    }
+    // Preserve encounter order if a future layout interleaves different posts.
+    return values.firstOrNull { it.currentPostId == current.currentPostId && it.currentPostPageIndex == local }
+        ?.currentPageIndex
+}
 
 private data class ThreadReaderSinglePageLayoutResult(
     val entries: List<ThreadReaderSinglePageEntry>,
@@ -501,22 +531,12 @@ internal fun splitLongReaderTextBlock(block: HtmlBlock.Text): List<HtmlBlock.Tex
     }
 }
 
-private fun ReaderListEntry.toSinglePageRenderEntry(
-    page: ThreadReaderPlannedPage,
-): ReaderListEntry {
-    val slicedBlocks = if (bodyBlocks.isEmpty()) {
-        emptyList()
-    } else {
-        sliceHtmlBlocksForPage(bodyBlocks, page.slices)
-    }
-    return copy(
-        key = "$key-single-${page.semanticStableId()}",
-        contentType = "$contentType-single",
-        bodyBlocks = if (page.slices.isEmpty()) bodyBlocks else slicedBlocks,
-        anchorBlockId = page.anchorRange.blockId ?: anchorBlockId,
-        anchorBlockType = anchorBlockType,
-    )
-}
+private fun ReaderListEntry.toSinglePageRenderEntry(body: SinglePagePlannedBody): ReaderListEntry = copy(
+    key = "$key-single-${body.stableId}",
+    contentType = "$contentType-single",
+    bodyBlocks = if (body.page.slices.isEmpty()) bodyBlocks else body.slicedBlocks,
+    anchorBlockId = body.page.anchorRange.blockId ?: anchorBlockId,
+)
 
 private fun HtmlBlock.readerTextLength(): Int = when (this) {
     is HtmlBlock.Text -> annotatedString.length
@@ -529,19 +549,6 @@ private fun HtmlBlock.readerTextLength(): Int = when (this) {
     }
 
     else -> 0
-}
-
-private fun HtmlBlock.singlePageImageUrls(): Sequence<String> = when (this) {
-    is HtmlBlock.Image -> sequenceOf(url)
-    is HtmlBlock.Quote -> contentBlocks.asSequence().flatMap(HtmlBlock::singlePageImageUrls)
-    is HtmlBlock.Collapse -> contentBlocks.asSequence().flatMap(HtmlBlock::singlePageImageUrls)
-    is HtmlBlock.Locked -> contentBlocks.asSequence().flatMap(HtmlBlock::singlePageImageUrls)
-    is HtmlBlock.Table -> rows.asSequence()
-        .flatMap { row -> row.cells.asSequence() }
-        .flatMap { cell -> cell.blocks.asSequence() }
-        .flatMap(HtmlBlock::singlePageImageUrls)
-
-    else -> emptySequence()
 }
 
 private fun readerImagePositions(entries: List<ReaderListEntry>): List<Pair<Int, String>> =
@@ -559,8 +566,19 @@ private fun nearbyReaderImages(
     firstVisibleEntry: Int,
     lastVisibleEntry: Int,
 ): List<String> {
-    val first = images.indexOfFirst { it.first >= firstVisibleEntry }.let { if (it < 0) images.size else it }
-    val after = images.indexOfFirst { it.first > lastVisibleEntry }.let { if (it < 0) images.size else it }
+    // Positions are appended in entry order, including repeated images in one entry.
+    fun boundary(entry: Int, includeEqual: Boolean): Int {
+        var low = 0
+        var high = images.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val position = images[mid].first
+            if (position < entry || (includeEqual && position == entry)) low = mid + 1 else high = mid
+        }
+        return low
+    }
+    val first = boundary(firstVisibleEntry, includeEqual = false)
+    val after = boundary(lastVisibleEntry, includeEqual = true)
     return buildList {
         addAll(images.subList(first, after))
         addAll(images.subList(after, (after + 3).coerceAtMost(images.size)))
@@ -612,12 +630,42 @@ internal fun splitLongReaderBlock(block: HtmlBlock): List<HtmlBlock> = when (blo
     else -> listOf(block)
 }
 
-private fun buildReaderBodySegments(post: Post, contentHtml: String): List<ReaderBodySegment>? {
-    val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.contains("<img", ignoreCase = true)
+private inline fun prepareReaderBody(
+    post: Post,
+    contentHtml: String,
+    prepareSinglePageBody: Boolean,
+    onParsed: (List<HtmlBlock>, segmented: Boolean) -> Unit,
+): PreparedReaderBody {
+    val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.hasReaderImageTag()
     val shouldSegmentLongText = contentHtml.length >= LONG_READER_HTML_THRESHOLD
-    if (!shouldSegmentImages && !shouldSegmentLongText) return null
+    val shouldSegment = shouldSegmentImages || shouldSegmentLongText
+    val blocks = if (shouldSegment || prepareSinglePageBody) {
+        try {
+            normalizeHtmlBlocks(HtmlParser.parseHtml(contentHtml))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // A speculative short-body parse must not turn a successful fetch into a load error.
+            if (shouldSegment) throw error else null
+        }
+    } else null
+    val segments = if (shouldSegment && blocks != null) {
+        buildReaderBodySegments(blocks, shouldSegmentImages, shouldSegmentLongText)
+    } else null
+    if (blocks != null) onParsed(blocks, segments != null)
+    return PreparedReaderBody(
+        sourceHtml = post.contentHtml,
+        hasImages = post.images.isNotEmpty(),
+        displayHtml = contentHtml,
+        segments = segments,
+    )
+}
 
-    val blocks = normalizeHtmlBlocks(HtmlParser.parseHtml(contentHtml))
+private fun buildReaderBodySegments(
+    blocks: List<HtmlBlock>,
+    shouldSegmentImages: Boolean,
+    shouldSegmentLongText: Boolean,
+): List<ReaderBodySegment>? {
     if (blocks.isEmpty()) return null
 
     val segments = mutableListOf<ReaderBodySegment>()
@@ -636,9 +684,7 @@ private fun buildReaderBodySegments(post: Post, contentHtml: String): List<Reade
         currentTextLength = 0
     }
 
-    val segmentableBlocks = blocks.flatMap { block ->
-        if (shouldSegmentLongText) splitLongReaderBlock(block) else listOf(block)
-    }
+    val segmentableBlocks = if (shouldSegmentLongText) blocks.flatMap(::splitLongReaderBlock) else blocks
 
     val occurrences = mutableMapOf<String, Int>()
     segmentableBlocks.forEach { block ->
@@ -704,7 +750,15 @@ internal fun ThreadReaderScreen(
     val novelSettingsRepository = LocalNovelReaderSettingsRepository.current
     val threadRepository = LocalThreadRepository.current
     val downloadRepository = LocalDownloadRepository.current
-    val downloadQueue by downloadRepository.queue.collectAsState()
+    val downloadQueue = downloadRepository.queue.collectAsState()
+    val threadDownloadEntries by remember(downloadQueue, tid, authorId) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            downloadQueue.value.mapNotNull { entry ->
+                val key = entry.key as? ThreadPageDownloadKey ?: return@mapNotNull null
+                if (key.tid == tid.value && key.authorId == authorId?.value) key to entry else null
+            }
+        }
+    }
     val favoriteRepository = LocalFavoriteRepository.current
     val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val readHistoryRepo = LocalReadHistoryRepository.current
@@ -1202,11 +1256,12 @@ internal fun ThreadReaderScreen(
             val previous = if (mode == appliedConversionMode) preparedBodies else emptyMap()
             val projected = openingProjection?.takeIf { pages.size == 1 && it.mode == mode }
                 ?: withContext(Dispatchers.Default) {
-                    chineseConversionRepository.projectReaderPosts(pages, mode, previous)
+                    chineseConversionRepository.projectReaderPosts(pages, mode, previous, isSinglePageMode)
                 }
             if (mode != chineseConversionRepository.currentMode.value) continue
             if (mode != appliedConversionMode || (mode != null && pageNumber != null)) convertedContentVersion++
             appliedConversionMode = mode
+            singlePagePlanningCache.seedNormalizedBlocks(projected.newlyParsedBlocks)
             preparedBodies = projected.bodies
             if (pageNumber != null) loadedPostsByPage[pageNumber] = incoming
             posts = projected.posts
@@ -1457,9 +1512,9 @@ internal fun ThreadReaderScreen(
         }
         activeImageGeometrySnapshot = imageAspectRatioCache.toMap() + measuredRatios
         imageGeometryPreflightReady = true
-        debugPerfLog(
+        debugPerfLog {
             "single_page_image_preflight|urls=${urls.size}|resolved=${activeImageGeometrySnapshot.size}|timeoutMs=500"
-        )
+        }
     }
     val entryIndexByPid = remember(readerEntries) {
         buildMap {
@@ -1558,14 +1613,13 @@ internal fun ThreadReaderScreen(
                 } else {
                     ThreadReaderPaginationStrategy.Optimized
                 },
-                convertedContentVersion = convertedContentVersion,
                 isNovelThread = isNovelThread,
                 showRegularFirstPostTagBanner = showRegularFirstPostTagBanner,
                 showNovelFirstPostTagBanner = showNovelFirstPostTagBanner,
             )
         )
         if (generationReplaced) {
-            debugPerfLog("single_page_planning_generation|replaced=true")
+            debugPerfLog { "single_page_planning_generation|replaced=true" }
         }
         val packedPostIds = mutableSetOf<Long>()
         val footerMeasurementSpecs = mutableListOf<SinglePageFooterMeasurementSpec>()
@@ -1591,34 +1645,26 @@ internal fun ThreadReaderScreen(
                 if (!packedPostIds.add(postId)) return@forEachIndexed
 
                 val convertedContent = preparedBodies.getValue(postId).displayHtml
-                val renderBlocks = singlePagePlanningCache.normalizedBlocks(
+                val normalizedBody = singlePagePlanningCache.normalizedBody(
                     key = SinglePageNormalizedBlocksKey(postId, convertedContent),
                     metrics = singlePagePlanningMetrics,
                 ) {
                     normalizeHtmlBlocks(HtmlParser.parseHtml(convertedContent))
                 }
-                val imageGeometry = renderBlocks.asSequence()
-                    .flatMap(HtmlBlock::singlePageImageUrls)
-                    .map { imageUrl ->
-                        val normalizedUrl = normalizeImageUrl(imageUrl)
-                        normalizedUrl to activeImageGeometrySnapshot[normalizedUrl]
+                val renderBlocks = normalizedBody.blocks
+                val imageGeometry = if (activeImageGeometrySnapshot.isEmpty()) emptyList() else {
+                    normalizedBody.imageUrls.mapNotNull { url ->
+                        activeImageGeometrySnapshot[url]?.let { ratio -> url to ratio }
                     }
-                    .distinct()
-                    .sortedBy { it.first }
-                    .toList()
-                val footerMeasurements = singlePageMeasuredHeightCache.asSequence()
-                    .filter { (key, _) -> key.startsWith("footer|post=$postId|") }
-                    .map { (key, height) -> key to height }
-                    .sortedBy { it.first }
-                    .toList()
+                }
                 val plannedPages = singlePagePlanningCache.postPlan(
                     key = SinglePagePostPlanKey(
                         postId = postId,
                         convertedContent = convertedContent,
-                        emptyContentAnchorBlockId = entry.anchorBlockId,
+                        emptyContentAnchorBlockId = if (renderBlocks.isEmpty()) entry.anchorBlockId else null,
                         imageGeometry = imageGeometry,
-                        footerMeasurements = footerMeasurements,
                     ),
+                    blocks = renderBlocks,
                     metrics = singlePagePlanningMetrics,
                 ) {
                     if (renderBlocks.isEmpty()) {
@@ -1647,15 +1693,20 @@ internal fun ThreadReaderScreen(
                                     activeImageGeometrySnapshot[normalizeImageUrl(block.url)]
                                 },
                                 textHeightFor = { block, start, end ->
-                                    val text = applyFirstLineIndent(
-                                        block.copy(
-                                            annotatedString = block.annotatedString.subSequence(start, end),
-                                            paragraphStartOffsets = block.paragraphStartOffsets.sliceParagraphStartOffsets(start, end),
-                                            rubies = emptyList(),
-                                        ),
-                                        readerFirstLineIndent,
-                                        readerFirstLineIndentChars,
-                                    ).annotatedString
+                                    val slice = block.annotatedString.subSequence(start, end)
+                                    val text = if (readerFirstLineIndent) {
+                                        applyFirstLineIndent(
+                                            block.copy(
+                                                annotatedString = slice,
+                                                paragraphStartOffsets = block.paragraphStartOffsets.sliceParagraphStartOffsets(start, end),
+                                                rubies = emptyList(),
+                                            ),
+                                            enabled = true,
+                                            indentChars = readerFirstLineIndentChars,
+                                        ).annotatedString
+                                    } else {
+                                        slice
+                                    }
                                     val measuredHeight = textMeasurer.measure(
                                         text = text,
                                         placeholders = firstLineIndentPlaceholders(text),
@@ -1736,7 +1787,7 @@ internal fun ThreadReaderScreen(
                     plannedPages.isNotEmpty() &&
                         units.isNotEmpty() &&
                         shouldInlineFooterOnFinalPage(
-                            lastPageEstimatedHeightPx = plannedPages.last().estimatedHeightPx,
+                            lastPageEstimatedHeightPx = plannedPages.last().page.estimatedHeightPx,
                             footerEstimatedHeightPx = inlineFooterMeasuredHeightPx
                                 ?: units.sumOf { it.measuredUnit.heightPx },
                             viewportHeightPx = viewportHeightPx,
@@ -1753,17 +1804,19 @@ internal fun ThreadReaderScreen(
                     ThreadReaderMeasuredPackingResult(pages = emptyList(), rejectedUnits = emptyList())
                 }
                 if (standaloneFooterPackingResult.hasOverflow) {
-                    debugPerfLog(
+                    debugPerfLog {
                         "single_page_measured_reject|post=$postId|max=$maxPageHeightPx|units=${
                             standaloneFooterPackingResult.rejectedUnits.joinToString(",") { "${it.id}:${it.kind}:${it.heightPx}" }
                         }"
-                    )
+                    }
                 }
                 val standaloneFooterPages = standaloneFooterPackingResult.pages
                 val footerUnitById = footerUnits.associateBy { it.measuredUnit.id }
                 val totalSinglePagesForEntry = plannedPages.size + standaloneFooterPages.size
-                plannedPages.forEach { rawPage ->
-                    val page = rawPage.copy(totalPagesInPost = totalSinglePagesForEntry)
+                plannedPages.forEach { body ->
+                    val rawPage = body.page
+                    val page = if (rawPage.totalPagesInPost == totalSinglePagesForEntry) rawPage
+                    else rawPage.copy(totalPagesInPost = totalSinglePagesForEntry)
                     val isFirstBodyPage = rawPage.pageIndexInPost == 0
                     val includesInlineFooter = inlineFooterUnits != null &&
                         rawPage.pageIndexInPost == plannedPages.lastIndex
@@ -1803,7 +1856,8 @@ internal fun ThreadReaderScreen(
                             sourceEntryIndex = sourceIndex,
                             sourceEntry = entry,
                             page = page,
-                            renderEntry = sourceEntry.toSinglePageRenderEntry(page),
+                            renderEntry = sourceEntry.toSinglePageRenderEntry(body),
+                            bodyStableId = body.stableId,
                         )
                     )
                 }
@@ -1845,7 +1899,7 @@ internal fun ThreadReaderScreen(
             footerMeasurementSpecs = footerMeasurementSpecs.distinctBy { it.key },
         )
         singlePagePlanningMetrics?.snapshot()?.let { snapshot ->
-            debugPerfLog(
+            debugPerfLog {
                 "single_page_planning|strategy=${if (referencePlanningEnabled) "reference" else "optimized"}" +
                     "|durationMs=${planningStarted?.elapsedNow()?.inWholeMilliseconds ?: 0}" +
                     "|normalizedBuilds=${snapshot.normalizedBlockBuilds}" +
@@ -1856,16 +1910,16 @@ internal fun ThreadReaderScreen(
                     "|textProbeHits=${snapshot.textHeightProbeCacheHits}" +
                     "|postPlans=${snapshot.postPlanBuilds}" +
                     "|postPlanHits=${snapshot.postPlanCacheHits}" +
-                    "|entries=${result.entries.size}",
-            )
+                    "|entries=${result.entries.size}"
+            }
         }
         result
     }
     val candidateSinglePageEntries = candidateSinglePageLayoutResult.entries
     val singlePageEntries = singlePageSession?.layoutResult?.entries.orEmpty()
     val singlePageFooterMeasurementSpecs = candidateSinglePageLayoutResult.footerMeasurementSpecs
-    val singlePageMeasurementsReady = singlePageFooterMeasurementSpecs.all { spec ->
-        singlePageMeasuredHeightCache.containsKey(spec.key)
+    val singlePageMeasurementsReady = remember(singlePageFooterMeasurementSpecs, singlePageMeasuredHeightVersion) {
+        singlePageFooterMeasurementSpecs.all { spec -> singlePageMeasuredHeightCache.containsKey(spec.key) }
     }
     val singlePageModelIndex = singlePageSession?.currentPageIndex ?: 0
     val singlePageProgressByPageIndex = remember(singlePageEntries, progressEntryRangeByPid, pageByPid, initialPage) {
@@ -1934,7 +1988,7 @@ internal fun ThreadReaderScreen(
         val entry = session.layoutResult.entries.getOrNull(index) ?: return false
         singlePageSession = session.copy(
             currentPageIndex = index,
-            stablePageId = entry.page.semanticStableId(),
+            stablePageId = entry.stablePageId(),
             anchor = anchor ?: anchorForSinglePageEntry(entry),
         )
         return true
@@ -1966,7 +2020,7 @@ internal fun ThreadReaderScreen(
             singlePageSession = ThreadReaderSinglePageSession(
                 layoutResult = candidateSinglePageLayoutResult,
                 currentPageIndex = 0,
-                stablePageId = first.page.semanticStableId(),
+                stablePageId = first.stablePageId(),
                 anchor = anchorForSinglePageEntry(first),
                 layoutKey = singlePageLayoutKey,
                 generation = 0,
@@ -1994,15 +2048,15 @@ internal fun ThreadReaderScreen(
             generation = previous.generation + 1,
         )
         listState.scrollToItem(0)
-        debugPerfLog(
+        debugPerfLog {
             "single_page_plan_commit|generation=${previous.generation + 1}|from=${previous.currentPageIndex}|to=${transition.pageIndex}|stable=${transition.stablePageId}"
-        )
+        }
     }
     LaunchedEffect(isSinglePageMode, singlePageEntries.size, currentSinglePageState?.currentEntryKey) {
         if (isSinglePageMode) {
-            debugPerfLog(
+            debugPerfLog {
                 "single_page_model|entries=${singlePageEntries.size}|current=${currentSinglePageState?.currentEntryKey.orEmpty()}"
-            )
+            }
         }
     }
     val contentPostEndingAtIndex = remember(readerEntries, progressEntryRangeByPid) {
@@ -2039,9 +2093,9 @@ internal fun ThreadReaderScreen(
         if (targetPosition == currentPosition) return false
         updateSinglePagePosition(targetPosition)
         val page = singlePageEntries[targetPosition].page
-        debugPerfLog(
+        debugPerfLog {
             "single_page_turn_commit|from=$currentPosition|to=$targetPosition|post=${page.postId}|postPage=${page.pageIndexInPost + 1}/${page.totalPagesInPost}"
-        )
+        }
         return true
     }
 
@@ -2525,13 +2579,13 @@ internal fun ThreadReaderScreen(
         val history = runCatching(::buildHistory)
             .onFailure { error ->
                 Logger.w("ThreadReaderScreen", "Failed to build reading history snapshot tid=${tid.value}", error)
-                debugPerfLog("history_build_error|${error::class.simpleName}|${error.message.orEmpty()}")
+                debugPerfLog { "history_build_error|${error::class.simpleName}|${error.message.orEmpty()}" }
             }
             .getOrNull()
         val progressUpdates = runCatching(::currentChapterUpdates)
             .onFailure { error ->
                 Logger.w("ThreadReaderScreen", "Failed to build chapter progress updates tid=${tid.value}", error)
-                debugPerfLog("progress_build_error|${error::class.simpleName}|${error.message.orEmpty()}")
+                debugPerfLog { "progress_build_error|${error::class.simpleName}|${error.message.orEmpty()}" }
             }
             .getOrDefault(emptyList())
         val snapshot = if (history != null || progressUpdates.isNotEmpty()) {
@@ -2539,9 +2593,9 @@ internal fun ThreadReaderScreen(
         } else {
             lastReadingSnapshot
         }
-        debugPerfLog(
+        debugPerfLog {
             "capture_reading_state|mode=$threadReaderMode|history=${history != null}|progressUpdates=${progressUpdates.size}"
-        )
+        }
         return snapshot
     }
 
@@ -2589,6 +2643,13 @@ internal fun ThreadReaderScreen(
             currentSinglePageState?.forumPage == totalPages
     }
 
+    val lastPageHasUpdate by remember(totalPages, tid, authorId, downloadQueue) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            threadDownloadEntries.any { (key, entry) ->
+                key.page == totalPages && entry.status == DownloadStatus.UpdateAvailable
+            }
+        }
+    }
     LaunchedEffect(
         loadedPages,
         totalPages,
@@ -2599,13 +2660,10 @@ internal fun ThreadReaderScreen(
         singlePageEntries,
         singlePageModelIndex,
         currentSinglePageState?.forumPage,
-        downloadQueue,
+        lastPageHasUpdate,
         dismissedUpdateWarningPages,
     ) {
-        val lastPageKey = ThreadPageDownloadKey(tid.value, totalPages, authorId?.value)
-        if (totalPages in dismissedUpdateWarningPages ||
-            downloadQueue.none { it.key == lastPageKey && it.status == DownloadStatus.UpdateAvailable }
-        ) {
+        if (totalPages in dismissedUpdateWarningPages || !lastPageHasUpdate) {
             showDownloadedLastPageWarning = false
             return@LaunchedEffect
         }
@@ -2613,15 +2671,14 @@ internal fun ThreadReaderScreen(
             .collect { showDownloadedLastPageWarning = it }
     }
 
-    LaunchedEffect(downloadQueue, tid, authorId) {
-        val downloadedPages = downloadQueue.mapNotNull {
-            val key = it.key as? ThreadPageDownloadKey ?: return@mapNotNull null
-            if (key.tid == tid.value && key.authorId == authorId?.value && it.status == DownloadStatus.Downloaded) {
-                key.page
-            } else {
-                null
+    val downloadedPages by remember(tid, authorId, downloadQueue) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            threadDownloadEntries.mapNotNullTo(mutableSetOf()) { (key, entry) ->
+                key.page.takeIf { entry.status == DownloadStatus.Downloaded }
             }
-        }.toSet()
+        }
+    }
+    LaunchedEffect(downloadedPages, tid, authorId) {
         val previous = observedDownloadedPages
         if (previous != null) {
             val newlyDownloaded = (downloadedPages - previous).minOrNull()
@@ -2994,9 +3051,9 @@ internal fun ThreadReaderScreen(
             if (restoredPageIndex != null) {
                 updateSinglePagePosition(restoredPageIndex)
                 listState.scrollToItem(0)
-                debugPerfLog(
+                debugPerfLog {
                     "single_page_restore|post=${savedPosition.anchorPostId}|block=${savedPosition.anchorBlockId.orEmpty()}|blockRatio=${savedPosition.anchorBlockRatio}|postRatio=${savedPosition.anchorPostRatio}|index=$restoredPageIndex"
-                )
+                }
                 return
             }
         }
@@ -3202,7 +3259,10 @@ internal fun ThreadReaderScreen(
         return start to readPage(number, start.snapshot ?: visiblePages[number])
     }
 
-    suspend fun openReader(reuseLoadedPages: Boolean = false) {
+    suspend fun openReader(
+        reuseLoadedPages: Boolean = false,
+        prepareOpeningSinglePageBodies: Boolean = false,
+    ) {
         val previouslyWritable = canPersistReadingState
         val previousPending = pendingSavedPosition
         var opened = false
@@ -3213,13 +3273,19 @@ internal fun ThreadReaderScreen(
                 canPersistReadingState = false
             }
             val firstPage = loadedPostsByPage.isEmpty()
+            val coldOpening = firstPage && !reuseLoadedPages && prepareOpeningSinglePageBodies &&
+                singlePagePlanningCache.normalizedBlockCacheSize == 0
             val (start, result, projection) = withContext(Dispatchers.Default) {
                 val (opening, response) = readOpeningPage(reuseLoadedPages)
                 val prepared = if (firstPage && response is YamiboResult.Success) {
+                    val singlePage = novelSettingsRepository.threadReaderMode.getValue() != ThreadReaderMode.SCROLL_CONTINUOUS
                     chineseConversionRepository.projectReaderPosts(
                         mapOf(opening.pageNumber() to response.value.posts),
                         chineseConversionRepository.currentMode.value,
                         emptyMap(),
+                        retainNormalizedBlocks = singlePage,
+                        prepareOpeningSinglePageBodies = coldOpening && singlePage &&
+                            response.value.posts.size <= DEFAULT_NORMALIZED_BLOCK_CAPACITY,
                     )
                 } else null
                 Triple(opening, response, prepared)
@@ -3264,7 +3330,10 @@ internal fun ThreadReaderScreen(
     val lastModeSwitch = remember(tid, initialPage, targetPid) { mutableStateOf(modeSwitchRequest) }
     if (modeSwitchRequest != null) SideEffect { lastModeSwitch.value = modeSwitchRequest }
     LaunchedEffect(tid, initialPage, targetPid, lastModeSwitch.value) {
-        openReader(reuseLoadedPages = modeSwitchRequest != null && loadedPages.isNotEmpty())
+        openReader(
+            reuseLoadedPages = modeSwitchRequest != null && loadedPages.isNotEmpty(),
+            prepareOpeningSinglePageBodies = true,
+        )
     }
 
     val anchorEntriesReady = pendingSavedPosition?.anchorPostId?.let { pid ->
@@ -3576,14 +3645,14 @@ internal fun ThreadReaderScreen(
         }.map { range ->
             if (range == null) emptyList() else nearbyReaderImages(images, range.first, range.last)
         }.distinctUntilChanged().collectLatest { urls ->
-            debugPerfLog("image_prefetch_window|count=${urls.size}|ahead=3|behind=2")
+            debugPerfLog { "image_prefetch_window|count=${urls.size}|ahead=3|behind=2" }
             // A new window cancels outstanding work; completed images stay in Coil's bounded cache.
             urls.filterNot { it in failedImageMessages || MissingThreadImage.isReaderUri(it) }.chunked(2).forEach { batch ->
                 coroutineScope {
                     batch.forEach { imageUrl ->
                         launch {
                             imagePrefetchSemaphore.withPermit {
-                                debugPerfLog("image_prefetch_start|url=${imageSourceForDiagnostics(imageUrl)}")
+                                debugPerfLog { "image_prefetch_start|url=${imageSourceForDiagnostics(imageUrl)}" }
                                 try {
                                     imageLoader.execute(
                                         buildImageRequest(
@@ -3596,7 +3665,7 @@ internal fun ThreadReaderScreen(
                                             .build()
                                     )
                                 } finally {
-                                    debugPerfLog("image_prefetch_end|cancelled=${!isActive}|url=${imageSourceForDiagnostics(imageUrl)}")
+                                    debugPerfLog { "image_prefetch_end|cancelled=${!isActive}|url=${imageSourceForDiagnostics(imageUrl)}" }
                                 }
                             }
                         }
@@ -3639,7 +3708,7 @@ internal fun ThreadReaderScreen(
                     val prevPage = page - 1
                     if (prevPage >= 1 && prevPage !in loadedPages && prevPage !in failedAutoLoadPages) {
                         currentPageFetching = prevPage
-                        debugPerfLog("auto_preload_prev|page=$prevPage|first=$firstVisibleItemIndex|last=$lastVisibleItemIndex")
+                        debugPerfLog { "auto_preload_prev|page=$prevPage|first=$firstVisibleItemIndex|last=$lastVisibleItemIndex" }
                         scope.launch { loadPage(prevPage, autoTriggered = true) }
                         return
                     }
@@ -3655,7 +3724,7 @@ internal fun ThreadReaderScreen(
                     val nextPage = page + 1
                     if (nextPage <= totalPages && nextPage !in loadedPages && nextPage !in failedAutoLoadPages) {
                         currentPageFetching = nextPage
-                        debugPerfLog("auto_preload_next|page=$nextPage|first=$firstVisibleItemIndex|last=$lastVisibleItemIndex")
+                        debugPerfLog { "auto_preload_next|page=$nextPage|first=$firstVisibleItemIndex|last=$lastVisibleItemIndex" }
                         scope.launch { loadPage(nextPage, autoTriggered = true) }
                         return
                     }
@@ -3727,9 +3796,9 @@ internal fun ThreadReaderScreen(
                     if (changed.isNotEmpty()) {
                         singlePageMeasuredHeightCache.putAll(changed)
                         singlePageMeasuredHeightVersion += 1
-                        debugPerfLog(
+                        debugPerfLog {
                             "single_page_measure_host|count=${changed.size}|${changed.entries.joinToString(",") { "${it.key}:${it.value}" }}"
-                        )
+                        }
                     }
                 },
             )
@@ -3807,12 +3876,9 @@ internal fun ThreadReaderScreen(
                                     showDownloadSheet = true
                                 }
                             },
-                            downloadEntriesByPage = downloadQueue
-                                .mapNotNull {
-                                    val key = it.key as? ThreadPageDownloadKey ?: return@mapNotNull null
-                                    if (key.tid == tid.value && key.authorId == authorId?.value) key.page to it else null
-                                }
-                                .toMap(),
+                            downloadEntriesByPage = remember(threadDownloadEntries) {
+                                threadDownloadEntries.associate { (key, entry) -> key.page to entry }
+                            },
                             onPostLongPress = { post -> catalogActionPost = post },
                             drawerOpen = drawerState.isOpen,
                         )
@@ -3845,6 +3911,15 @@ internal fun ThreadReaderScreen(
             }
 
             CompositionLocalProvider(
+                readerPostSettingsProvider(
+                    repository = novelSettingsRepository,
+                    contentWidthFraction = readerContentWidthFraction,
+                    fontSize = readerFontSize,
+                    lineSpacing = readerLineSpacing,
+                    firstLineIndent = readerFirstLineIndent,
+                    firstLineIndentChars = readerFirstLineIndentChars,
+                    readerFontId = readerFontId,
+                ),
                 LocalReaderOverlayVisible provides remember { { showMenu } },
                 LocalReaderImagePainterCache provides singlePageImagePainterCache,
                 LocalImageClickListener provides { showMenu = !showMenu },
@@ -4015,7 +4090,7 @@ internal fun ThreadReaderScreen(
                                     val delta = singlePageDeltaForTouchAction(threadReaderMode, action)
                                     if (delta == 0) {
                                         showMenu = !showMenu
-                                        debugPerfLog("toggle_overlay|showMenu=$showMenu")
+                                        debugPerfLog { "toggle_overlay|showMenu=$showMenu" }
                                     } else {
                                         val axisSize = if (threadReaderMode == ThreadReaderMode.SINGLE_TTB) {
                                             size.height.toFloat()
@@ -4032,7 +4107,7 @@ internal fun ThreadReaderScreen(
                                     }
                                 } else {
                                     showMenu = !showMenu
-                                    debugPerfLog("toggle_overlay|showMenu=$showMenu")
+                                    debugPerfLog { "toggle_overlay|showMenu=$showMenu" }
                                 }
                             }
                         }
@@ -4346,10 +4421,14 @@ internal fun ThreadReaderScreen(
                             } else {
                                 readerEntries
                             }
-                            val previewTargetDelta = if (isSinglePageMode && abs(singlePageDragPreviewOffsetPx) > 1f) {
-                                singlePageDeltaForPhysicalDrag(threadReaderMode, singlePageDragPreviewOffsetPx)
-                            } else {
-                                0
+                            // The page tree changes only when the gesture crosses the preview threshold or reverses.
+                            // Its exact position is consumed by the graphics layers on each frame.
+                            val previewTargetDelta by remember(threadReaderMode) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    if (isSinglePageMode && abs(singlePageDragPreviewOffsetPx) > 1f) {
+                                        singlePageDeltaForPhysicalDrag(threadReaderMode, singlePageDragPreviewOffsetPx)
+                                    } else 0
+                                }
                             }
                             val previewTargetEntry = singlePageEntries
                                 .getOrNull(singlePageModelIndex + previewTargetDelta)
@@ -4400,8 +4479,19 @@ internal fun ThreadReaderScreen(
                                         }
                                         when (entry.kind) {
                                             ReaderEntryKind.WholePost -> {
+                                                val blocksForHtml: ((String) -> List<HtmlBlock>)? = if (isSinglePageMode) null else {
+                                                    remember(singlePagePlanningCache, postId) {
+                                                        { displayHtml: String ->
+                                                            val key = SinglePageNormalizedBlocksKey(postId, displayHtml)
+                                                            singlePagePlanningCache.normalizedBody(key) {
+                                                                normalizeHtmlBlocks(HtmlParser.parseHtml(displayHtml))
+                                                            }.blocks
+                                                        }
+                                                    }
+                                                }
                                                 PostRenderer(
                                                     post = post,
+                                                    blocksForHtml = blocksForHtml,
                                                     showFooter = !entry.separateHeavyFooter,
                                                     bottomPadding = if (entry.separateHeavyFooter) 0.dp else 8.dp,
                                                     modifier = Modifier.onSizeChanged { size ->
@@ -4917,18 +5007,15 @@ internal fun ThreadReaderScreen(
                                 val transitionOverlayEntry = previewTargetEntry ?: committedSinglePageOverlay
                                 if (transitionOverlayEntry != null) {
                                     val isDragPreview = previewTargetEntry != null
-                                    val previewInitialOffset = if (singlePageDragPreviewOffsetPx < 0f) {
-                                        singlePageDragPreviewAxisSizePx
-                                    } else {
-                                        -singlePageDragPreviewAxisSizePx
-                                    }
+                                    val previewFromEnd = physicalDragForSinglePageDelta(threadReaderMode, previewTargetDelta) < 0f
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .zIndex(if (isDragPreview) 1f else 2f)
                                             .graphicsLayer {
                                                 val offset = if (isDragPreview) {
-                                                    previewInitialOffset + singlePageDragPreviewOffsetPx
+                                                    val axisSize = singlePageDragPreviewAxisSizePx
+                                                    (if (previewFromEnd) axisSize else -axisSize) + singlePageDragPreviewOffsetPx
                                                 } else {
                                                     0f
                                                 }
@@ -5139,13 +5226,9 @@ internal fun ThreadReaderScreen(
                             },
                         onSinglePageProgressChange = { pageIndex ->
                             currentSinglePageState?.let { pageState ->
-                                val postPages = singlePageEntries
-                                    .withIndex()
-                                    .filter { (_, entry) -> entry.page.postId == pageState.currentPostId }
-                                postPages.getOrNull(pageIndex.coerceIn(0, postPages.lastIndex))?.let { target ->
-                                    if (target.index != singlePageModelIndex) {
-                                        updateSinglePagePosition(target.index)
-                                    }
+                                val target = singlePageProgressByPageIndex.indexForPostPage(pageState, pageIndex)
+                                if (target != null && target != singlePageModelIndex) {
+                                    updateSinglePagePosition(target)
                                 }
                             }
                         },
@@ -5225,10 +5308,6 @@ internal fun ThreadReaderScreen(
         }
 
         if (showDownloadSheet) {
-            val threadDownloadEntries = downloadQueue.mapNotNull {
-                val key = it.key as? ThreadPageDownloadKey ?: return@mapNotNull null
-                if (key.tid == tid.value && key.authorId == authorId?.value) key to it else null
-            }
             val pageStatus = threadDownloadEntries
                 .firstOrNull { it.first.page == downloadSheetPage }
                 ?.second
@@ -5861,13 +5940,7 @@ private fun ThreadReaderProgressOverlay(
             }
             calculateReaderPageProgressSample(
                 slots = slots,
-                visibleItems = layoutInfo.visibleItemsInfo.map { item ->
-                    ReaderPageProgressVisibleItem(
-                        index = item.index,
-                        offset = item.offset,
-                        size = item.size,
-                    )
-                },
+                visibleItems = layoutInfo.visibleItemsInfo,
                 viewportStart = layoutInfo.viewportStartOffset,
                 viewportEnd = layoutInfo.viewportEndOffset,
                 totalPages = totalPages,

@@ -42,9 +42,6 @@ object HtmlParser {
 
     /** Parses raw HTML string into a list of HtmlBlock for Compose to render */
     fun parseHtml(html: String): List<HtmlBlock> {
-        // Keep HTML entities intact so Ksoup decodes spaces such as &nbsp; with their real width.
-        val document = visibleReaderHtml(html)
-
         val blocks = mutableListOf<HtmlBlock>()
         val globalBuilder = AnnotatedString.Builder()
         var lastCommitIndex = 0
@@ -54,15 +51,16 @@ object HtmlParser {
         var explicitBreaksSinceCommit = 0
         val pendingRubies = mutableListOf<PendingRuby>()
 
-        fun trailingNewlineCount(): Int {
-            val text = globalBuilder.toAnnotatedString().text
-            var count = 0
-            var index = text.length - 1
-            while (index >= 0 && text[index] == '\n') {
-                count++
-                index--
-            }
-            return count
+        var rubyTextBuffer: StringBuilder? = null
+        var lastChar = ' '
+        var tailNewlines = 0
+        var lastNonWhitespace = -1
+
+        fun appendChar(char: Char) {
+            globalBuilder.append(char)
+            rubyTextBuffer?.append(char)
+            lastChar = char
+            tailNewlines = if (char == '\n') tailNewlines + 1 else 0
         }
 
         fun appendLineBreak(maxConsecutive: Int = 2, explicit: Boolean = false) {
@@ -70,26 +68,41 @@ object HtmlParser {
                 explicitBreaksSinceCommit++
             }
             if (globalBuilder.length == 0 && !explicit) return
-            if (trailingNewlineCount() < maxConsecutive) {
-                globalBuilder.append("\n")
+            if (tailNewlines < maxConsecutive) {
+                appendChar('\n')
             }
         }
 
         fun appendCollapsibleSpace() {
             if (globalBuilder.length == 0) return
-            val last = globalBuilder.toAnnotatedString().lastOrNull()
-            if (last != null && last != ' ' && last != '\n' && last != '\u3000') {
-                globalBuilder.append(" ")
+            if (lastChar != ' ' && lastChar != '\n' && lastChar != '\u3000') {
+                appendChar(' ')
             }
         }
 
-        fun appendTextNodeText(text: String) {
-            text.forEach { char ->
-                when (char) {
-                    '\u00A0' -> globalBuilder.append("\u3000")
-                    ' ', '\n', '\t', '\u000C' -> appendCollapsibleSpace()
-                    else -> globalBuilder.append(char.toString())
+        fun appendTextNodeText(text: String, from: Int = 0, until: Int = text.length) {
+            if (currentLinkHref != null && text.any { !it.isWhitespace() }) {
+                // All anchor boundaries lie between text nodes.
+                lastNonWhitespace = globalBuilder.length
+            }
+            var start = from
+            for (index in from until until) {
+                val char = text[index]
+                if (char != '\u00a0' && char != ' ' && char != '\n' && char != '\t' && char != '\u000c') continue
+                if (start < index) {
+                    globalBuilder.append(text, start, index)
+                    rubyTextBuffer?.appendRange(text, start, index)
+                    lastChar = text[index - 1]
+                    tailNewlines = 0
                 }
+                if (char == '\u00a0') appendChar('\u3000') else appendCollapsibleSpace()
+                start = index + 1
+            }
+            if (start < until) {
+                globalBuilder.append(text, start, until)
+                rubyTextBuffer?.appendRange(text, start, until)
+                lastChar = text[until - 1]
+                tailNewlines = 0
             }
         }
 
@@ -277,6 +290,10 @@ object HtmlParser {
                             val rtNodes = node.children().filter { it.tagName().equals("rt", ignoreCase = true) }
                             val rubyText = rtNodes.joinToString(separator = "") { it.text() }.trim()
                             val start = globalBuilder.length
+                            val outerBuffer = rubyTextBuffer
+                            val buffer = outerBuffer ?: StringBuilder()
+                            val bufferStart = buffer.length
+                            rubyTextBuffer = buffer
                             node.childNodes()
                                 .filterNot {
                                     it is Element &&
@@ -285,7 +302,8 @@ object HtmlParser {
                                 }
                                 .forEach { parseNode(it, parentAlign) }
                             val end = globalBuilder.length
-                            val baseText = globalBuilder.toAnnotatedString().substring(start, end).trim()
+                            rubyTextBuffer = outerBuffer
+                            val baseText = buffer.substring(bufferStart).trim()
                             if (start < end && baseText.isNotBlank() && rubyText.isNotBlank()) {
                                 val id = hashId("ruby", "$baseText|$rubyText", pendingRubies.size)
                                 pendingRubies += PendingRuby(
@@ -324,12 +342,9 @@ object HtmlParser {
                             }
                             val end = globalBuilder.length
                             
-                            if (href.isNotBlank() && start < end) {
-                                val textContent = globalBuilder.toAnnotatedString().substring(start, end)
-                                if (textContent.trim().isNotEmpty()) {
-                                    globalBuilder.addStringAnnotation("URL", href, start, end)
-                                    globalBuilder.addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
-                                }
+                            if (href.isNotBlank() && lastNonWhitespace >= start) {
+                                globalBuilder.addStringAnnotation("URL", href, start, end)
+                                globalBuilder.addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
                             }
                             currentLinkHref = prevLink
                         }
@@ -364,10 +379,40 @@ object HtmlParser {
             }
         }
 
-        document.body().childNodes().forEach { parseNode(it) }
+        if (hasOnlyTextAndBreaks(html)) {
+            var cursor = 0
+            while (cursor < html.length) {
+                val nextBreak = html.indexOf('<', cursor)
+                if (nextBreak < 0) {
+                    appendTextNodeText(html, cursor)
+                    break
+                }
+                appendTextNodeText(html, cursor, nextBreak)
+                appendLineBreak(explicit = true)
+                cursor = nextBreak + 4
+            }
+        } else {
+            // Ksoup handles character references, visibility rules, and all other markup.
+            visibleReaderHtml(html).body().childNodes().forEach { parseNode(it) }
+        }
         commitText()
 
         return blocks
+    }
+
+    private fun hasOnlyTextAndBreaks(html: String): Boolean {
+        var index = 0
+        while (index < html.length) {
+            when (html[index]) {
+                '<' -> {
+                    if (!html.startsWith("<br>", index)) return false
+                    index += 4
+                }
+                '&', '\r', '\u0000', '\uffff' -> return false
+                else -> index++
+            }
+        }
+        return true
     }
 
     private fun decodeCloudflareEmail(encoded: String): String? {

@@ -17,8 +17,7 @@ import io.github.littlesurvival.dto.value.SearchId
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.repository.forum.ForumFavoriteSynchronizer
 import me.thenano.yamibo.yamibo_app.repository.forum.HomePageLoader
-import me.thenano.yamibo.yamibo_app.repository.forum.getValidForumPage
-import me.thenano.yamibo.yamibo_app.repository.forum.storeForumResult
+import me.thenano.yamibo.yamibo_app.repository.forum.ForumPageCache
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 import kotlin.time.Duration.Companion.hours
 
@@ -34,7 +33,7 @@ class AndroidForumRepository(
     override val smartComics = SmartComicCatalog(diskCacheFactory)
     private val homeCache = diskCacheFactory.create<HomePage>("home_page", maxSize = 1, expiration = 12.hours)
     private val homeLoader = HomePageLoader(homeCache)
-    private val forumCache = diskCacheFactory.create<ForumPage>("forum_page", maxSize = 60, expiration = 2.hours)
+    private val forumCache = ForumPageCache(diskCacheFactory)
     private val favoriteSynchronizer = ForumFavoriteSynchronizer(forumFavoriteStore) { page ->
         yamiboClient.fetchFavoritePage(type = FavoriteType.Forum, page = page)
     }
@@ -55,10 +54,11 @@ class AndroidForumRepository(
         filterType: FilterType?,
         orderType: OrderType?,
     ): YamiboResult<ForumPage> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
+        val session = cookieStore.load().orEmpty()
+        yamiboClient.setCookie(session)
         val result = yamiboClient.fetchForumById(fid, filterType, orderType, page)
 
-        return forumCache.storeForumResult(forumCacheKey(fid, page, filterType, orderType), fid, result)
+        return forumCache.store(forumCacheKey(fid, page, filterType, orderType), fid, session, result)
     }
 
     override suspend fun fetchSearch(
@@ -103,7 +103,7 @@ class AndroidForumRepository(
         filterType: FilterType?,
         orderType: OrderType?,
     ): ForumPage? =
-        forumCache.getValidForumPage(forumCacheKey(fid, page, filterType, orderType), fid)
+        forumCache.get(forumCacheKey(fid, page, filterType, orderType), fid, cookieStore.load().orEmpty())
 
     private fun forumCacheKey(
         fid: ForumId,

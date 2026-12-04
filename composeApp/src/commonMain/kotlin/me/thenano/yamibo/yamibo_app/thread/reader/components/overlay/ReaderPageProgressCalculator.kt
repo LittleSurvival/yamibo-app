@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.overlay
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
+
 internal data class ReaderPageProgressEntryRef(
     val key: String,
     val forumPage: Int,
@@ -24,12 +26,6 @@ internal data class ReaderPageProgressSlot(
 internal data class ReaderPageProgressSlots(
     val byListIndex: Map<Int, ReaderPageProgressSlot>,
     val pages: Map<Int, ReaderPageProgressPageSnapshot>,
-)
-
-internal data class ReaderPageProgressVisibleItem(
-    val index: Int,
-    val offset: Int,
-    val size: Int,
 )
 
 internal data class ReaderPageProgressCursor(
@@ -97,7 +93,7 @@ internal fun readerPageEntryFraction(
 
 internal fun calculateReaderPageProgressSample(
     slots: ReaderPageProgressSlots,
-    visibleItems: List<ReaderPageProgressVisibleItem>,
+    visibleItems: List<LazyListItemInfo>,
     viewportStart: Int,
     viewportEnd: Int,
     totalPages: Int,
@@ -110,17 +106,25 @@ internal fun calculateReaderPageProgressSample(
     val startSlot = slots.byListIndex[firstVisibleItemIndex]?.takeIf {
         firstVisibleItemScrollOffset == 0 && it.firstListIndexInPage == firstVisibleItemIndex
     }
-    val selected = visibleItems.firstOrNull { it.index == startSlot?.listIndex && it.size > 0 }
-        ?: visibleItems.asSequence()
-        .filter { it.size > 0 && it.index in slots.byListIndex }
-        .minByOrNull { item ->
-            when {
-                viewportCenter < item.offset -> item.offset - viewportCenter
-                viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                else -> 0
-            }
+    var nearest: LazyListItemInfo? = null
+    var nearestDistance = 0
+    for (item in visibleItems) {
+        if (item.size <= 0 || item.index !in slots.byListIndex) continue
+        if (startSlot != null && item.index == startSlot.listIndex) {
+            nearest = item
+            break
         }
-        ?: return null
+        val distance = when {
+            viewportCenter < item.offset -> item.offset - viewportCenter
+            viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
+            else -> 0
+        }
+        if (nearest == null || distance < nearestDistance) {
+            nearest = item
+            nearestDistance = distance
+        }
+    }
+    val selected = nearest ?: return null
     val slot = slots.byListIndex.getValue(selected.index)
     val positionInsideEntry = (
         (viewportCenter - selected.offset).toFloat() / selected.size.coerceAtLeast(1).toFloat()
@@ -181,7 +185,9 @@ internal class ReaderPageProgressStabilizer {
         } else {
             sample.progress.fraction
         }
-        val stabilized = sample.copy(progress = sample.progress.copy(fraction = fraction))
+        val stabilized = if (fraction == sample.progress.fraction) sample else {
+            sample.copy(progress = sample.progress.copy(fraction = fraction))
+        }
         previous = stabilized
         return stabilized.progress
     }

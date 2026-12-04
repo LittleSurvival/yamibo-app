@@ -33,8 +33,8 @@ internal fun DebugRecomposeProbe(tag: String, key: String) {
     }
 }
 
-internal fun debugPerfLog(message: String) {
+internal inline fun debugPerfLog(message: () -> String) {
     if (isThreadReaderPerfDebugEnabled()) {
-        emitThreadReaderPerfLogLine("TR_PROF|event|$message")
+        emitThreadReaderPerfLogLine("TR_PROF|event|${message()}")
     }
 }

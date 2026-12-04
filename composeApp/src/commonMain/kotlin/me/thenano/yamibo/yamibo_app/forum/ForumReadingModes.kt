@@ -15,8 +15,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalDiskCacheFactory
 import me.thenano.yamibo.yamibo_app.LocalDownloadRepository
 import me.thenano.yamibo.yamibo_app.LocalThreadRepository
+import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
@@ -30,9 +33,15 @@ import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboSingleSelectDialog
+import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumIndex
+import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.Navigatable
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
+import me.thenano.yamibo.yamibo_app.repository.forum.hasMissingForumCounts
+import me.thenano.yamibo.yamibo_app.repository.forum.sourceForumId
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
+import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
@@ -67,8 +76,10 @@ internal fun rememberForumThreadOpener(): ForumThreadOpener {
     val settings = LocalAppSettingsRepository.current
     val threads = LocalThreadRepository.current
     val downloads = LocalDownloadRepository.current
-    return remember(navigator, scope, settings, threads, downloads) {
-        ForumThreadOpener(navigator, scope, settings, threads, downloads)
+    val forums = LocalDiskCacheFactory.current.threadForums
+    val cookies = LocalAuthRepository.current.cookieStore
+    return remember(navigator, scope, settings, threads, downloads, forums, cookies) {
+        ForumThreadOpener(navigator, scope, settings, threads, downloads, forums, cookies)
     }
 }
 
@@ -78,6 +89,8 @@ internal class ForumThreadOpener(
     private val settings: AppSettingsRepository,
     private val threads: ThreadRepository,
     private val downloads: DownloadRepository,
+    private val forums: ThreadForumIndex,
+    private val cookies: CookieStore,
 ) {
     private var lookup: Job? = null
 
@@ -99,17 +112,21 @@ internal class ForumThreadOpener(
         tid: ThreadId, title: String, fid: ForumId? = null, authorId: UserId? = null,
         initialPage: Int = 1, targetPid: PostId? = null, summary: ThreadSummary? = null,
         neighbors: List<ThreadSummary> = emptyList(), replace: Boolean = false,
-        forumReader: IThreadReaderScreen? = null,
+        forumReader: IThreadReaderScreen? = null, listedIn: ForumId? = null,
     ) {
         lookup?.cancel()
-        val board = summary?.fid ?: fid ?: summary?.tag?.let(YamiboForum::toForumId)
-        val author = summary?.author ?: authorId?.let { User(it, "") }
+        val board = summary?.sourceForumId()
+            ?: fid?.takeIf { it.value > 0 } ?: summary?.tag?.takeIf { listedIn == null }?.let(YamiboForum::toForumId)
+        val redirect = listedIn != null && board == null && summary?.hasMissingForumCounts() == true
+        val topic = summary?.takeUnless { redirect }
+        val author = topic?.author ?: authorId?.let { User(it, "") }
 
         fun enter(boardId: ForumId?, seed: ThreadSummary) {
             val destination: Navigatable = when (boardId?.let { settings.forumReadingMode(it).getValue() }) {
                 ForumReadingMode.SmartComic -> IImageReaderScreen(
                     tid = tid, postId = null, fid = boardId, threadTitle = seed.title,
-                    authorId = seed.author?.uid, smartSeed = seed, smartNeighbors = neighbors, loadHistory = true,
+                    authorId = seed.author?.uid, smartSeed = seed,
+                    smartNeighbors = if (listedIn == null || listedIn == boardId) neighbors else emptyList(), loadHistory = true,
                     offlineOnly = forumReader?.offlineOnly == true, offlinePage = forumReader?.offlinePage,
                 )
                 ForumReadingMode.Novel -> if (forumReader?.offlineOnly == true) {
@@ -121,35 +138,75 @@ internal class ForumThreadOpener(
             if (replace) navigator.replace(destination) else navigator.navigate(destination)
         }
 
-        fun seed(boardId: ForumId?, name: String, poster: User?) =
-            summary?.copy(fid = boardId, title = name, author = poster)
-                ?: ThreadSummary(tid, name, boardId, hasPoll = false, url = "", author = poster)
-
-        if (board != null && (author != null || settings.forumReadingMode(board).getValue() != ForumReadingMode.SmartComic)) {
-            enter(board, seed(board, title, author))
+        val seed = topic?.copy(fid = board, title = title, author = author)
+            ?: ThreadSummary(tid, title, board, hasPoll = false, url = "", author = author)
+        if (readyToOpen(seed)) {
+            enter(board, seed)
             return
         }
 
-        // Legacy bookmarks and bare thread links can lack the board or original poster.
         val source = navigator.currentScreen
         val account = UserStore.accountRevision
         lookup = scope.launch {
-            val first = try {
-                withContext(Dispatchers.Default) {
-                    threads.getCachedThread(tid, null, 1)?.takeIf { it.isValidThreadPage(tid, page = 1) }
-                        ?: downloads.getDownloadedReaderPage(tid, author?.uid, 1, allowFullView = true)?.page
-                        ?: if (forumReader?.offlineOnly == true) null else (threads.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value
-                            ?.takeIf { it.isValidThreadPage(tid, page = 1) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
+            val resolved = resolveSeed(seed, forumReader?.offlineOnly == true, account, listedIn, redirect)
             if (navigator.currentScreen !== source || navigator.poppingIndex.intValue >= 0 || UserStore.accountRevision != account) return@launch
-            val resolved = first?.thread?.forum?.fid ?: board
-            val poster = first?.posts?.firstOrNull { it.floor == 1 }?.author ?: author
-            enter(resolved, seed(resolved, first?.thread?.title?.ifBlank { title } ?: title, poster))
+            enter(resolved.fid, resolved)
+        }
+    }
+
+    private fun readyToOpen(seed: ThreadSummary): Boolean {
+        val board = seed.fid ?: return false
+        if (settings.forumReadingMode(board).getValue() != ForumReadingMode.SmartComic) return true
+        return seed.author != null && seed.title.isNotBlank() && seed.title != "Thread ${seed.tid.value}"
+    }
+
+    private suspend fun resolveSeed(seed: ThreadSummary, offlineOnly: Boolean, account: Long, listedIn: ForumId?, redirect: Boolean): ThreadSummary {
+        val tid = seed.tid
+        val (access, cached) = try {
+            withContext(Dispatchers.IO) {
+                val scope = readerAccessScope(cookies.load().orEmpty())
+                scope to forums.get(scope, tid)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Logger.w("ForumThreadOpener", "Failed to read board for thread ${tid.value}", error)
+            null to null
+        }
+        val movedFrom = if (redirect) listedIn else cached?.takeIf { it.isRedirect }?.fid
+        val known = cached?.takeIf { !it.isRedirect && it.fid != movedFrom && (seed.fid == null || seed.fid == it.fid) }
+        val candidate = seed.copy(
+            fid = seed.fid ?: known?.fid ?: listedIn?.takeUnless { it == movedFrom },
+            author = seed.author ?: known?.authorId?.let { User(it, "") },
+            title = known?.title?.ifBlank { seed.title } ?: seed.title,
+        )
+        if (readyToOpen(candidate)) return candidate
+
+        return try {
+            withContext(Dispatchers.IO) {
+                val saved = threads.getCachedThread(tid, null, 1)?.takeIf { it.isValidThreadPage(tid, page = 1) }
+                    ?: downloads.getDownloadedReaderPage(tid, candidate.author?.uid, 1, allowFullView = true)?.page
+                val usableSaved = saved?.takeUnless { !offlineOnly && it.thread.forum.fid == movedFrom }
+                val first = usableSaved ?: if (offlineOnly) null else
+                    (threads.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value?.takeIf { it.isValidThreadPage(tid, page = 1) }
+                if (first == null) return@withContext candidate
+
+                val actual = first.thread.forum.fid.takeIf { it.value > 0 }
+                val author = first.posts.firstOrNull { it.floor == 1 }?.author
+                // A saved page can predate a board move observed in the list.
+                val board = if (usableSaved != null) candidate.fid ?: actual else actual ?: candidate.fid
+                val resolved = candidate.copy(fid = board, author = author ?: candidate.author,
+                    title = first.thread.title.ifBlank { candidate.title })
+                if (usableSaved != null && access != null && actual != null && actual == board &&
+                    actual != movedFrom && UserStore.accountRevision == account) {
+                    forums.remember(access, tid, ThreadForumInfo(actual, author?.uid, first.thread.title))
+                }
+                resolved
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            candidate
         }
     }
 }

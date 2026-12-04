@@ -43,7 +43,6 @@ import io.github.littlesurvival.dto.page.ManageButton
 import io.github.littlesurvival.dto.page.VotersPopoutScreen
 import io.github.littlesurvival.dto.value.PollOptionId
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
-import me.thenano.yamibo.yamibo_app.LocalNovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -51,7 +50,6 @@ import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.debugPerfLog
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.*
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
-import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -109,6 +107,7 @@ fun PostRenderer(
     totalReplies: Int? = null,
     linkContext: InAppLinkContext = InAppLinkContext(),
     bottomPadding: Dp = verticalPadding,
+    blocksForHtml: ((String) -> List<HtmlBlock>)? = null,
 ) {
     DebugRecomposeProbe("PostRenderer", "${post.pid.value}#${post.floor}")
 
@@ -132,8 +131,7 @@ fun PostRenderer(
             )
         )
     }
-    val novelSettingsRepo = LocalNovelReaderSettingsRepository.current
-    val contentWidthFraction = novelSettingsRepo.contentWidthFraction.state()
+    val contentWidthFraction = readerPostContentWidth()
     val density = LocalDensity.current
     val cachedMinHeight = remember(cachedHeightPx, density) {
         cachedHeightPx?.let { with(density) { it.toDp() } } ?: 0.dp
@@ -144,7 +142,7 @@ fun PostRenderer(
             .heightIn(min = cachedMinHeight)
             .onSizeChanged { size ->
                 if (size.height > 0) {
-                    debugPerfLog("post_height|pid=${post.pid.value}|floor=${post.floor}|height=${size.height}")
+                    debugPerfLog { "post_height|pid=${post.pid.value}|floor=${post.floor}|height=${size.height}" }
                     onHeightChanged?.invoke(size.height)
                 }
             }
@@ -317,6 +315,7 @@ fun PostRenderer(
             } else {
                 HtmlRenderer(
                     html = post.contentHtml,
+                    blocksForHtml = blocksForHtml,
                     linkContext = linkContext,
                     onImageSuccess = onImageSuccess,
                     onImageError = onImageError,

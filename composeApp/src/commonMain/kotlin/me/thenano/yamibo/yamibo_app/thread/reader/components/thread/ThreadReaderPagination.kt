@@ -177,17 +177,16 @@ internal data class SafeBreakMap(
     val lineBreaks: IntArray,
     val graphemeBreaks: IntArray,
     val forbiddenRanges: List<IntRange>,
-    internal val semanticMeasuredBreaks: IntArray = mergeSortedDistinctBoundaries(
-        paragraphBreaks,
-        sentenceBreaks,
-        forbiddenRanges,
-    ),
-    internal val fallbackMeasuredBreaks: IntArray = mergeSortedDistinctBoundaries(
-        lineBreaks,
-        graphemeBreaks,
-        forbiddenRanges,
-    ),
 ) {
+    // Scroll segmentation only asks for bestBreak. Build these unions when a
+    // measured page actually searches them.
+    internal val semanticMeasuredBreaks by lazy {
+        mergeSortedDistinctBoundaries(paragraphBreaks, sentenceBreaks, forbiddenRanges)
+    }
+    internal val fallbackMeasuredBreaks by lazy {
+        mergeSortedDistinctBoundaries(lineBreaks, graphemeBreaks, forbiddenRanges)
+    }
+
     fun bestBreak(
         start: Int,
         maxEndExclusive: Int,
@@ -267,12 +266,29 @@ private fun mergeSortedDistinctBoundaries(
     first: IntArray,
     second: IntArray,
     forbiddenRanges: List<IntRange>,
-): IntArray = (first.asSequence() + second.asSequence())
-    .filterNot { offset -> forbiddenRanges.any { range -> offset > range.first && offset < range.last } }
-    .distinct()
-    .sorted()
-    .toList()
-    .toIntArray()
+): IntArray {
+    val sortedRanges = if (forbiddenRanges.size < 2) forbiddenRanges else forbiddenRanges.sortedBy { it.first }
+    val result = IntArray(first.size + second.size)
+    var left = 0
+    var right = 0
+    var rangeIndex = 0
+    var forbiddenUntil = Int.MIN_VALUE
+    var size = 0
+    while (left < first.size || right < second.size) {
+        val next = if (right == second.size || (left < first.size && first[left] <= second[right])) {
+            first[left++]
+        } else {
+            second[right++]
+        }
+        while (rangeIndex < sortedRanges.size && sortedRanges[rangeIndex].first < next) {
+            forbiddenUntil = maxOf(forbiddenUntil, sortedRanges[rangeIndex++].last)
+        }
+        if (next >= forbiddenUntil && (size == 0 || result[size - 1] != next)) {
+            result[size++] = next
+        }
+    }
+    return result.copyOf(size)
+}
 
 private fun IntArray.lastValidBoundary(
     start: Int,
@@ -395,51 +411,84 @@ private fun ThreadReaderPageSlice.stableDescriptor(): String = when (this) {
 internal fun sliceHtmlBlocksForPage(
     blocks: List<HtmlBlock>,
     slices: List<ThreadReaderPageSlice>,
-): List<HtmlBlock> = slices.mapNotNull { slice ->
-    blocks.firstNotNullOfOrNull { block -> block.sliceForPage(slice) }
-}
+): List<HtmlBlock> = ThreadReaderPageBlockSlicer(blocks).slice(slices)
 
-private fun HtmlBlock.sliceForPage(slice: ThreadReaderPageSlice): HtmlBlock? = when {
-    this is HtmlBlock.Text && slice is ThreadReaderPageSlice.Text && anchorId == slice.blockId -> copy(
-        annotatedString = annotatedString.subSequence(slice.startOffset, slice.endOffset),
-        paragraphStartOffsets = paragraphStartOffsets.sliceParagraphStartOffsets(slice.startOffset, slice.endOffset),
-        rubies = rubies.filter { ruby ->
-            ruby.start >= slice.startOffset && ruby.end <= slice.endOffset
-        }.map { ruby ->
-            ruby.copy(
-                start = ruby.start - slice.startOffset,
-                end = ruby.end - slice.startOffset,
-            )
-        },
-        anchorId = "${anchorId}:${slice.startOffset}-${slice.endOffset}",
-    )
-    slice is ThreadReaderPageSlice.Block && anchorId == slice.blockId -> when (this) {
-        is HtmlBlock.Quote -> copy(
-            contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
-            else sliceHtmlBlocksForPage(contentBlocks, slice.nestedSlices)
-        )
-        is HtmlBlock.Collapse -> copy(
-            contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
-            else sliceHtmlBlocksForPage(contentBlocks, slice.nestedSlices)
-        )
-        is HtmlBlock.Locked -> copy(
-            contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
-            else sliceHtmlBlocksForPage(contentBlocks, slice.nestedSlices)
-        )
-        is HtmlBlock.Code -> {
-            val lines = codeText.split('\n')
-            val start = slice.semanticStart?.coerceIn(0, lines.size) ?: 0
-            val end = slice.semanticEnd?.coerceIn(start, lines.size) ?: lines.size
-            copy(codeText = lines.subList(start, end).joinToString("\n"))
-        }
-        is HtmlBlock.Table -> {
-            val start = slice.semanticStart?.coerceIn(0, rows.size) ?: 0
-            val end = slice.semanticEnd?.coerceIn(start, rows.size) ?: rows.size
-            copy(rows = rows.subList(start, end))
-        }
-        else -> this
+/** Resolves every page of one post against the same immutable source blocks. */
+internal class ThreadReaderPageBlockSlicer(private val blocks: List<HtmlBlock>) {
+    private val firstById = if (blocks.size < 32) null else buildMap<String, HtmlBlock> {
+        for (block in blocks) if (block.anchorId !in this) put(block.anchorId, block)
     }
-    else -> null
+    private var children: MutableMap<String, ThreadReaderPageBlockSlicer>? = null
+    private var codeLines: MutableMap<String, List<String>>? = null
+
+    fun slice(slices: List<ThreadReaderPageSlice>): List<HtmlBlock> = slices.mapNotNull { slice ->
+        val id = slice.blockId ?: return@mapNotNull null
+        val first = if (firstById != null) firstById[id] else blocks.firstOrNull { it.anchorId == id }
+        // Distinct elements can have colliding content-hash anchors. A text slice
+        // must select the first *text* block in that case, as the scanner did.
+        val block = if (slice is ThreadReaderPageSlice.Text && first != null && first !is HtmlBlock.Text) {
+            blocks.firstOrNull { it is HtmlBlock.Text && it.anchorId == id }
+        } else first
+        block?.sliceForPage(slice)
+    }
+
+    private fun sliceChildren(
+        parent: HtmlBlock,
+        childBlocks: List<HtmlBlock>,
+        slices: List<ThreadReaderPageSlice>,
+    ): List<HtmlBlock> {
+        val cache = children ?: mutableMapOf<String, ThreadReaderPageBlockSlicer>().also { children = it }
+        return cache.getOrPut(parent.anchorId) { ThreadReaderPageBlockSlicer(childBlocks) }.slice(slices)
+    }
+
+    private fun HtmlBlock.sliceForPage(slice: ThreadReaderPageSlice): HtmlBlock? = when {
+        this is HtmlBlock.Text && slice is ThreadReaderPageSlice.Text &&
+            slice.startOffset == 0 && slice.endOffset == annotatedString.length &&
+            paragraphStartOffsets.all { it in 0 until slice.endOffset } &&
+            rubies.all { it.start >= 0 && it.end <= slice.endOffset } ->
+            copy(anchorId = "${anchorId}:0-${slice.endOffset}")
+        this is HtmlBlock.Text && slice is ThreadReaderPageSlice.Text -> copy(
+            annotatedString = annotatedString.subSequence(slice.startOffset, slice.endOffset),
+            paragraphStartOffsets = paragraphStartOffsets.sliceParagraphStartOffsets(slice.startOffset, slice.endOffset),
+            rubies = rubies.filter { ruby ->
+                ruby.start >= slice.startOffset && ruby.end <= slice.endOffset
+            }.map { ruby ->
+                ruby.copy(
+                    start = ruby.start - slice.startOffset,
+                    end = ruby.end - slice.startOffset,
+                )
+            },
+            anchorId = "${anchorId}:${slice.startOffset}-${slice.endOffset}",
+        )
+        slice is ThreadReaderPageSlice.Block -> when (this) {
+            is HtmlBlock.Quote -> copy(
+                contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
+                else sliceChildren(this, contentBlocks, slice.nestedSlices)
+            )
+            is HtmlBlock.Collapse -> copy(
+                contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
+                else sliceChildren(this, contentBlocks, slice.nestedSlices)
+            )
+            is HtmlBlock.Locked -> copy(
+                contentBlocks = if (slice.nestedSlices.isEmpty()) contentBlocks
+                else sliceChildren(this, contentBlocks, slice.nestedSlices)
+            )
+            is HtmlBlock.Code -> {
+                val cache = codeLines ?: mutableMapOf<String, List<String>>().also { codeLines = it }
+                val lines = cache.getOrPut(anchorId) { codeText.split('\n') }
+                val start = slice.semanticStart?.coerceIn(0, lines.size) ?: 0
+                val end = slice.semanticEnd?.coerceIn(start, lines.size) ?: lines.size
+                copy(codeText = lines.subList(start, end).joinToString("\n"))
+            }
+            is HtmlBlock.Table -> {
+                val start = slice.semanticStart?.coerceIn(0, rows.size) ?: 0
+                val end = slice.semanticEnd?.coerceIn(start, rows.size) ?: rows.size
+                copy(rows = rows.subList(start, end))
+            }
+            else -> this
+        }
+        else -> null
+    }
 }
 
 private fun ThreadReaderPageSlice.flatten(): Sequence<ThreadReaderPageSlice> = sequence {
@@ -453,13 +502,19 @@ private fun findPageIndexForAnchor(
     pages: List<ThreadReaderPlannedPage>,
     anchor: ThreadReaderReadingAnchor,
 ): Int? {
-    val matchingTextSlices = pages.flatMapIndexed { pageIndex, page ->
-        page.slices.flatMap { it.flatten().toList() }
-            .filterIsInstance<ThreadReaderPageSlice.Text>()
-            .filter { it.blockId == anchor.blockId }
-            .map { pageIndex to it }
+    // The identity of the last slice only matters for the exact end of a text anchor.
+    val finalMatchingSlice by lazy(LazyThreadSafetyMode.NONE) {
+        fun lastMatch(slices: List<ThreadReaderPageSlice>): ThreadReaderPageSlice.Text? {
+            for (index in slices.indices.reversed()) {
+                when (val slice = slices[index]) {
+                    is ThreadReaderPageSlice.Text -> if (slice.blockId == anchor.blockId) return slice
+                    is ThreadReaderPageSlice.Block -> lastMatch(slice.nestedSlices)?.let { return it }
+                }
+            }
+            return null
+        }
+        pages.asReversed().firstNotNullOfOrNull { lastMatch(it.slices) }
     }
-    val finalMatchingSlice = matchingTextSlices.lastOrNull()?.second
 
     pages.forEachIndexed { pageIndex, page ->
         if (page.postId != anchor.postId) return@forEachIndexed
@@ -472,7 +527,7 @@ private fun findPageIndexForAnchor(
                     if (
                         offset == null ||
                         (offset >= slice.startOffset && offset < slice.endOffset) ||
-                        (slice === finalMatchingSlice && offset == slice.endOffset)
+                        (offset == slice.endOffset && slice === finalMatchingSlice)
                     ) {
                         return pageIndex
                     }
@@ -654,11 +709,18 @@ internal data class ThreadReaderPlanningMismatch(
     val optimizedPage: ThreadReaderPageDescriptor?,
 )
 
-private data class TextHeightProbeKey(
+private class TextHeightProbeKey(
     val block: HtmlBlock.Text,
     val startOffset: Int,
     val endOffset: Int,
-)
+) {
+    // Probe entries live for one plan. The immutable block instance identifies
+    // its styling without rehashing all its paragraph offsets and annotations.
+    override fun equals(other: Any?): Boolean = other is TextHeightProbeKey &&
+        block === other.block && startOffset == other.startOffset && endOffset == other.endOffset
+
+    override fun hashCode(): Int = (31 * block.anchorId.hashCode() + startOffset) * 31 + endOffset
+}
 
 private data class PendingTextSlice(
     val block: HtmlBlock.Text,
@@ -1040,18 +1102,16 @@ private fun planFixedHeightReaderPagesCore(
             is HtmlBlock.Text -> {
                 metrics?.let { it.safeBreakPreparations++ }
                 val breakMap = buildSafeBreakMap(block, segmenter, locale)
-                val firstSliceHeight = estimateTextHeight(
-                    input = input,
-                    block = block,
-                    startOffset = 0,
-                    endOffset = block.annotatedString.text.trim().length.coerceAtMost(input.estimatedCharsPerLine),
-                )
-                if (
-                    current.isNotEmpty() &&
-                    block.shouldKeepWithNextTextBlock() &&
-                    currentHeight + firstSliceHeight + nextEstimatedHeight(input.blocks.getOrNull(blockIndex + 1)) > maxPageHeight
-                ) {
-                    flush()
+                if (current.isNotEmpty() && block.shouldKeepWithNextTextBlock()) {
+                    val firstSliceHeight = estimateTextHeight(
+                        input = input,
+                        block = block,
+                        startOffset = 0,
+                        endOffset = block.annotatedString.text.trim().length.coerceAtMost(input.estimatedCharsPerLine),
+                    )
+                    if (currentHeight + firstSliceHeight + nextEstimatedHeight(input.blocks.getOrNull(blockIndex + 1)) > maxPageHeight) {
+                        flush()
+                    }
                 }
                 var start = 0
                 while (start < breakMap.textLength) {
@@ -1261,24 +1321,18 @@ private fun SafeBreakMap.furthestFittingBreak(
         return best
     }
 
-    fun select(referenceBoundaries: Sequence<Int>, optimizedBoundaries: IntArray): Int? =
-        when (strategy) {
-            ThreadReaderPaginationStrategy.Reference -> furthestFittingReference(referenceBoundaries)
-            ThreadReaderPaginationStrategy.Optimized -> furthestFittingOptimized(optimizedBoundaries)
-        }
-
-    select(
-        paragraphBreaks.asSequence() + sentenceBreaks.asSequence(),
-        semanticMeasuredBreaks,
-    )?.let {
-        return FittingTextBreak(it, isSemanticBoundary = true)
+    val semantic = when (strategy) {
+        ThreadReaderPaginationStrategy.Reference ->
+            furthestFittingReference(paragraphBreaks.asSequence() + sentenceBreaks.asSequence())
+        ThreadReaderPaginationStrategy.Optimized -> furthestFittingOptimized(semanticMeasuredBreaks)
     }
-    select(
-        lineBreaks.asSequence() + graphemeBreaks.asSequence(),
-        fallbackMeasuredBreaks,
-    )?.let {
-        return FittingTextBreak(it, isSemanticBoundary = false)
+    if (semantic != null) return FittingTextBreak(semantic, isSemanticBoundary = true)
+    val fallback = when (strategy) {
+        ThreadReaderPaginationStrategy.Reference ->
+            furthestFittingReference(lineBreaks.asSequence() + graphemeBreaks.asSequence())
+        ThreadReaderPaginationStrategy.Optimized -> furthestFittingOptimized(fallbackMeasuredBreaks)
     }
+    if (fallback != null) return FittingTextBreak(fallback, isSemanticBoundary = false)
     return null
 }
 
@@ -1314,16 +1368,14 @@ internal fun Int.avoidShortCjkTrailingRun(
     val end = coerceIn(start + 1, breakMap.textLength)
     if (end >= breakMap.textLength) return end
     if (!text.getOrNull(end - 1).isCjkReaderChar() || !text.getOrNull(end).isCjkReaderChar()) return end
-    val previousBreak = sequenceOf(
-        breakMap.paragraphBreaks.asSequence(),
-        breakMap.sentenceBreaks.asSequence(),
-        breakMap.lineBreaks.asSequence(),
-    ).flatten()
-        .filter { it in (start + 1)..<end }
-        .maxOrNull()
-        ?: return end
-    val trailingLength = end - previousBreak
-    return if (trailingLength in 1..2) previousBreak else end
+    // Only the two offsets immediately before the end can change the result.
+    for (offset in (end - 1) downTo maxOf(start + 1, end - 2)) {
+        if (breakMap.paragraphBreaks.binarySearch(offset) >= 0 ||
+            breakMap.sentenceBreaks.binarySearch(offset) >= 0 ||
+            breakMap.lineBreaks.binarySearch(offset) >= 0
+        ) return offset
+    }
+    return end
 }
 
 private fun MutableList<MutableList<ThreadReaderPageSlice>>.repackSparseTrailingPages(
@@ -1561,25 +1613,30 @@ private fun buildBoundaryArray(textLength: Int, block: MutableSet<Int>.() -> Uni
         block()
     }.filter { it in 1..textLength }.sorted().toIntArray()
 
-private fun paragraphBoundaries(text: String): IntArray =
-    buildBoundaryArray(text.length) {
-        var index = text.indexOf("\n\n")
-        while (index >= 0) {
-            add((index + 2).coerceAtMost(text.length))
-            index = text.indexOf("\n\n", startIndex = index + 2)
-        }
-        text.forEachIndexed { charIndex, char ->
-            if (char == '\n') add(charIndex + 1)
-        }
-    }
+private fun paragraphBoundaries(text: String): IntArray {
+    if (text.isEmpty()) return intArrayOf()
+    // The end of every double newline is already the end of a newline.
+    val result = IntArray(text.count { it == '\n' } + if (text.last() == '\n') 0 else 1)
+    var size = 0
+    text.forEachIndexed { index, char -> if (char == '\n') result[size++] = index + 1 }
+    if (text.last() != '\n') result[size] = text.length
+    return result
+}
 
-private fun IntArray.normalizedBoundaries(textLength: Int): IntArray =
-    (asSequence() + sequenceOf(textLength))
-        .filter { it in 1..textLength }
-        .distinct()
-        .sorted()
-        .toList()
-        .toIntArray()
+private fun IntArray.normalizedBoundaries(textLength: Int): IntArray {
+    if (textLength == 0) return intArrayOf()
+    var previous = 0
+    for (offset in this) {
+        if (offset <= previous || offset > textLength) {
+            // Custom segmenters may return unordered, repeated or invalid offsets.
+            return (asSequence() + sequenceOf(textLength))
+                .filter { it in 1..textLength }
+                .distinct().sorted().toList().toIntArray()
+        }
+        previous = offset
+    }
+    return if (previous == textLength) copyOf() else this + textLength
+}
 
 private fun estimateFittingChars(
     availableHeightPx: Int,

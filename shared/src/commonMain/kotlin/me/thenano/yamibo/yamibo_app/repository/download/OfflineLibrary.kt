@@ -1,7 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
 import io.github.littlesurvival.dto.value.UserId
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImages
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import io.github.littlesurvival.dto.page.Post
 import io.github.littlesurvival.dto.page.ThreadPage
@@ -354,7 +354,7 @@ internal class OfflineLibrary(
                 }
                 val order = when (val otherKey = other.item.key) {
                     is ThreadPageDownloadKey -> snapshot.threadImageUrls().toList()
-                    else -> snapshot.readerImages(otherKey.pageKey.authorId?.let(::UserId)).map { it.url }
+                    else -> snapshot.readerImageUrls(otherKey.pageKey.authorId?.let(::UserId)).toList()
                 }
                 val urls = order.distinct().filter { it.startsWith("https://") || it.startsWith("http://") }
                 val assets = urls.mapNotNull(available::get)

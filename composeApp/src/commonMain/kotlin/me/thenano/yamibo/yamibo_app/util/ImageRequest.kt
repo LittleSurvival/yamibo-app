@@ -146,8 +146,10 @@ fun buildImageRequest(
 fun rememberImageRequest(url: String, retryKey: Int = 0, enableCrossfade: Boolean = true): ImageRequest {
     val context = LocalPlatformContext.current
     val authRepo = LocalAuthRepository.current
-    val fullUrl = normalizeImageUrl(url)
-    val cookie = authRepo.cookieStore.load().orEmpty()
+    val fullUrl = remember(url) { normalizeImageUrl(url) }
+    val cookie = if (fullUrl.startsWith("http://") || fullUrl.startsWith("https://")) {
+        authRepo.cookieStore.load().orEmpty()
+    } else ""
 
     return remember(fullUrl, cookie, retryKey, enableCrossfade) {
         buildImageRequest(

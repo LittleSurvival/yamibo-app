@@ -75,26 +75,30 @@ fun isCompleteDownloadedImage(bytes: ByteArray, contentType: String?): Boolean {
 internal expect fun isReadableDownloadedBitmap(bytes: ByteArray): Boolean
 
 fun normalizeDownloadImageUrl(url: String): String {
-    val source = repairMalformedImageUri(url.trim())
+    val trimmed = url.trim()
+    if (trimmed.startsWith("data:")) return trimmed
+    val source = repairMalformedImageUri(trimmed)
     return when {
         source.startsWith("//") -> "https:$source"
-        source.contains("://") || source.startsWith("data:", ignoreCase = true) -> source
+        source.startsWith("data:", ignoreCase = true) || source.contains("://") -> source
         else -> "${YamiboRoute.Domain.build().trimEnd('/')}/${source.removePrefix("/")}"
     }
 }
 
 private fun repairMalformedImageUri(url: String): String {
     val domain = YamiboRoute.Domain.build().trimEnd('/')
+    val offset = domain.length + 1
     val repaired = when {
         url.startsWith("http://data:image/", ignoreCase = true) -> url.substring("http://".length)
         url.startsWith("https://data:image/", ignoreCase = true) -> url.substring("https://".length)
-        url.startsWith("$domain/yamibo-image://") -> url.removePrefix("$domain/")
-        url.startsWith("$domain/content://") -> url.removePrefix("$domain/")
-        url.startsWith("$domain/file://") -> url.removePrefix("$domain/")
-        url.startsWith("$domain/data:", ignoreCase = true) -> url.substring(domain.length + 1)
+        url.getOrNull(domain.length) != '/' -> url
+        url.startsWith(domain, ignoreCase = true) && url.startsWith("data:", offset, ignoreCase = true) ->
+            url.substring(offset)
+        url.startsWith(domain) && (url.startsWith("yamibo-image://", offset) ||
+            url.startsWith("content://", offset) || url.startsWith("file://", offset)) -> url.substring(offset)
         else -> url
     }
-    return if (repaired.startsWith("data:", ignoreCase = true)) {
+    return if (repaired.startsWith("data:", ignoreCase = true) && !repaired.startsWith("data:")) {
         "data:${repaired.substring("data:".length)}"
     } else {
         repaired

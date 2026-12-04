@@ -37,7 +37,7 @@ internal suspend fun downloadedMangaSegment(
         val page = local?.page ?: if (offline) null else threads.getCachedThread(tid, scope, 1)
             ?.takeIf { it.isValidThreadPage(tid, page = 1, authorId = scope) }
         val floors = page?.readerImages(author).orEmpty().takeIf { rows ->
-            rows.size == images.size && rows.indices.all { rows[it].sourceId == readerImageSourceId(images[it]) }
+            rows.size == images.size && rows.indices.all { rows[it].url == images[it] || rows[it].sourceId == readerImageSourceId(images[it]) }
         }.orEmpty()
         MangaSegment(tid, 1, page?.pageNav?.totalPages ?: 1, scope, images, floors,
             page?.posts?.firstOrNull()?.pid, catalogPage, chapters, true)

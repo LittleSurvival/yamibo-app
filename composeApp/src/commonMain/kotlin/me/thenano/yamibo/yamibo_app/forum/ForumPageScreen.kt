@@ -43,6 +43,7 @@ import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadLinkForumId
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -289,7 +290,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                             onPinnedItemClick = { item ->
                                 when (item) {
                                     is PinnedItem.Thread -> {
-                                        threadOpener.open(item.tid, item.title)
+                                        threadOpener.open(item.tid, item.title, threadLinkForumId(item.url))
                                     }
                                     is PinnedItem.Announcement -> {
                                         scope.launch {
@@ -302,7 +303,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                                 }
                             },
                             onThreadClick = { thread ->
-                                threadOpener.open(thread.tid, thread.title, fid, summary = thread, neighbors = current.page.threads)
+                                threadOpener.open(thread.tid, thread.title, summary = thread, neighbors = current.page.threads, listedIn = fid)
                             },
                             onAuthorClick = { user ->
                                 navigator.navigate(IUserSpaceScreen(user.uid, user.name))

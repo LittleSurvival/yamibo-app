@@ -135,7 +135,6 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val contentCoverRepository = LocalContentCoverRepository.current
     val threadRepository = LocalThreadRepository.current
     val downloadRepository = LocalDownloadRepository.current
-    val downloadQueue by downloadRepository.queue.collectAsState()
     val chapterStateRepository = LocalChapterStateRepository.current
     val platformContext = LocalPlatformContext.current
     val authRepository = LocalAuthRepository.current
@@ -498,16 +497,21 @@ internal fun IImageReaderScreen.RenderImageReader() {
     fun activeCatalogDownloadKey(): DownloadTaskKey? =
         activeTagMangaDownloadKey() ?: activeRssMangaDownloadKey()
 
-    LaunchedEffect(downloadQueue, activeTid, activeAuthorId, tagId, rssSubscriptionId) {
-        val key = activeCatalogDownloadKey()
-        val downloaded = key != null && downloadQueue.any {
-            it.key == key && it.status == DownloadStatus.Downloaded
+    val catalogDownloadKey = activeCatalogDownloadKey()
+    val catalogChapterDownloaded = if (catalogDownloadKey == null) false else {
+        val queue = downloadRepository.queue.collectAsState()
+        val downloaded by remember(queue, catalogDownloadKey) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                queue.value.any { it.key == catalogDownloadKey && it.status == DownloadStatus.Downloaded }
+            }
         }
-        val previous = observedDownloadedTagChapter
-        if (previous == false && downloaded) {
+        downloaded
+    }
+    LaunchedEffect(catalogChapterDownloaded, activeTid, activeAuthorId, tagId, rssSubscriptionId) {
+        if (observedDownloadedTagChapter == false && catalogChapterDownloaded) {
             feedbackController.post(i18n("下載完成"))
         }
-        observedDownloadedTagChapter = downloaded
+        observedDownloadedTagChapter = catalogChapterDownloaded
     }
 
     LaunchedEffect(accountRevision, activeTid, sourcePage, skipTextAnchor, retryTrigger, forceNetworkLoadTrigger) {
