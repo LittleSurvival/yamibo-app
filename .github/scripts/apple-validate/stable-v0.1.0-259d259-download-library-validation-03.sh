@@ -5,14 +5,12 @@ d=
 trap 'if [[ -n "$d" ]]; then xcrun simctl shutdown "$d" || :; xcrun simctl delete "$d"; fi; rm -rf "$t"' EXIT
 p="$PWD/.github/scripts/apple-validate/library-latency"
 base=259d2598ae2f2f81ae2346b31d996b502d95a301
-type=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["deviceTypeIdentifier"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
-echo "$type"
-d=$(xcrun simctl create latency "$type")
-xcrun simctl boot "$d"
+candidate=${LATENCY_CANDIDATE:-HEAD}
+[[ $candidate == HEAD ]] || git fetch --depth=1 origin "$candidate"
 git fetch --depth=1 origin "$base"
 for side in old new; do
  ref=$base
- [[ $side == old ]] || ref=HEAD
+ [[ $side == old ]] || ref=$candidate
  mkdir "$t/$side"
  git archive "$ref" | tar -x -C "$t/$side"
  (
@@ -23,6 +21,9 @@ for side in old new; do
  xcodebuild -quiet -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$t/build-$side" ARCHS=arm64 CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER="org.yamibo.latency.$side" build
  )
 done
+type=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["deviceTypeIdentifier"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+echo "$type"
+d=$(xcrun simctl create latency "$type")
 xcrun simctl bootstatus "$d" -b
 for side in old new; do
  bid=org.yamibo.latency.$side
