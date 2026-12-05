@@ -254,7 +254,8 @@ fun MainViewController() = ComposeUIViewController {
     val imageContext = coil3.compose.LocalPlatformContext.current
     val downloadRepository = remember {
         DownloadRepositoryImpl(
-            accountId = { authRepository.currentUser()?.uid?.value ?: 0 },
+            settingsStore = rawSettingsStore,
+            accountId = userStore::currentUid,
             accessRevision = { UserStore.accountRevision + appSettingsRepository.backupFolderRevision },
             threadRepository = threadRepository,
             tagRepository = tagRepository,

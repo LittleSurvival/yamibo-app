@@ -5349,7 +5349,9 @@ internal fun ThreadReaderScreen(
                                     error
                                 )
                                 feedbackController.post(error.message ?: i18n("下載失敗"))
-                                navigator.navigate(ISettingsCategoryScreen("storage"))
+                                if (!downloadRepository.isStorageReady()) {
+                                    navigator.navigate(ISettingsCategoryScreen("storage"))
+                                }
                             }
                     }
                 },

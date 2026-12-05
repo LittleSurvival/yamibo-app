@@ -150,7 +150,7 @@ internal fun DownloadManifest.orderedSources(): List<String> {
 
 @Serializable
 internal data class ArchivedImage(val storageId: String, val key: DownloadTaskKey, val fileName: String, val generation: String, val sourceId: String,
-    val owner: Int? = null, val digest: String? = null, val legacySourceId: String? = null) {
+    val owner: Int? = null, val digest: String? = null, val legacySourceId: String? = null, val accountTag: Long? = null) {
     fun uri() = PREFIX + Json.encodeToString(this).encodeUtf8().base64Url()
 
     companion object {
@@ -232,7 +232,15 @@ data class DownloadQueueEntry(
     val queuedAt: Long = updatedAt,
     val owner: Int? = null,
     val refreshSource: Boolean = false,
+    val accountTag: Long? = null,
 )
+
+class DownloadLibraryExport(val location: String?, val recoveryCode: String)
+
+data class DailyDownloadQuota(val usedBytes: Long = 0L) {
+    val limitBytes: Long get() = 1_000_000_000L
+    val exhausted: Boolean get() = usedBytes >= limitBytes
+}
 
 data class DownloadQueueSummary(
     val queued: Int = 0,
@@ -289,5 +297,6 @@ data class DownloadedContentItem(
     val imageCount: Int,
     val imageBytes: Long,
     val missingImageCount: Int = 0,
-    val owner: Int? = null,
+    @kotlinx.serialization.Transient val owner: Int? = null,
+    val accountScoped: Boolean = false,
 )

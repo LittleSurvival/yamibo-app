@@ -11,7 +11,7 @@ class IOSUserStore : UserStore {
     private val defaults = NSUserDefaults.standardUserDefaults
 
     override fun save(userInfo: ProfilePage) {
-        if (defaults.integerForKey("uid").toInt() != userInfo.uid.value) UserStore.accountChanged()
+        val changed = defaults.integerForKey("uid").toInt() != userInfo.uid.value
         defaults.setInteger(userInfo.uid.value.toLong(), forKey = "uid")
         defaults.setObject(userInfo.username, forKey = "username")
         defaults.setObject(userInfo.userGroup, forKey = "userGroup")
@@ -26,7 +26,10 @@ class IOSUserStore : UserStore {
         defaults.setObject(userInfo.registerTime?.specialText ?: userInfo.registerTime?.text, forKey = "registerTime")
         defaults.setObject(userInfo.lastVisit?.specialText ?: userInfo.lastVisit?.text, forKey = "lastVisit")
         defaults.setObject(userInfo.formHash?.value, forKey = "formHash")
+        if (changed) UserStore.accountChanged()
     }
+
+    fun currentUid(): Int = defaults.integerForKey("uid").toInt().coerceAtLeast(0)
 
     override fun load(): ProfilePage? {
         val uidLong = defaults.integerForKey("uid")
@@ -66,7 +69,7 @@ class IOSUserStore : UserStore {
     }
 
     override fun clear() {
-        if (defaults.objectForKey("uid") != null) UserStore.accountChanged()
+        val changed = defaults.objectForKey("uid") != null
         listOf(
             "uid",
             "username",
@@ -84,5 +87,6 @@ class IOSUserStore : UserStore {
             "formHash"
         )
             .forEach { defaults.removeObjectForKey(it) }
+        if (changed) UserStore.accountChanged()
     }
 }

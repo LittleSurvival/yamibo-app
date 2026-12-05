@@ -42,6 +42,7 @@ import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
@@ -109,9 +110,8 @@ fun DownloadQueueScreen(screenId: ScreenId) {
     val appSettingsRepository = LocalAppSettingsRepository.current
     val downloadedContentRefreshAutoUpdate = appSettingsRepository.downloadedContentRefreshAutoUpdate.state()
     val storageFolderUri = appSettingsRepository.backupFolderUri.state()
-    val queue by repository.queue.collectAsState()
+    val entries by repository.queue.collectAsState()
     val owner = LocalAuthRepository.current.currentUser()?.uid?.value ?: 0
-    val entries = remember(queue, owner) { queue.filter { it.owner == null || it.owner == owner } }
     val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val scope = rememberCoroutineScope()
@@ -249,6 +249,7 @@ fun DownloadQueueScreen(screenId: ScreenId) {
             YamiboTopBar(
                 title = if (selectionMode) i18n("已選取 {} 項", selectedKeys.size) else i18n("下載管理"),
                 onBack = { if (!leaveSelection()) navigator.pop() },
+                actions = { if (!selectionMode) key(owner, storageFolderUri) { LibraryTransferMenu(repository, !busy) { contentReloadToken++ } } },
             )
         },
         containerColor = colors.creamBackground,
@@ -585,6 +586,20 @@ private fun DownloadSummaryCard(
     onResumeAll: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
+    val repository = LocalDownloadRepository.current
+    val quota by repository.dailyQuota.collectAsState()
+    LaunchedEffect(repository) {
+        while (true) {
+            try {
+                repository.refreshDailyQuota()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Logger.e("DownloadQueueScreen", "Failed to refresh daily download quota", error)
+            }
+            delay(30_000)
+        }
+    }
     val hasActive = entries.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
     val hasPaused = entries.any { it.status == DownloadStatus.Paused }
     YamiboDownloadCard {
@@ -606,8 +621,18 @@ private fun DownloadSummaryCard(
             }
             when {
                 hasActive -> SmallQueueButton(i18n("暫停"), onPauseAll)
-                hasPaused -> SmallQueueButton(i18n("繼續"), onResumeAll)
+                hasPaused -> SmallQueueButton(i18n("繼續"), onResumeAll, enabled = !quota.exhausted)
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        val used = if (quota.usedBytes in 1L until 1_000_000L) "<1 MB" else "${quota.usedBytes / 1_000_000L} MB"
+        Text(
+            i18n("本機今日下載用量：{} / {}", used, "${quota.limitBytes / 1_000_000_000L} GB"),
+            color = colors.textDark,
+            fontSize = 13.sp,
+        )
+        if (quota.exhausted) {
+            Text(i18n("今日下載額度已用完，明天可繼續下載。"), color = colors.textStrong, fontSize = 13.sp)
         }
         if (summary.active > 0) {
             Spacer(Modifier.height(12.dp))
