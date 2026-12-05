@@ -17,6 +17,8 @@ text = text.replace("        YamiboWafRecoveryRoot", """
                 fm.createFileAtPath(path, null, null)
             } else {
                 kotlinx.coroutines.delay(1200)
+                fm.createFileAtPath(path + ".ready", null, null)
+                while (!fm.fileExistsAtPath(path + ".go")) kotlinx.coroutines.delay(50)
                 val screen = me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen(
                     io.github.littlesurvival.dto.value.ThreadId(140), "QA Three Readers",
                     authorId = io.github.littlesurvival.dto.value.UserId(7), offlineOnly = true,

@@ -7,6 +7,7 @@ device, output = sys.argv[1:]
 out = Path(output)
 sim = ["xcrun","simctl"]
 rows = []
+docs = {s: Path(subprocess.check_output(sim+['get_app_container',device,'org.yamibo.latency.'+s,'data'],text=True).strip())/'Documents' for s in ('old','new')}
 def decode(movie):
     prev = None
     with av.open(str(movie)) as video:
@@ -28,17 +29,33 @@ for pair in range(9):
     for side in (["old","new"] if pair%2==0 else ["new","old"]):
         bid = 'org.yamibo.latency.'+side
         movie = out/f'{pair}-{side}.mp4'
-        rec = subprocess.Popen(sim+['io',device,'recordVideo','--codec=h264',str(movie)])
+        ready,go = (docs[side]/('seeded.'+x) for x in ('ready','go'))
+        for flag in (ready,go): flag.unlink(missing_ok=True)
+        subprocess.run(sim+['launch',device,bid],check=True)
+        limit=time.monotonic()+45
+        while not ready.exists():
+            if time.monotonic()>limit: raise TimeoutError('host startup')
+            time.sleep(.1)
+        log=out/f'{pair}-{side}.log'
+        with log.open('w') as stream:
+            rec = subprocess.Popen(sim+['io',device,'recordVideo','--codec=h264',str(movie)],stderr=stream,stdout=stream)
         try:
-            time.sleep(.7)
-            subprocess.run(sim+['launch',device,bid],check=True)
-            time.sleep(5)
+            limit=time.monotonic()+8
+            while 'Recording started' not in log.read_text() and time.monotonic()<limit: time.sleep(.1)
+            time.sleep(.25)
+            go.touch()
+            time.sleep(4.5)
         finally:
             rec.send_signal(signal.SIGINT)
             rec.wait(timeout=15)
         subprocess.run(sim+['terminate',device,bid],check=True)
-        ms,prev=decode(movie)
+        try:
+            ms,prev=decode(movie)
+        except ValueError as e:
+            print(e)
+            ms,prev=None,None
         row=dict(pair=pair,warmup=pair==0,side=side,ms=ms,previous_frame_ms=prev)
         print(row)
         rows.append(row)
         (out/'latency.json').write_text(json.dumps(rows,indent=2))
+assert all(x['ms'] is not None for x in rows), 'Missing marker in one or more observations'
