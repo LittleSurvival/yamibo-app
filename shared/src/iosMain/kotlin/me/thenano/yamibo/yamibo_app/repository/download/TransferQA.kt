@@ -62,7 +62,7 @@ fun runTransferQA() {
             quota.requireAvailable()
             quota.charge(2)
             val image = lib.storeImage(s, owner, url, payload)
-            val item = ThreadPageDownloadManifest(key,"qa",1,1,DownloadPageKind.Normal,images=listOf(image),shared=true,owner=owner)
+            val item = ThreadPageDownloadManifest(key,"qa",1,1,DownloadPageKind.Normal,images=listOf(image),archiveId=kotlin.uuid.Uuid.random().toString(),shared=true,owner=owner)
             lib.save(s,item,page)
             val recovery = lib.recoveryCode(s,owner)
             fs.write(pack / "code") { writeUtf8(recovery) }
