@@ -8,6 +8,7 @@ import io.github.littlesurvival.dto.page.*
 import io.github.littlesurvival.dto.value.*
 import java.lang.reflect.Proxy
 import java.nio.file.Files
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.*
@@ -76,7 +77,14 @@ class ReaderDownloadLifecycleTest {
     private var afterInstall: (String)->Unit = {}
     private var interrupt = false
     private var failCatalog = false
+    private var handlesReset = 0
+    private var legacyScans = 0
     private val counted=object: OfflineFiles by files {
+        override fun resetHandles() { handlesReset++ }
+        override fun names(storage: String, path: String): List<String> {
+            if (path == "7/threads") legacyScans++
+            return files.names(storage, path)
+        }
         override fun install(storage:String,path:String,checksum:String,source:()->okio.Source) {
             if(failCatalog && path.endsWith("/library.json")) throw java.io.IOException("catalog write failed")
             files.install(storage,path,checksum) {
@@ -174,10 +182,13 @@ class ReaderDownloadLifecycleTest {
 
     private suspend fun refresh(repo: DownloadRepositoryImpl) = repo.refreshPage(ThreadId(140), body.thread.title, UserId(7), 1)
 
+    private suspend fun DownloadRepositoryImpl.awaitQueue(predicate: (DownloadQueueEntry) -> Boolean) =
+        kotlinx.coroutines.withTimeout(5000) { queue.first { it.singleOrNull()?.let(predicate) == true }.single() }
+
     @Test fun firstPartialIsReadableAndRetryOnlyTransfersItsMissingImage() = runBlocking<Unit> {
         val repo = repository()
         assertIs<YamiboResult.Failure>(refresh(repo))
-        val partial = repo.queue.value.single()
+        val partial = repo.awaitQueue { it.status == DownloadStatus.Failed }
         assertEquals(DownloadStatus.Failed, partial.status)
         assertEquals(1 to 2, partial.progressCurrent to partial.progressTotal)
         assertEquals(1, repo.getManifest(key)!!.missingImageCount)
@@ -204,7 +215,7 @@ class ReaderDownloadLifecycleTest {
         assertIs<YamiboResult.Failure>(refresh(repo))
         assertEquals(old, repo.getManifest(key))
         assertEquals("original", repo.getDownloadedPage(key)?.thread?.title)
-        assertTrue(repo.queue.value.single().refreshSource)
+        assertTrue(repo.awaitQueue { it.refreshSource }.refreshSource)
         owner = 8
         assertNull(repo.getDownloadedPage(key))
         assertEquals(DownloadStatus.NotDownloaded, repo.getStatus(key))
@@ -228,7 +239,7 @@ class ReaderDownloadLifecycleTest {
         assertIs<YamiboResult.Failure>(refresh(repo))
         assertEquals(urls.take(3), requests.sorted())
         assertEquals(999_999_999L + urls.take(3).sumOf { it.length }, repo.dailyQuota.value.usedBytes)
-        assertEquals(DownloadStatus.Paused, repo.queue.value.single().status)
+        assertEquals(DownloadStatus.Paused, repo.awaitQueue { it.status == DownloadStatus.Paused }.status)
         assertEquals(4, repo.getManifest(key)!!.missingImageCount)
         val images = assertNotNull(repo.getDownloadedPage(key)).posts.single().images
         assertEquals(7, images.size)
@@ -393,12 +404,26 @@ class ReaderDownloadLifecycleTest {
         unavailable=null
         refresh(repository())
         opens.set(0)
+        handlesReset = 0
+        legacyScans = 0
         val cold=repository()
         repeat(20) {
             val page=cold.getDownloadedPage(key)!!
             for(image in page.posts.single().images) cold.openArchivedImage(image.url).close()
         }
         assertEquals(1,opens.get())
+        assertEquals(0, legacyScans)
+        assertEquals(1, handlesReset)
+        owner = 8
+        assertNull(cold.getDownloadedPage(key))
+        assertEquals(2, handlesReset)
+        owner = 7
+        assertNotNull(cold.getDownloadedPage(key))
+        assertEquals(3, handlesReset)
+        assertEquals(2, opens.get())
+        cold.getDownloadedContentGroups(forceRefresh = true)
+        assertEquals(4, handlesReset)
+        assertEquals(3, opens.get())
     }
     @Test fun duplicateImportKeepsDestination() = runBlocking<Unit> {
         unavailable=null
