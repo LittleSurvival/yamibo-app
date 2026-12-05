@@ -372,3 +372,4 @@ fun MainViewController() = ComposeUIViewController {
         }
     }
 }
+fun validateTransfer() = me.thenano.yamibo.yamibo_app.repository.download.runTransferQA()

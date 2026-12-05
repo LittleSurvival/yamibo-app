@@ -12,7 +12,7 @@ struct ComposeView: UIViewControllerRepresentable {
 
 /// UIKit owns the system gestures; Compose owns the current screen and its scroll position.
 private final class ReaderHostController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    private let compose = MainViewControllerKt.MainViewController()
+    private let compose = { MainViewControllerKt.validateTransfer(); return MainViewControllerKt.MainViewController() }()
     private let statusBarTarget = UIScrollView()
     private final class SuspendedScrollView {
         weak var view: UIScrollView?
@@ -137,6 +137,7 @@ struct ContentView: View {
             .ignoresSafeArea()
     }
 }
+
 
 
 
