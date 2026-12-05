@@ -321,12 +321,21 @@ class AndroidDownloadStorageProvider(
     }
 
     private fun treeFiles(external: Uri?, writable: Boolean): OfflineFiles = object : OfflineFiles {
+        // Keep document handles only for the current library session. A rescan, account
+        // or storage change resolves directories again. Never cache a missing document.
+        private val directories = android.util.LruCache<Pair<Uri, String>, Uri>(64)
+        override fun resetHandles() {
+            directories.evictAll()
+            immutableFiles.evictAll()
+        }
         private val immutableFiles = android.util.LruCache<Pair<String, String>, Uri>(256)
         private fun tree(storage: String) = checkNotNull(external ?: selectedTreeUri()).also { check(it.toString() == storage) }
         private fun dir(tree: Uri, parts: List<String>, create: Boolean = false): Uri? {
             var current = rootDocumentUri(tree)
             for (part in if (external == null) listOf(ROOT_DIR, "library") + parts else parts) {
-                current = if (create) ensureDirectory(tree, current, part) else findChild(tree, current, part) ?: return null
+                val key = current to part
+                current = if (create) ensureDirectory(tree, current, part).also { directories.put(key, it) }
+                else directories.get(key) ?: findChild(tree, current, part)?.also { directories.put(key, it) } ?: return null
             }
             return current
         }

@@ -12,6 +12,7 @@ import okio.use
 
 /** Paths are relative to the selected folder's library. Never accept a path from a reader URI. */
 interface OfflineFiles {
+    fun resetHandles() = Unit
     fun open(storage: String, path: String): Source?
     fun seek(storage: String, path: String): SeekableSource?
     fun names(storage: String, path: String): List<String>

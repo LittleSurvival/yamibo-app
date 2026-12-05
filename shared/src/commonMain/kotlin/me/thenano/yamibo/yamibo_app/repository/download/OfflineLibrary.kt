@@ -88,11 +88,12 @@ internal class OfflineLibrary(
     private val digestPattern = Regex("[0-9a-f]{64}")
     private val generationPattern = Regex("[0-9a-f-]{36}")
     private class Session(val storage: String, val owner: Int, val signer: DownloadLibraryManifest, members: Set<DownloadTaskKey>,
-                          val slot: String, var pending: ByteArray?, val old: MutableSet<Int>, val revision: Long,
+                          val slot: String, var pending: ByteArray?, oldThreads: () -> MutableSet<Int>, val revision: Long,
                           val invalid: Boolean, var localOnly: Set<DownloadTaskKey>) {
         var members = members
         var grouped = members.groupBy { it.pageKey.tid }.mapValues { it.value.toSet() }
         val tids get() = grouped.keys
+        val old by lazy(LazyThreadSafetyMode.NONE, oldThreads)
         val oldKeys = mutableMapOf<Int, Set<DownloadTaskKey>>()
         var collected = false
         var unknownLegacy = false
@@ -116,6 +117,7 @@ internal class OfflineLibrary(
         val revision = accessRevision()
         opened?.takeIf { it.storage == storage && it.owner == owner && it.revision == revision }?.let { return it }
         opened = null
+        files.resetHandles()
         val keys = legacy.libraryKeys
         val slot = "catalog-" + "${indexOwner(owner)}/$storage".encodeUtf8().sha256().hex()
         val prior = keys.read(slot)
@@ -129,7 +131,7 @@ internal class OfflineLibrary(
         } catch (_: Exception) {
             null
         } else LibraryMembership(emptySet(), emptySet())
-        val old = files.names(storage, "$owner/threads").mapNotNullTo(mutableSetOf()) { it.toIntOrNull() }
+        val old = { files.names(storage, "$owner/threads").mapNotNullTo(mutableSetOf()) { it.toIntOrNull() } }
         return Session(storage, owner, signer, members?.members.orEmpty(), slot, raw.takeIf { prior == null }, old, revision,
             members == null, members?.localOnly.orEmpty()).also { opened = it }
     }
@@ -430,7 +432,7 @@ internal class OfflineLibrary(
     private fun bodyPath(owner: Int, tid: Int, generation: String): String {
         require(generationPattern.matches(generation))
         val s = checkNotNull(opened)
-        val folder = if (tid in s.old && tid !in s.tids) "$owner/threads/$tid" else dir(owner, tid)
+        val folder = if (tid !in s.tids && tid in s.old) "$owner/threads/$tid" else dir(owner, tid)
         return "$folder/posts-$generation.zip"
     }
 
