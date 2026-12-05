@@ -36,6 +36,10 @@ kotlin {
             implementation(libs.sqldelight.android.driver)
             implementation(libs.opencc4j)
         }
+        getByName("androidUnitTest").dependencies {
+            implementation(kotlin("test-junit"))
+            implementation("app.cash.sqldelight:sqlite-driver:${libs.versions.sqldelight.get()}")
+        }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
             implementation(libs.sqldelight.native.driver)
@@ -44,6 +48,7 @@ kotlin {
 }
 
 android {
+    testOptions.unitTests.isReturnDefaultValues = true
     namespace = "me.thenano.yamibo.yamibo_app.shared"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     compileOptions {
