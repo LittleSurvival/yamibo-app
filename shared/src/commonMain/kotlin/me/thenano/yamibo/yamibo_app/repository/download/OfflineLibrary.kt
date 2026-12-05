@@ -211,7 +211,7 @@ internal class OfflineLibrary(
     suspend fun libraryId(storage: String, owner: Int): String = writer.withLock { session(storage, owner).requireValid().signer.id }
 
     private fun copyThread(source: OfflineFiles, from: String, prefix: String, target: OfflineFiles, to: String,
-                           dest: String, tid: Int, state: ThreadFile, copied: MutableSet<String>) {
+                           dest: String, tid: Int, state: ThreadFile, copied: MutableSet<String>, staged: MutableList<String>? = null) {
         fun Source.checksum(): String {
             val hash = HashingSink.sha256(blackholeSink())
             hash.buffer().use { sink -> this.use(sink::writeAll) }
@@ -220,7 +220,9 @@ internal class OfflineLibrary(
         fun transfer(path: String, digest: String? = null) {
             if (!copied.add(path)) return
             fun input() = checkNotNull(source.open(from, prefix + path)) { "書庫缺少檔案 $path" }
-            if (digest != null && target.open(to, dest + path)?.checksum() == digest) return
+            val existing = if (digest == null) null else target.open(to, dest + path)?.checksum()
+            if (digest != null && existing == digest) return
+            if (existing == null) staged?.add(dest + path)
             target.install(to, dest + path, digest ?: input().checksum(), ::input)
         }
         val locations = state.locations()
@@ -242,6 +244,7 @@ internal class OfflineLibrary(
             } finally { zip.close() }
         }
         for (digest in state.digests()) transfer(imagePath(digest), digest)
+        staged?.add("${dest}threads/$tid/manifest.json")
         target.publish(to, "${dest}threads/$tid/manifest.json", json.encodeToString(state.owned(null, 2)))
     }
 
@@ -336,17 +339,34 @@ internal class OfflineLibrary(
             val s = session(storage, owner).requireValid()
             val existing = (legacy.listManifests() + legacy.listTagMangaManifests() + legacy.listRssMangaManifests())
                 .filter { it.owner == null || it.owner == owner }.mapTo(mutableSetOf()) { it.key.pageKey.tid }
-            val copied = mutableSetOf<String>()
-            for ((tid, group) in members.groupBy { it.pageKey.tid }) {
+            val grouped = members.groupBy { it.pageKey.tid }
+            for (tid in grouped.keys) {
                 require(tid !in s.tids && tid !in existing && legacyState(storage, owner, tid).claims.isEmpty()) { "已下載主題 $tid，無法覆寫" }
-                val state = portable(source, folder, prefix, tid, group.toSet())
-                require(state.claims.map { it.item.key }.toSet() == group.toSet() && state.claims.size == group.size)
-                require(state.claims.none { it.localOnly })
-                copyThread(source, folder, prefix, files, storage, "${s.signer.id}/", tid, state, copied)
-                index.markLibraryDirty(storage, indexOwner(owner), tid.toLong())
             }
-            check(getStorageKey() == storage)
-            publish(s, s.members + members)
+            // Persist the empty destination on first import so a process restart reuses its root.
+            if (members.isNotEmpty()) publish(s, s.members)
+            val staged = mutableListOf<String>()
+            val copied = mutableSetOf<String>()
+            try {
+                for ((tid, group) in grouped) {
+                    check(account() == owner && accessRevision() == s.revision && getStorageKey() == storage)
+                    val keys = group.toSet()
+                    val state = portable(source, folder, prefix, tid, keys)
+                    require(state.claims.map { it.item.key }.toSet() == keys && state.claims.size == keys.size)
+                    require(state.claims.none { it.localOnly })
+                    copyThread(source, folder, prefix, files, storage, "${s.signer.id}/", tid, state, copied, staged)
+                    index.markLibraryDirty(storage, indexOwner(owner), tid.toLong())
+                }
+                check(account() == owner && accessRevision() == s.revision && getStorageKey() == storage)
+            } catch (failure: Throwable) {
+                for (path in staged.asReversed()) {
+                    try { files.remove(storage, path) }
+                    catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
+                }
+                throw failure
+            }
+            // If the provider fails after replacing the catalog, keep its payloads for recovery.
+            if (members.isNotEmpty()) publish(s, s.members + members)
             members.size
         }
     }
