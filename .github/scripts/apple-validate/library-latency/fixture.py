@@ -32,7 +32,7 @@ images = [{"sourceUrl": f"{args.origin}/marker-{i}.png", "fileName": f"{i:04d}.p
 directory = root / "thread_140_page_1_author_7"
 title = "QA Three Readers"
 key = {"tid": 140, "page": 1, "authorId": 7}
-write(directory / "manifest.json", {"key": key, "title": title, "downloadedAt": 1, "sourceTotalPages": 1, "pageKind": "LastAtDownloadTime", "images": images})
+write(directory / "manifest.json", {"owner": 7, "key": key, "title": title, "downloadedAt": 1, "sourceTotalPages": 1, "pageKind": "LastAtDownloadTime", "images": images})
 posts = []
 for offset, image in enumerate(images, 1):
     html = f'<p>READER_FLOOR_{offset}</p><img src="{image["sourceUrl"]}">'
