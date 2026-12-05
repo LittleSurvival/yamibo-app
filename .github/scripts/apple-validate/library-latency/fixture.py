@@ -1,0 +1,57 @@
+import json
+import argparse
+import struct
+import zlib
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("directory", type=Path)
+parser.add_argument("--cbz", action="store_true")
+parser.add_argument("--damaged", action="store_true")
+parser.add_argument("--origin", default="https://reader.invalid")
+parser.add_argument("--repair-image", type=Path)
+args = parser.parse_args()
+root = args.directory / 'YamiboDownloads'
+root.mkdir(parents=True, exist_ok=True)
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+def marker_png(rgb):
+    pixels = b''.join(b'\0' + (bytes(rgb) if y % 200 > 15 else bytes([20, 20, 20])) * 800 for y in range(1200))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 800, 1200, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
+
+markers = [marker_png(rgb) for rgb in [(20, 180, 220), (220, 40, 180), (50, 170, 40)]]
+if args.repair_image:
+    args.repair_image.write_bytes(markers[2])
+images = [{"sourceUrl": f"{args.origin}/marker-{i}.png", "fileName": f"{i:04d}.png", "bytes": len(png)} for i, png in enumerate(markers, 1)]
+directory = root / "thread_140_page_1_author_7"
+title = "QA Three Readers"
+key = {"tid": 140, "page": 1, "authorId": 7}
+write(directory / "manifest.json", {"key": key, "title": title, "downloadedAt": 1, "sourceTotalPages": 1, "pageKind": "LastAtDownloadTime", "images": images})
+posts = []
+for offset, image in enumerate(images, 1):
+    html = f'<p>READER_FLOOR_{offset}</p><img src="{image["sourceUrl"]}">'
+    posts.append({"pid": 1400 + offset, "floor": offset, "title": title, "author": {"uid": 7, "name": "QA Author"}, "timeCreate": {"text": "2026-10-24", "epoch": 0}, "contentHtml": html, "images": [{"url": image["sourceUrl"]}], "tags": {}, "poll": None})
+    path = directory / "images" / image["fileName"]
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(markers[offset - 1])
+write(directory / "thread_page.json", {"thread": {"tid": 140, "title": title, "forum": {"fid": 30, "name": "QA Forum", "url": "forum.php?fid=30"}}, "posts": posts, "pageNav": {"currentPage": 1, "totalPages": 1}})
+write(root / "queue.json", [])
+
+
+if args.cbz:
+    import zipfile
+    import shutil
+    with zipfile.ZipFile(directory / "images.cbz", "w", compression=zipfile.ZIP_STORED) as archive:
+        for image, data in zip(images, markers):
+            archive.writestr(image["fileName"], data[:10] if args.damaged and image is images[-1] else data)
+            image["packed"] = True
+    shutil.rmtree(directory / "images")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest.update(archiveId="fixture-cbz", images=images)
+    write(directory / "manifest.json", manifest)
