@@ -23,11 +23,25 @@ fun runTransferQA() {
     val result = runCatching { runBlocking {
         val driver = NativeSqliteDriver(Database.Schema, "qa.db")
         val settings = IOSSettingsStore()
-        val storage = IOSDownloadStorageProvider(AppSettingsRepository(settings))
+        val native = IOSDownloadStorageProvider(AppSettingsRepository(settings))
+        val storage = if (phase == "kill") object : DownloadStorageProvider by native {
+            override val offlineFiles = object : OfflineFiles by native.offlineFiles {
+                override fun install(storage: String, path: String, checksum: String, source: () -> Source) {
+                    native.offlineFiles.install(storage, path, checksum, source)
+                    if ("/images/" in path) {
+                        fs.write(docs / "partial") { writeUtf8(path) }
+                        fs.write(docs / "marker.tmp") { writeUtf8("STAGED image\n") }
+                        fs.atomicMove(docs / "marker.tmp", docs / "kill.result")
+                        platform.posix.sleep(60u)
+                        error("Timed out waiting for termination")
+                    }
+                }
+            }
+        } else native
         var owner = 7
         val lib = OfflineLibrary(storage, Database(driver), docs / "cache", Json, { owner })
         check(storage.isReady())
-        val s = storage.getStorageKey()
+        val s = native.getStorageKey()
         var day = "2026-12-06"
         val quota = DownloadQuotaLedger(settings) { day }
         val pack = docs / "package"
@@ -62,6 +76,19 @@ fun runTransferQA() {
             day="2026-12-07"
             quota.requireAvailable()
             check(quota.state.value.usedBytes==0L)
+        }
+        if (phase == "kill") {
+            lib.importLibrary(s, owner, token, code())
+            error("Image install hook missed")
+        }
+        if (phase=="recover") {
+            val partial = fs.read(docs / "partial") { readUtf8() }
+            check(native.offlineFiles.open(s,partial)!!.buffer().use { it.readByteArray() }.contentEquals(payload))
+            check(lib.authorizedKeys(s,owner).isEmpty())
+            check(lib.libraryId(s,owner)==partial.substringBefore('/'))
+            check(lib.readThreadPage(key)==null)
+            check(lib.importLibrary(s,owner,token,code())==1)
+            check(lib.libraryId(s,owner)==partial.substringBefore('/'))
         }
         if (phase=="destination") {
             owner=8
