@@ -34,6 +34,11 @@ library.write_text(s, encoding="utf8")
 
 repo = library.with_name("DownloadRepositoryImpl.kt")
 s = repo.read_text(encoding="utf8")
+if 'private val indexKey by lazy' in s:
+    match = 'deviceKeys.read(slot)'
+    s = edit(s, match, 'run { ' + mark("deviceKeyBegin") + '; ' + match + '.also { ' + mark("deviceKeyEnd") + ' } }')
+    match = '        migratedIndex\n        return tag(owner)'
+    s = edit(s, match, '        ' + mark("migrationBegin") + '\n        migratedIndex\n        ' + mark("migrationEnd") + '\n        return tag(owner)')
 match = "private suspend fun storedReaderPage(key: ThreadPageDownloadKey, localImages: Boolean): ThreadPage? = withContext(Dispatchers.IO) {"
 s = edit(s, match, match + '\n        ' + mark("pageIO"))
 match = "localPage(snapshot, item.key, storage, item)"
