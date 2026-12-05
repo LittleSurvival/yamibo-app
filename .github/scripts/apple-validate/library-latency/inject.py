@@ -2,6 +2,8 @@ from pathlib import Path
 
 file = next(Path("composeApp/src/iosMain").rglob("MainViewController.kt"))
 text = file.read_text().replace("accountId = userStore::currentUid", "accountId = { 7 }")
+text = text.replace("if (messageNotificationEnabled) requestIOSNotificationAuthorizationIfNeeded()", "Unit")
+text = text.replace("import androidx.compose.runtime.CompositionLocalProvider", "import platform.Foundation.*\nimport androidx.compose.runtime.CompositionLocalProvider")
 text = text.replace("        YamiboWafRecoveryRoot", """
         androidx.compose.runtime.LaunchedEffect(downloadRepository) {
             val path = platform.Foundation.NSHomeDirectory() + "/Documents/seeded"
