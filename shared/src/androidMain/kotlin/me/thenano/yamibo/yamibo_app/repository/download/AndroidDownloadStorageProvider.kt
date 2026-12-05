@@ -118,6 +118,9 @@ class AndroidDownloadStorageProvider(
         return seekable(file, generation)
     }
 
+    private fun cachedArchive(file: Uri, generation: String) =
+        File(archiveCache, (file.toString() + generation).encodeUtf8().sha256().hex())
+
     private fun seekable(file: Uri, generation: String): SeekableSource {
         val fd = checkNotNull(resolver.openFileDescriptor(file, "r"))
         val input = ParcelFileDescriptor.AutoCloseInputStream(fd)
@@ -135,7 +138,7 @@ class AndroidDownloadStorageProvider(
         }
         input.close()
         archiveCache.mkdirs()
-        val cache = File(archiveCache, (file.toString() + generation).encodeUtf8().sha256().hex())
+        val cache = cachedArchive(file, generation)
         if (!cache.exists()) {
             val partial = File.createTempFile("reading-", ".tmp", archiveCache)
             try {
@@ -380,6 +383,12 @@ class AndroidDownloadStorageProvider(
                 checkNotNull(resolver.openOutputStream(tmp, "wt")).sink().buffer().use { sink -> source().use(sink::writeAll) }
                 checkNotNull(resolver.openInputStream(tmp)).source().verifyDigest(checksum)
                 check(tree(storage) == tree)
+                // Pipe-backed documents can reuse the same URI after replacement. Drop the
+                // seekable copy first so a transfer retry reads the newly installed ZIP.
+                if (current != null && name.endsWith(".zip")) {
+                    val cache = cachedArchive(checkNotNull(current), path)
+                    check(!cache.exists() || cache.delete())
+                }
                 previous = current?.let { checkNotNull(DocumentsContract.renameDocument(resolver, it, "$name.previous")) }
                 checkNotNull(DocumentsContract.renameDocument(resolver, tmp, name))
             } catch (error: Throwable) {

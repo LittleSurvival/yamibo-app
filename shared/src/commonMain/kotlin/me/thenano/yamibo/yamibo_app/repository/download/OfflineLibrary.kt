@@ -212,20 +212,34 @@ internal class OfflineLibrary(
 
     private fun copyThread(source: OfflineFiles, from: String, prefix: String, target: OfflineFiles, to: String,
                            dest: String, tid: Int, state: ThreadFile, copied: MutableSet<String>) {
+        fun Source.checksum(): String {
+            val hash = HashingSink.sha256(blackholeSink())
+            hash.buffer().use { sink -> this.use(sink::writeAll) }
+            return hash.hash.hex()
+        }
         fun transfer(path: String, digest: String? = null) {
             if (!copied.add(path)) return
             fun input() = checkNotNull(source.open(from, prefix + path)) { "書庫缺少檔案 $path" }
-            if (digest != null && target.open(to, dest + path)?.use { true } == true) return
-            val checksum = digest ?: run {
-                val hash = HashingSink.sha256(blackholeSink())
-                hash.buffer().use { sink -> input().use(sink::writeAll) }
-                hash.hash.hex()
-            }
-            target.install(to, dest + path, checksum, ::input)
+            if (digest != null && target.open(to, dest + path)?.checksum() == digest) return
+            target.install(to, dest + path, digest ?: input().checksum(), ::input)
         }
-        for (generation in state.locations().values.toSet()) {
+        val locations = state.locations()
+        require(state.claims.all { it.header == null || it.header.thread.tid.value == tid } &&
+            state.claims.flatMap { it.floors }.mapTo(mutableSetOf()) { it.pid } == state.hashes.keys &&
+            locations.keys == state.hashes.keys) { "主題 $tid 的樓層清單不符" }
+        for ((generation, pids) in locations.keys.groupBy(locations::getValue)) {
             require(generation.matches(generationPattern))
-            transfer("threads/$tid/posts-$generation.zip")
+            val path = "threads/$tid/posts-$generation.zip"
+            transfer(path)
+            val src = checkNotNull(target.seek(to, dest + path)) { "書庫缺少檔案 $path" }
+            val zip = try { ZipFile(src) } catch (e: Throwable) { src.close(); throw e }
+            try {
+                for (pid in pids) {
+                    check(zip.getInputStream("$pid.json").asSource().checksum() == state.hashes[pid]) {
+                        "主題 $tid 的樓層 $pid 校驗失敗"
+                    }
+                }
+            } finally { zip.close() }
         }
         for (digest in state.digests()) transfer(imagePath(digest), digest)
         target.publish(to, "${dest}threads/$tid/manifest.json", json.encodeToString(state.owned(null, 2)))
@@ -302,10 +316,11 @@ internal class OfflineLibrary(
             val members = LibraryMembership(s.members, s.localOnly).transferable()
             for (tid in members.map { it.pageKey.tid }.distinct()) {
                 val thread = state(storage, owner, tid)
+                require(thread.claims.map { it.item.key }.toSet() == s.grouped[tid] && thread.claims.size == s.grouped.getValue(tid).size) { "主題 $tid 的下載清單不符" }
                 require(thread.claims.none { it.localOnly })
                 copyThread(files, storage, prefix, target, folder, prefix, tid, thread, copied)
             }
-            check(account() == owner && getStorageKey() == storage)
+            check(account() == owner && accessRevision() == s.revision && getStorageKey() == storage)
             target.publish(folder, prefix + "library.json", s.signer.encode(members))
             members.size
         }
