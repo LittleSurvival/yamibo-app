@@ -17,7 +17,7 @@ for side in old new; do
  git archive "$ref" | tar -x -C "$t/$side"
  (
  cd "$t/$side"
- python3 "$p/inject.py" --stages
+ if [[ ${LATENCY_VIDEO:-0} == 1 ]]; then python3 "$p/inject.py"; else python3 "$p/inject.py" --stages; fi
  python3 "$p/stages.py"
  chmod +x gradlew
  xcodebuild -quiet -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$t/build-$side" ARCHS=arm64 CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER="org.yamibo.latency.$side" build
@@ -34,4 +34,10 @@ for side in old new; do
  test -f "$docs/seeded"
  xcrun simctl terminate "$d" "$bid"
 done
+if [[ ${LATENCY_VIDEO:-0} == 1 ]]; then
+ python3 -m venv "$t/venv"
+ "$t/venv/bin/pip" -q install av numpy
+ "$t/venv/bin/python" -u "$p/run.py" "$d" "$APPLE_VALIDATE_OUTPUT"
+ exit 0
+fi
 python3 -u "$p/run_stages.py" "$d" "$APPLE_VALIDATE_OUTPUT"

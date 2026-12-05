@@ -25,12 +25,15 @@ def decode(movie):
             prev = ms
     raise ValueError(f"No visible marker, last elapsed {prev}")
 
-for pair in range(9):
+import os
+combined = os.getenv("LATENCY_VIDEO") == "1"
+for pair in (range(-1,24) if combined else range(9)):
     for side in (["old","new"] if pair%2==0 else ["new","old"]):
         bid = 'org.yamibo.latency.'+side
         movie = out/f'{pair}-{side}.mp4'
         ready,go = (docs[side]/('seeded.'+x) for x in ('ready','go'))
-        for flag in (ready,go): flag.unlink(missing_ok=True)
+        trace=docs[side]/"stages.json"
+        for flag in (ready,go,trace): flag.unlink(missing_ok=True)
         subprocess.run(sim+['launch',device,bid],check=True)
         limit=time.monotonic()+45
         while not ready.exists():
@@ -54,8 +57,18 @@ for pair in range(9):
         except ValueError as e:
             print(e)
             ms,prev=None,None
-        row=dict(pair=pair,warmup=pair==0,side=side,ms=ms,previous_frame_ms=prev)
+        row=dict(pair=pair,warmup=(pair<0 if combined else pair==0),side=side,ms=ms,previous_frame_ms=prev)
+        if combined:
+            row["events"] = json.loads(trace.read_text()) if trace.exists() else {}
+            if ms is not None:
+                row["events"]["visible"] = ms
+                if "draw" in row["events"]:
+                    row["events"]["draw..visible"] = ms-row["events"]["draw"]
         print(row)
         rows.append(row)
         (out/'latency.json').write_text(json.dumps(rows,indent=2))
 assert all(x['ms'] is not None for x in rows), 'Missing marker in one or more observations'
+if combined:
+    from run_stages import paired
+    assert all('draw' in x['events'] for x in rows), 'Missing native draw'
+    (out/'paired-ms.json').write_text(json.dumps(paired(rows),indent=2))

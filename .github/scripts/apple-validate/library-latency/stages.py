@@ -78,7 +78,8 @@ suspend fun publishLatencySample() {
 """)
 main = app("MainViewController", "iosMain")
 replace(main, """platform.Foundation.NSNotificationCenter.defaultCenter.postNotificationName("LatencyStart", null)
-                navigator.navigate(screen)""", f"""{probe}.start()
+                navigator.navigate(screen)""", f"""platform.Foundation.NSNotificationCenter.defaultCenter.postNotificationName("LatencyStart", null)
+                {probe}.start()
                 navigator.navigate(screen)
                 {pkg}.publishLatencySample()""")
 
