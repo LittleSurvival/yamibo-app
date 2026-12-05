@@ -30,6 +30,7 @@ text = text.replace("        YamiboWafRecoveryRoot", """
         YamiboWafRecoveryRoot""")
 file.write_text(text)
 file = next(Path("composeApp/src/commonMain").rglob("App.kt"))
+file.write_text(file.read_text().replace("LaunchedEffect(signLaunchReminderEnabled, appLanguage, signReminder.suppressed) {", "LaunchedEffect(signLaunchReminderEnabled, appLanguage, signReminder.suppressed) {\n        return@LaunchedEffect"))
 file.write_text(file.read_text().replace("val threshold = appSettingsRepository.appUpdateLaunch", "return@LaunchedEffect\n        val threshold = appSettingsRepository.appUpdateLaunch"))
 file = Path("iosApp/iosApp/ContentView.swift")
 s = file.read_text()
