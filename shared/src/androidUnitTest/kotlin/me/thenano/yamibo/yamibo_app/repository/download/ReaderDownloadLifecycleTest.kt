@@ -10,6 +10,7 @@ import java.lang.reflect.Proxy
 import java.nio.file.Files
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlin.test.*
 import me.thenano.yamibo.yamibo_app.Database
@@ -400,17 +401,23 @@ class ReaderDownloadLifecycleTest {
         assertTrue(requests.isEmpty())
     }
 
-    @Test fun oneCatalogOpenAcrossRepeatedReads() = runBlocking<Unit> {
+    @Test fun oneCatalogOpenAcrossRepeatedReads() = catalogLifecycle(false)
+
+    @Test fun preparingDuringFirstReadSharesCatalogAndRespectsAccountChanges() = catalogLifecycle(true)
+
+    private fun catalogLifecycle(prepare: Boolean) = runBlocking<Unit> {
         unavailable=null
         refresh(repository())
         opens.set(0)
         handlesReset = 0
         legacyScans = 0
         val cold=repository()
+        val preparation = if (prepare) launch { cold.prepareOfflineReader() } else null
         repeat(20) {
             val page=cold.getDownloadedPage(key)!!
             for(image in page.posts.single().images) cold.openArchivedImage(image.url).close()
         }
+        preparation?.join()
         assertEquals(1,opens.get())
         assertEquals(0, legacyScans)
         assertEquals(1, handlesReset)
