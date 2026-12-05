@@ -664,6 +664,14 @@ class DownloadRepositoryImpl(
             }
         }
 
+    suspend fun prepareOfflineReader() {
+        withContext(Dispatchers.IO) {
+            downloadResult("prepareOfflineReader") {
+                storageProvider.getStorageKey()?.let { library.libraryId(it, accountId()) }
+            }
+        }
+    }
+
     override suspend fun getDownloadedPage(key: ThreadPageDownloadKey): ThreadPage? {
         if (!storageProvider.mayHaveDownloads) return null
         return storedReaderPage(key, localImages = true)
