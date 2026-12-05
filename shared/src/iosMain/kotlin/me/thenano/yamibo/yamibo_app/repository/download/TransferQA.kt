@@ -74,6 +74,19 @@ fun runTransferQA() {
             check(runCatching { lib.importLibrary(s,owner,token,code()) }.isFailure)
             check(lib.authorizedKeys(s,owner).isEmpty())
             fs.write(record){write(bytes)}
+            val base = record.parent!!
+            val posts = fs.list(base / "threads" / "140").single { it.name.endsWith(".zip") }
+            val image = fs.list(fs.list(base / "images").single()).single()
+            for (path in listOf(posts, image)) {
+                val original = fs.read(path) { readByteArray() }
+                fs.delete(path)
+                check(runCatching { lib.importLibrary(s,owner,token,code()) }.isFailure)
+                check(lib.authorizedKeys(s,owner).isEmpty())
+                fs.write(path) { writeUtf8("broken file") }
+                check(runCatching { lib.importLibrary(s,owner,token,code()) }.isFailure)
+                check(lib.authorizedKeys(s,owner).isEmpty())
+                fs.write(path) { write(original) }
+            }
             check(lib.importLibrary(s,owner,token,code())==1)
             check(runCatching { lib.importLibrary(s,owner,token,code()) }.isFailure)
         }
