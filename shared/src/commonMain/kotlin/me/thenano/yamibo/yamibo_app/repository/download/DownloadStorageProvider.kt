@@ -13,7 +13,19 @@ import okio.buffer
 import okio.use
 import okio.Path
 
+/** Device-local store for immutable 256-bit keys. */
+interface LibraryKeys {
+    fun read(id: String): ByteArray?
+    fun write(id: String, key: ByteArray)
+    fun generate(): ByteArray
+}
+
 interface DownloadStorageProvider {
+    val libraryKeys: LibraryKeys get() = error("Secure key storage unavailable")
+    suspend fun getLibraryLocation(): String? = null
+    suspend fun <T> withTransferFolder(folder: String, exporting: Boolean, block: suspend (OfflineFiles) -> T): T =
+        error("Folder transfer unavailable")
+
     val offlineFiles: OfflineFiles
 
     /** False only when the provider can rule out local downloads without doing I/O. */

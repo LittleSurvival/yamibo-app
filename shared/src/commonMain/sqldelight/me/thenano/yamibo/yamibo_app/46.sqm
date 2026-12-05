@@ -1,0 +1,9 @@
+-- Runtime supplies the device key. Preserve existing PID and image lookups until rekeyed.
+CREATE TABLE DownloadOwnerMigration (owner INTEGER NOT NULL PRIMARY KEY);
+INSERT INTO DownloadOwnerMigration(owner)
+SELECT owner FROM ReaderDownloadPage
+UNION SELECT owner FROM ReaderDownloadImage
+UNION SELECT owner FROM OfflineImageAlias
+UNION SELECT owner FROM OfflineLibraryDirty
+UNION SELECT owner FROM OfflineImageUse
+UNION SELECT owner FROM OfflineInventory;

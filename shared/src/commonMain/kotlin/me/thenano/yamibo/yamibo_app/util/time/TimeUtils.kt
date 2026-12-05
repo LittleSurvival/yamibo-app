@@ -4,6 +4,8 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 expect fun currentTimeMillis(): Long
 
+internal expect fun deviceLocalDay(): String
+
 
 fun formatRelativeTime(timestamp: Long): String {
     val elapsed = (currentTimeMillis() - timestamp).coerceAtLeast(0L)

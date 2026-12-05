@@ -332,7 +332,8 @@ class MainActivity : ComponentActivity() {
             }
             val downloadRepository = remember {
                 DownloadRepositoryImpl(
-                    accountId = { authRepository.currentUser()?.uid?.value ?: 0 },
+                    settingsStore = rawSettingsStore,
+                    accountId = userStore::currentUid,
                     accessRevision = { UserStore.accountRevision + appSettingsRepository.backupFolderRevision },
                     threadRepository = threadRepository,
                     tagRepository = tagRepository,

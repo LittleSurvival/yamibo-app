@@ -8,6 +8,9 @@ import me.thenano.yamibo.yamibo_app.repository.servernotice.DefaultServerNoticeR
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ServerNoticeStore
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -254,7 +257,8 @@ fun MainViewController() = ComposeUIViewController {
     val imageContext = coil3.compose.LocalPlatformContext.current
     val downloadRepository = remember {
         DownloadRepositoryImpl(
-            accountId = { authRepository.currentUser()?.uid?.value ?: 0 },
+            settingsStore = rawSettingsStore,
+            accountId = userStore::currentUid,
             accessRevision = { UserStore.accountRevision + appSettingsRepository.backupFolderRevision },
             threadRepository = threadRepository,
             tagRepository = tagRepository,
@@ -264,6 +268,11 @@ fun MainViewController() = ComposeUIViewController {
             cacheDirectory = diskCacheFactory.rootCacheDir / "downloads",
             imageFetcher = readerDownloadImageFetcher(imageContext) { cookieStore.load().orEmpty() },
         )
+    }
+    // Verify the shelf while the explicitly requested offline reader is being composed.
+    LaunchedEffect(navigator, downloadRepository) {
+        snapshotFlow { (navigator.stack.lastOrNull() as? IThreadReaderScreen)?.offlineOnly == true }
+            .collect { offline -> if (offline) downloadRepository.prepareOfflineReader() }
     }
     val backupScheduler = remember { IOSBackupScheduler() }
     val appSyncBackgroundScheduler = remember { IOSAppSyncBackgroundScheduler() }
