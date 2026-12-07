@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.Job
 import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.LocalInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -47,11 +48,31 @@ private data class InAppLinkResolvingRestorePayload(
     val currentAuthorId: Int? = null,
     val currentThreadTypeName: String? = null,
 )
+internal val LocalOpenInAppLink = staticCompositionLocalOf<((IInAppLinkResolvingScreen) -> Unit)?> { null }
+
+@Composable
+internal fun rememberOpenInAppLink(): (IInAppLinkResolvingScreen) -> Unit {
+    val navigator = LocalNavigator.current
+    val repository = LocalInAppLinkNavigationRepository.current
+    val threads = rememberForumThreadOpener()
+    return remember(navigator, repository, threads) {
+        fun open(screen: IInAppLinkResolvingScreen) {
+            navigator.navigate(screen)
+            if (navigator.currentScreen !== screen) return
+            // An ordinary thread can start its board lookup as soon as the user opens the link.
+            val target = repository.plainThreadTarget(screen.url, screen.context) ?: return
+            screen.threadLookup = navigator.navigateInAppLinkTarget(target, threads, replaceCurrent = true)
+        }
+        ::open
+    }
+}
+
 @RestorableScreenEntry
 class IInAppLinkResolvingScreen(
     val url: String,
     val context: InAppLinkContext = InAppLinkContext(),
 ) : RestorableNavigatable {
+    internal var threadLookup: Job? = null
     override val id = buildId(url)
     override val restoreDecoder = Decoder
 
@@ -69,7 +90,7 @@ class IInAppLinkResolvingScreen(
 
     @Composable
     override fun Content() {
-        InAppLinkResolvingScreen(url = url, context = context)
+        InAppLinkResolvingScreen(this)
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IInAppLinkResolvingScreen>(IInAppLinkResolvingScreen::class) {
@@ -99,7 +120,9 @@ private sealed interface InAppLinkResolvingState {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
+private fun InAppLinkResolvingScreen(screen: IInAppLinkResolvingScreen) {
+    val url = screen.url
+    val context = screen.context
     val errorMessages = me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val cardColors = CardDefaults.elevatedCardColors(containerColor = colors.creamSurface)
@@ -110,16 +133,38 @@ private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
     var progressText by remember(url, context) { mutableStateOf(i18n("準備定位")) }
     var attempt by remember(url, context) { mutableIntStateOf(0) }
 
-    LaunchedEffect(url, context, attempt) {
+    DisposableEffect(screen) {
+        onDispose {
+            screen.threadLookup?.cancel()
+            screen.threadLookup = null
+        }
+    }
+
+    LaunchedEffect(screen, attempt) {
+        suspend fun awaitNavigation(lookup: Job?) {
+            if (lookup == null) return
+            lookup.join()
+            // A superseded lookup leaves its screen available through Back.
+            if (screen in navigator.stack && navigator.stack.getOrNull(navigator.poppingIndex.intValue) !== screen) {
+                state = InAppLinkResolvingState.Error(i18n("定位失敗"), null)
+            }
+        }
+        val earlyLookup = screen.threadLookup
+        if (attempt == 0 && earlyLookup != null) {
+            progressText = i18n("解析連結")
+            awaitNavigation(earlyLookup)
+            return@LaunchedEffect
+        }
         state = InAppLinkResolvingState.Loading
         progressText = i18n("準備定位")
         when (
             val result = repository.resolve(url, context) { progressText = it }
         ) {
             is InAppLinkResolveResult.Resolved -> {
-                val opened = navigator.navigateInAppLinkTarget(result.target, threadOpener, replaceCurrent = true)
-                if (!opened) {
+                if (result.target is InAppLinkTarget.UnsupportedTarget) {
                     state = InAppLinkResolvingState.Error(i18n("此連結暫不支援 App 內開啟"), result.target)
+                } else {
+                    awaitNavigation(navigator.navigateInAppLinkTarget(result.target, threadOpener, replaceCurrent = true))
                 }
             }
             is InAppLinkResolveResult.Failed -> {
@@ -230,7 +275,7 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
     target: InAppLinkTarget,
     threadOpener: ForumThreadOpener,
     replaceCurrent: Boolean = false,
-): Boolean {
+): Job? {
     fun open(navigatable: Navigatable) {
         if (replaceCurrent) replace(navigatable) else navigate(navigatable)
     }
@@ -239,7 +284,7 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
             IForumScreen(target.fid, target.title ?: "Forum ${target.fid.value}"),
         )
 
-        is InAppLinkTarget.ForumThreadTarget -> threadOpener.open(
+        is InAppLinkTarget.ForumThreadTarget -> return threadOpener.open(
             target.tid, target.title, target.fid, target.authorId, target.page, target.pid, replace = replaceCurrent,
         )
 
@@ -280,9 +325,9 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
         is InAppLinkTarget.BlogReaderTarget -> open(IBlogReaderScreen(target.blogId, target.userId, target.titleHint))
         is InAppLinkTarget.TagDetailTarget -> open(ITagDetailScreen(target.tagId, target.title, target.page))
         is InAppLinkTarget.WebOnlyTarget -> open(IPlatformWebView(target.url))
-        is InAppLinkTarget.UnsupportedTarget -> return false
+        is InAppLinkTarget.UnsupportedTarget -> return null
     }
-    return true
+    return null
 }
 
 fun InAppLinkTarget.canOpenInApp(): Boolean {

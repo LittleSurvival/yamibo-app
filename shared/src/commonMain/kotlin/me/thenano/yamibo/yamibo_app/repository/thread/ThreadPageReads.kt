@@ -5,7 +5,10 @@ import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.ReaderFloorPageQueries
@@ -72,9 +75,14 @@ internal class ThreadPageReads(factory: DiskCacheFactory, private val cookies: C
             if (currentSession != session && readerAccessScope(currentSession) != scope) return@read YamiboResult.NotLoggedIn
             if (result is YamiboResult.Success) {
                 val value = result.value
-                if (!reverse) store(tid, author, page, scope, value)
                 val firstAuthor = value.posts.firstOrNull { it.floor == 1 }?.author?.uid?.takeIf { it.value > 0 }
-                threadForums.remember(scope, tid, ThreadForumInfo(value.thread.forum.fid, firstAuthor, value.thread.title))
+                val info = ThreadForumInfo(value.thread.forum.fid, firstAuthor, value.thread.title)
+                if (reverse) {
+                    threadForums.remember(scope, tid, info)
+                } else coroutineScope {
+                    launch(Dispatchers.IO) { threadForums.remember(scope, tid, info) }
+                    store(tid, author, page, scope, value)
+                }
             }
             result
         }

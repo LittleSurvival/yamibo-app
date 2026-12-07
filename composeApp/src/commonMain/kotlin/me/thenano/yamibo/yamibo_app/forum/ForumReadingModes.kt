@@ -10,8 +10,10 @@ import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,7 +115,7 @@ internal class ForumThreadOpener(
         initialPage: Int = 1, targetPid: PostId? = null, summary: ThreadSummary? = null,
         neighbors: List<ThreadSummary> = emptyList(), replace: Boolean = false,
         forumReader: IThreadReaderScreen? = null, listedIn: ForumId? = null,
-    ) {
+    ): Job? {
         lookup?.cancel()
         val board = summary?.sourceForumId()
             ?: fid?.takeIf { it.value > 0 } ?: summary?.tag?.takeIf { listedIn == null }?.let(YamiboForum::toForumId)
@@ -142,31 +144,34 @@ internal class ForumThreadOpener(
             ?: ThreadSummary(tid, title, board, hasPoll = false, url = "", author = author)
         if (readyToOpen(seed)) {
             enter(board, seed)
-            return
+            return null
         }
 
         val source = navigator.currentScreen
         val account = UserStore.accountRevision
-        lookup = scope.launch {
-            val resolved = resolveSeed(seed, forumReader?.offlineOnly == true, account, listedIn, redirect)
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val resolved = withContext(Dispatchers.IO) {
+                resolveSeed(seed, forumReader?.offlineOnly == true, account, listedIn, redirect)
+            }
             if (navigator.currentScreen !== source || navigator.poppingIndex.intValue >= 0 || UserStore.accountRevision != account) return@launch
             enter(resolved.fid, resolved)
-        }
+        }.also { lookup = it }
     }
 
     private fun readyToOpen(seed: ThreadSummary): Boolean {
         val board = seed.fid ?: return false
         if (settings.forumReadingMode(board).getValue() != ForumReadingMode.SmartComic) return true
-        return seed.author != null && seed.title.isNotBlank() && seed.title != "Thread ${seed.tid.value}"
+        return hasReaderDetails(seed)
     }
+
+    private fun hasReaderDetails(seed: ThreadSummary): Boolean =
+        seed.author != null && seed.title.isNotBlank() && seed.title != "Thread ${seed.tid.value}"
 
     private suspend fun resolveSeed(seed: ThreadSummary, offlineOnly: Boolean, account: Long, listedIn: ForumId?, redirect: Boolean): ThreadSummary {
         val tid = seed.tid
         val (access, cached) = try {
-            withContext(Dispatchers.IO) {
-                val scope = readerAccessScope(cookies.load().orEmpty())
-                scope to forums.get(scope, tid)
-            }
+            val scope = readerAccessScope(cookies.load().orEmpty())
+            scope to forums.get(scope, tid)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -180,29 +185,29 @@ internal class ForumThreadOpener(
             author = seed.author ?: known?.authorId?.let { User(it, "") },
             title = known?.title?.ifBlank { seed.title } ?: seed.title,
         )
-        if (readyToOpen(candidate)) return candidate
+        // A missing board always needs a page. Keep the miss on the same I/O worker.
+        if (candidate.fid != null && (hasReaderDetails(candidate) ||
+                withContext(Dispatchers.Main.immediate) { readyToOpen(candidate) })) return candidate
 
         return try {
-            withContext(Dispatchers.IO) {
-                val saved = threads.getCachedThread(tid, null, 1)?.takeIf { it.isValidThreadPage(tid, page = 1) }
-                    ?: downloads.getDownloadedReaderPage(tid, candidate.author?.uid, 1, allowFullView = true)?.page
-                val usableSaved = saved?.takeUnless { !offlineOnly && it.thread.forum.fid == movedFrom }
-                val first = usableSaved ?: if (offlineOnly) null else
-                    (threads.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value?.takeIf { it.isValidThreadPage(tid, page = 1) }
-                if (first == null) return@withContext candidate
+            val saved = threads.getCachedThread(tid, null, 1)?.takeIf { it.isValidThreadPage(tid, page = 1) }
+                ?: downloads.getDownloadedReaderPage(tid, candidate.author?.uid, 1, allowFullView = true)?.page
+            val usableSaved = saved?.takeUnless { !offlineOnly && it.thread.forum.fid == movedFrom }
+            val first = usableSaved ?: if (offlineOnly) null else
+                (threads.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value?.takeIf { it.isValidThreadPage(tid, page = 1) }
+            if (first == null) return candidate
 
-                val actual = first.thread.forum.fid.takeIf { it.value > 0 }
-                val author = first.posts.firstOrNull { it.floor == 1 }?.author
-                // A saved page can predate a board move observed in the list.
-                val board = if (usableSaved != null) candidate.fid ?: actual else actual ?: candidate.fid
-                val resolved = candidate.copy(fid = board, author = author ?: candidate.author,
-                    title = first.thread.title.ifBlank { candidate.title })
-                if (usableSaved != null && access != null && actual != null && actual == board &&
-                    actual != movedFrom && UserStore.accountRevision == account) {
-                    forums.remember(access, tid, ThreadForumInfo(actual, author?.uid, first.thread.title))
-                }
-                resolved
+            val actual = first.thread.forum.fid.takeIf { it.value > 0 }
+            val author = first.posts.firstOrNull { it.floor == 1 }?.author
+            // A saved page can predate a board move observed in the list.
+            val board = if (usableSaved != null) candidate.fid ?: actual else actual ?: candidate.fid
+            val resolved = candidate.copy(fid = board, author = author ?: candidate.author,
+                title = first.thread.title.ifBlank { candidate.title })
+            if (usableSaved != null && access != null && actual != null && actual == board &&
+                actual != movedFrom && UserStore.accountRevision == account) {
+                forums.remember(access, tid, ThreadForumInfo(actual, author?.uid, first.thread.title))
             }
+            resolved
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

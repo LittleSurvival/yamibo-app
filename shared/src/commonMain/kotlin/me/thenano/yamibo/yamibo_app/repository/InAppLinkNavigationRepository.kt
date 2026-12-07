@@ -12,6 +12,9 @@ import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarg
  * UI layers should map [InAppLinkTarget] to the existing screen classes.
  */
 interface InAppLinkNavigationRepository {
+    /** Returns a plain thread link whose target can be identified without I/O. */
+    fun plainThreadTarget(url: String, context: InAppLinkContext): InAppLinkTarget.ForumThreadTarget? = null
+
     suspend fun resolve(
         url: String,
         context: InAppLinkContext = InAppLinkContext(),

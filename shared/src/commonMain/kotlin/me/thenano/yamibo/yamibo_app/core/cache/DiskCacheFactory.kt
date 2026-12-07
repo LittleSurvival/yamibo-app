@@ -52,6 +52,8 @@ class ThreadForumIndex internal constructor(private val disk: DiskCache<ThreadFo
     private data class Listed(val info: ThreadForumInfo, val seenAt: Long, val restored: Boolean)
     private val lists = MutableStateFlow<Map<String, Map<ThreadId, Listed>>>(emptyMap())
     private val diskMutex = Mutex()
+    // A complete verified page needs no merge if routing just found no durable record.
+    private val recentMisses = LinkedHashSet<String>()
 
     fun rememberListed(scope: String, entries: Map<ThreadId, ThreadForumInfo>, restored: Boolean = false) {
         if (entries.isEmpty()) return
@@ -82,7 +84,12 @@ class ThreadForumIndex internal constructor(private val disk: DiskCache<ThreadFo
             ?.takeIf { it.authorId != null && it.title.isNotBlank() }?.let { return it }
         return withContext(Dispatchers.IO) {
             diskMutex.withLock {
-                val saved = disk.get("${scope}_${tid.value}")
+                val key = "${scope}_${tid.value}"
+                val saved = disk.get(key)
+                if (saved == null) {
+                    recentMisses.add(key)
+                    if (recentMisses.size > 256) recentMisses.remove(recentMisses.first())
+                } else recentMisses.remove(key)
                 val entry = listed(scope, tid) ?: return@withLock saved
                 if (entry.restored && saved != null) saved.withKnownDetails(entry.info) else entry.info.withKnownDetails(saved)
             }
@@ -97,7 +104,8 @@ class ThreadForumIndex internal constructor(private val disk: DiskCache<ThreadFo
                 val current = listed(scope, tid)
                 var resolved = info.withKnownDetails(current?.info)
                 try {
-                    val previous = disk.get(key)
+                    val complete = !info.isRedirect && info.authorId != null && info.title.isNotBlank()
+                    val previous = if (recentMisses.remove(key) && complete) null else disk.get(key)
                     resolved = resolved.withKnownDetails(previous)
                     if (previous != resolved) disk.set(key, resolved)
                 } catch (error: CancellationException) {

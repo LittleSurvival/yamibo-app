@@ -55,6 +55,7 @@ import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
+import me.thenano.yamibo.yamibo_app.navigation.LocalOpenInAppLink
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.looksLikeSupportedYamiboInAppLink
 import me.thenano.yamibo.yamibo_app.repository.FontRepository
@@ -753,6 +754,7 @@ private fun HtmlBlockRenderer(
             val firstLineIndent = settings.firstLineIndent
             val firstLineIndentChars = settings.firstLineIndentChars
             val navigator = LocalNavigator.current
+            val openInAppLink = LocalOpenInAppLink.current ?: navigator::navigate
             var showLongPressMenu by remember { mutableStateOf<LinkMenuState?>(null) }
             var revealedSpoilerKeys by remember(block.anchorId, block.annotatedString.text) {
                 mutableStateOf(emptySet<String>())
@@ -855,7 +857,7 @@ private fun HtmlBlockRenderer(
                                                     if (link != null) {
                                                         val fullUrl = normalizeYamiboUrl(link.item)
                                                         if (looksLikeSupportedYamiboInAppLink(fullUrl)) {
-                                                            navigator.navigate(IInAppLinkResolvingScreen(fullUrl, linkContext))
+                                                            openInAppLink(IInAppLinkResolvingScreen(fullUrl, linkContext))
                                                         }
                                                     }
                                                 }
@@ -944,7 +946,7 @@ private fun HtmlBlockRenderer(
 
                                 if (menu.canOpenInApp) {
                                     TextButton(onClick = {
-                                        navigator.navigate(IInAppLinkResolvingScreen(fullUrl, linkContext))
+                                        openInAppLink(IInAppLinkResolvingScreen(fullUrl, linkContext))
                                         showLongPressMenu = null
                                     }) { Text(i18n("App 內打開"), color = colors.brownPrimary, fontSize = 16.sp) }
                                 }

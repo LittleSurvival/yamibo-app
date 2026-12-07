@@ -67,6 +67,8 @@ import me.thenano.yamibo.yamibo_app.home.HomePageScreen
 import me.thenano.yamibo.yamibo_app.i18n.AppLocaleProvider
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
+import me.thenano.yamibo.yamibo_app.navigation.LocalOpenInAppLink
+import me.thenano.yamibo.yamibo_app.navigation.rememberOpenInAppLink
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.NavAction
 import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
@@ -272,6 +274,7 @@ fun App() {
         CompositionLocalProvider(
             LocalTextStyle provides rootTextStyle.copy(fontFamily = appFontFamily),
             LocalYamiboColors provides colors,
+            LocalOpenInAppLink provides rememberOpenInAppLink(),
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),

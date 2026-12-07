@@ -260,6 +260,15 @@ class DefaultInAppLinkNavigationRepository(
         )
     }
 
+    override fun plainThreadTarget(url: String, context: InAppLinkContext): InAppLinkTarget.ForumThreadTarget? {
+        val normalized = normalizeYamiboUrl(url)
+        if (!isYamiboUrl(normalized)) return null
+        val path = stripYamiboHost(normalized)
+        if (!isThreadUrl(path) || isFindPostUrl(path) || isForumUrl(path) || extractPostId(path) != null) return null
+        val tid = extractThreadId(path)?.let(::ThreadId) ?: return null
+        return threadTarget(path, tid, context)
+    }
+
     private suspend fun resolveThread(
         pathAndQuery: String,
         fullUrl: String,
@@ -273,13 +282,15 @@ class DefaultInAppLinkNavigationRepository(
             return resolveFindPost(pathAndQuery, fullUrl, context, onProgress)
         }
 
-        val page = extractInt(pathAndQuery, "page") ?: extractDashPage(pathAndQuery) ?: 1
+        return InAppLinkResolveResult.Resolved(threadTarget(pathAndQuery, tid, context))
+    }
+
+    private fun threadTarget(path: String, tid: ThreadId, context: InAppLinkContext): InAppLinkTarget.ForumThreadTarget {
+        val page = extractInt(path, "page") ?: extractDashPage(path) ?: 1
         val targetContext = context.takeIf { it.currentTid == tid }
-        return InAppLinkResolveResult.Resolved(
-            InAppLinkTarget.ForumThreadTarget(
-                tid, targetContext?.currentTitle ?: "Thread ${tid.value}",
-                targetContext?.currentFid ?: threadLinkForumId(pathAndQuery), targetContext?.currentAuthorId, page,
-            ),
+        return InAppLinkTarget.ForumThreadTarget(
+            tid, targetContext?.currentTitle ?: "Thread ${tid.value}",
+            targetContext?.currentFid ?: threadLinkForumId(path), targetContext?.currentAuthorId, page,
         )
     }
 

@@ -46,6 +46,7 @@ import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
+import me.thenano.yamibo.yamibo_app.navigation.LocalOpenInAppLink
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
@@ -85,6 +86,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val rssRepository = LocalRssSearchSubscriptionRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
     val navigator = LocalNavigator.current
+    val openInAppLink = LocalOpenInAppLink.current ?: navigator::navigate
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
@@ -143,7 +145,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
             val looksLikeUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
             if (page == 1 && looksLikeUrl) {
                 state = SearchState.Idle
-                navigator.navigate(IInAppLinkResolvingScreen(trimmed))
+                openInAppLink(IInAppLinkResolvingScreen(trimmed))
                 return@launch
             }
 
