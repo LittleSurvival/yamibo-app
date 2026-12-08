@@ -72,9 +72,9 @@ class DownloadRepositoryImpl(
 ) : DownloadRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deviceKeys = storageProvider.libraryKeys
+    private val storedIndexKey by lazy { deviceKeys.read(DEVICE_INDEX_SLOT)?.toByteString() }
     private val indexKey by lazy {
-        val slot = "device-download-index-v1"
-        (deviceKeys.read(slot) ?: deviceKeys.generate().also { deviceKeys.write(slot, it) }).toByteString()
+        storedIndexKey ?: deviceKeys.generate().also { deviceKeys.write(DEVICE_INDEX_SLOT, it) }.toByteString()
     }
     private val cachedTag = MutableStateFlow<Pair<Int, Long>?>(null)
     private fun tag(owner: Int): Long {
@@ -663,6 +663,14 @@ class DownloadRepositoryImpl(
                     pid.value.toLong()).executeAsOneOrNull()?.toInt()
             }
         }
+
+    suspend fun preloadStoredIndexKey(hasOfflineLibrary: () -> Boolean) {
+        withContext(Dispatchers.IO) {
+            downloadResult<Unit>("preloadStoredIndexKey") {
+                if (hasOfflineLibrary()) storedIndexKey
+            }
+        }
+    }
 
     suspend fun prepareOfflineReader() {
         withContext(Dispatchers.IO) {
@@ -2220,6 +2228,7 @@ private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPag
 })
 
 internal const val DOWNLOAD_QUEUE_TERMINAL_RETENTION_MS: Long = 24L * 60L * 60L * 1000L
+private const val DEVICE_INDEX_SLOT = "device-download-index-v1"
 private const val TAG = "DownloadRepository"
 
 private fun DownloadQueueEntry.preserveQueuedAt(previous: DownloadQueueEntry?): DownloadQueueEntry =

@@ -4,7 +4,7 @@ t=$(mktemp -d)
 d=
 trap 'if [[ -n "$d" ]]; then xcrun simctl shutdown "$d" || :; xcrun simctl delete "$d"; fi; rm -rf "$t"' EXIT
 p="$PWD/.github/scripts/apple-validate/library-latency"
-base=259d2598ae2f2f81ae2346b31d996b502d95a301
+base=${LATENCY_BASE:-259d2598ae2f2f81ae2346b31d996b502d95a301}
 candidate=${LATENCY_CANDIDATE:-HEAD}
 [[ $candidate == HEAD ]] || git fetch --depth=1 origin "$candidate"
 git fetch --depth=1 origin "$base"
@@ -17,6 +17,7 @@ for side in old new; do
  cd "$t/$side"
  if [[ ${LATENCY_VIDEO:-0} == 1 ]]; then python3 "$p/inject.py"; else python3 "$p/inject.py" --stages; fi
  python3 "$p/stages.py"
+ if [[ ${LATENCY_TAIL:-0} == 1 ]]; then python3 "$p/tail.py"; fi
  chmod +x gradlew
  xcodebuild -quiet -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$t/build-$side" ARCHS=arm64 CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER="org.yamibo.latency.$side" build
  )

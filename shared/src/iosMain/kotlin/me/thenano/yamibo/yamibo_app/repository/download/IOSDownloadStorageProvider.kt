@@ -48,6 +48,8 @@ class IOSDownloadStorageProvider(
 
     override val libraryKeys: LibraryKeys = IOSLibraryKeys
 
+    fun hasOfflineLibrary(): Boolean = fileSystem.metadataOrNull(rootDir() / "library")?.isDirectory == true
+
     override suspend fun <T> withTransferFolder(folder: String, exporting: Boolean, block: suspend (OfflineFiles) -> T): T {
         val url = checkNotNull(selectedTransfer.value?.takeIf { it.first == folder }?.second)
         val scoped = url.startAccessingSecurityScopedResource()

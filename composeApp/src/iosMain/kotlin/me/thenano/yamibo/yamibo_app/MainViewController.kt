@@ -255,6 +255,7 @@ fun MainViewController() = ComposeUIViewController {
         appSyncService?.registerLocalSnapshotSource(backupRepository)
     }
     val imageContext = coil3.compose.LocalPlatformContext.current
+    val downloadStorage = remember { IOSDownloadStorageProvider(appSettingsRepository) }
     val downloadRepository = remember {
         DownloadRepositoryImpl(
             settingsStore = rawSettingsStore,
@@ -263,11 +264,15 @@ fun MainViewController() = ComposeUIViewController {
             threadRepository = threadRepository,
             tagRepository = tagRepository,
             rssRepository = rssSearchSubscriptionRepository,
-            storageProvider = IOSDownloadStorageProvider(appSettingsRepository),
+            storageProvider = downloadStorage,
             database = diskCacheFactory.database,
             cacheDirectory = diskCacheFactory.rootCacheDir / "downloads",
             imageFetcher = readerDownloadImageFetcher(imageContext) { cookieStore.load().orEmpty() },
         )
+    }
+    LaunchedEffect(downloadRepository) {
+        androidx.compose.runtime.withFrameNanos { }
+        downloadRepository.preloadStoredIndexKey(downloadStorage::hasOfflineLibrary)
     }
     // Verify the shelf while the explicitly requested offline reader is being composed.
     LaunchedEffect(navigator, downloadRepository) {
