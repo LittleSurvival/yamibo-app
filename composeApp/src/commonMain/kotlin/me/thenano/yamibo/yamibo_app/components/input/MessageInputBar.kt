@@ -14,10 +14,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboPrimaryButton
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+
+@Composable
+internal fun afterKeyboardDismiss(action: () -> Unit = {}): () -> Unit {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        action()
+    }
+}
 
 /**
  * Bottom input bar for chat/comment style message submission.

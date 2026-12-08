@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.forum.search
 
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
@@ -22,7 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.font.FontWeight
@@ -89,8 +95,19 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appSettingsRepository = LocalAppSettingsRepository.current
+    val dismissKeyboard = afterKeyboardDismiss()
     val focusRequester = remember { FocusRequester() }
     var searchFieldPlaced by remember { mutableStateOf(false) }
+    var searchFieldFocused by remember { mutableStateOf(false) }
+
+    val dismissKeyboardOnScroll = remember(dismissKeyboard) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (searchFieldFocused && source == NestedScrollSource.UserInput) dismissKeyboard()
+                return Offset.Zero
+            }
+        }
+    }
 
     var query by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<SearchState>(SearchState.Idle) }
@@ -111,6 +128,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val favoriteAddDownloadPromptEnabled = appSettingsRepository.favoriteAddDownloadPromptEnabled.state()
 
     fun navigateThread(thread: ThreadSummary) {
+        dismissKeyboard()
         val board = thread.fid ?: thread.tag?.let(YamiboForum::toForumId) ?: fid
         val neighbors = (state as? SearchState.Success)?.page?.threads.orEmpty().filter {
             (it.fid ?: it.tag?.let(YamiboForum::toForumId) ?: fid) == board
@@ -127,6 +145,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     }
 
     fun doSearch(page: Int = 1, recordHistory: Boolean = false) {
+        dismissKeyboard()
         if (searchJob?.isActive == true) return
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
@@ -276,7 +295,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { if (!restorePreviousSearchPage()) navigator.pop() }) {
+                    IconButton(onClick = afterKeyboardDismiss { if (!restorePreviousSearchPage()) navigator.pop() }) {
                         Text(NavigationBackSymbol, color = Color.White, fontSize = 20.sp)
                     }
                     OutlinedTextField(
@@ -286,6 +305,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                             .weight(1f)
                             .onPlaced { searchFieldPlaced = true }
                             .focusProperties { canFocus = searchFieldPlaced }
+                            .onFocusChanged { searchFieldFocused = it.isFocused }
                             .focusRequester(focusRequester),
                         placeholder = {
                             Text(
@@ -329,6 +349,9 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
 
             AnimatedContent(
                 targetState = state,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .nestedScroll(dismissKeyboardOnScroll)
+                    .pointerInput(dismissKeyboard) { detectTapGestures { dismissKeyboard() } },
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
                 label = "search_screen_content",
             ) { currentState ->
@@ -341,6 +364,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                         onThreadClick = ::navigateThread,
                         onPageChange = { doSearch(it, recordHistory = true) },
                         onSaveAsRss = {
+                            dismissKeyboard()
                             val keyword = query.trim()
                             val currentState = state as? SearchState.Success
                             if (currentState == null) {
@@ -352,6 +376,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                             }
                         },
                         onSaveAsRssLongPress = {
+                            dismissKeyboard()
                             val keyword = query.trim()
                             val currentState = state as? SearchState.Success
                             if (currentState == null) {

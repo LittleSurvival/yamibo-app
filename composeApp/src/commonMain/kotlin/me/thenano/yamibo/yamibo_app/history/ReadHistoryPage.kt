@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.history
 
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
@@ -516,8 +517,8 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                 PageMode.Search -> SearchTopBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    onSearch = { scope.launch { doSearch(searchQuery) } },
-                    onBack = {
+                    onSearch = afterKeyboardDismiss { scope.launch { doSearch(searchQuery) } },
+                    onBack = afterKeyboardDismiss {
                         searchQuery = ""
                         mode = PageMode.Normal
                         scope.launch { loadPage(1) }
