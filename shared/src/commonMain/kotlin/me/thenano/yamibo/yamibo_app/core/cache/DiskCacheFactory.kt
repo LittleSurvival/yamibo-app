@@ -285,14 +285,45 @@ class DiskCacheImpl<T : Any>(
 ) : DiskCache<T> {
 
     private val queries = database.diskCacheEntryQueries
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lruMutex = Mutex()
     private val namespaceDir = rootCacheDir / namespace
     
     private data class MemoryEntry<T>(val value: T, val createdAt: Long)
-    private val memoryCache = mutableMapOf<String, MemoryEntry<T>>()
+    private val memoryCache = MutableStateFlow<Map<String, MemoryEntry<T>>>(emptyMap())
 
     @PublishedApi
-    internal fun clearMemory() = memoryCache.clear()
+    internal fun clearMemory() {
+        memoryCache.value = emptyMap()
+    }
+
+    private fun putMemoryEntry(key: String, entry: MemoryEntry<T>) {
+        memoryCache.update { current ->
+            val updated = LinkedHashMap(current)
+            updated.remove(key)
+            updated[key] = entry
+            while (updated.size > maxSize) {
+                updated.keys.firstOrNull()?.let { updated.remove(it) } ?: break
+            }
+            updated
+        }
+    }
+
+    private fun removeMemoryEntry(key: String) {
+        memoryCache.update { current ->
+            if (key !in current) return@update current
+            LinkedHashMap(current).apply { remove(key) }
+        }
+    }
+
+    private fun removeMemoryEntriesByPrefix(prefix: String) {
+        memoryCache.update { current ->
+            if (current.keys.none { it.startsWith(prefix) }) return@update current
+            LinkedHashMap(current).apply {
+                keys.filter { it.startsWith(prefix) }.forEach { remove(it) }
+            }
+        }
+    }
 
     init {
         if (serializer != null) {
@@ -310,11 +341,7 @@ class DiskCacheImpl<T : Any>(
         val now = getTimeMillis()
         
         // L1 Cache
-        memoryCache.remove(key) // Ensure it moves to end of LinkedHashMap iteration order if already exists
-        memoryCache[key] = MemoryEntry(value, now)
-        if (memoryCache.size > maxSize) {
-            memoryCache.keys.firstOrNull()?.let { memoryCache.remove(it) }
-        }
+        putMemoryEntry(key, MemoryEntry(value, now))
 
         if (serializer == null) return
 
@@ -364,15 +391,14 @@ class DiskCacheImpl<T : Any>(
         val now = getTimeMillis()
         
         // Try L1 Memory Cache
-        val memEntry = memoryCache[key]
+        val memEntry = memoryCache.value[key]
         if (memEntry != null) {
             if (expirationMs != null && now - memEntry.createdAt > expirationMs) {
                 remove(key) // clear from both mem and disk
                 return null
             }
             // Update LRU position
-            memoryCache.remove(key)
-            memoryCache[key] = memEntry
+            putMemoryEntry(key, memEntry)
             return memEntry.value
         }
 
@@ -425,10 +451,7 @@ class DiskCacheImpl<T : Any>(
         return try {
             val decoded = json.decodeFromString(serializer, jsonString)
             // Populate L1 cache
-            memoryCache[key] = MemoryEntry(decoded, entry.createdAt)
-            if (memoryCache.size > maxSize) {
-                memoryCache.keys.firstOrNull()?.let { memoryCache.remove(it) }
-            }
+            putMemoryEntry(key, MemoryEntry(decoded, entry.createdAt))
             decoded
         } catch (e: Exception) {
             Logger.w("DiskCacheImpl", "Failed to decode cache value namespace=$namespace key=$key", e)
@@ -438,7 +461,7 @@ class DiskCacheImpl<T : Any>(
     }
 
     override fun remove(key: String) {
-        memoryCache.remove(key)
+        removeMemoryEntry(key)
         if (serializer == null) return
         try {
             if (removeIndex == null) queries.delete(namespace, key)
@@ -453,8 +476,7 @@ class DiskCacheImpl<T : Any>(
     }
 
     override fun removeByPrefix(prefix: String) {
-        val memMatching = memoryCache.keys.filter { it.startsWith(prefix) }
-        memMatching.forEach { memoryCache.remove(it) }
+        removeMemoryEntriesByPrefix(prefix)
         
         if (serializer == null) return
         try {
@@ -478,7 +500,7 @@ class DiskCacheImpl<T : Any>(
     }
 
     override fun clear() {
-        memoryCache.clear()
+        clearMemory()
         if (serializer == null) return
         try {
             if (removeIndex == null) queries.clearNamespace(namespace)
@@ -498,6 +520,7 @@ class DiskCacheImpl<T : Any>(
     private fun maintainLRU() {
         if (serializer == null) return
         scope.launch {
+            if (!lruMutex.tryLock()) return@launch
             try {
                 val targets = queries.getLRUTargets(namespace, maxSize.toLong()).executeAsList()
                 if (targets.isNotEmpty()) {
@@ -508,6 +531,8 @@ class DiskCacheImpl<T : Any>(
                 }
             } catch (e: Exception) {
                 Logger.w("DiskCacheImpl", "Failed to maintain LRU namespace=$namespace", e)
+            } finally {
+                lruMutex.unlock()
             }
         }
     }
