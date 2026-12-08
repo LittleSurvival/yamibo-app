@@ -2,6 +2,9 @@ package me.thenano.yamibo.yamibo_app.repository.download
 
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.*
 import io.github.littlesurvival.dto.page.*
@@ -9,6 +12,8 @@ import io.github.littlesurvival.dto.value.*
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -66,11 +71,24 @@ class ReaderDownloadLifecycleTest {
             timeCreate = TimeInfo("", null, 0), contentHtml = urls.joinToString("") { "<img src='$it'>" },
             images = urls.map { PostImage(it, "") }, tags = Tags(), poll = null)))
 
+    private val indexSlot = "device-download-index-v1"
+    private val indexReads = AtomicInteger()
+    private val generatedKeys = AtomicInteger()
+    private var beforeIndexRead: () -> Unit = {}
     private val privateKeys = object : LibraryKeys {
         val values = ConcurrentHashMap<String, ByteArray>()
-        override fun read(id:String) = values[id]
+        override fun read(id: String): ByteArray? {
+            if (id == indexSlot) {
+                indexReads.incrementAndGet()
+                beforeIndexRead()
+            }
+            return values[id]
+        }
         override fun write(id:String,key:ByteArray){values[id]=key}
-        override fun generate()=ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        override fun generate() = ByteArray(32).also {
+            generatedKeys.incrementAndGet()
+            java.security.SecureRandom().nextBytes(it)
+        }
     }
     @Volatile private var queueEntries:List<DownloadQueueEntry> = emptyList()
     private val opens=java.util.concurrent.atomic.AtomicInteger()
@@ -105,7 +123,7 @@ class ReaderDownloadLifecycleTest {
             return files.open(storage,path)
         }
     }
-    private fun repository(): DownloadRepositoryImpl {
+    private fun repository(readQueue: () -> List<DownloadQueueEntry> = { queueEntries }): DownloadRepositoryImpl {
         val storage = mock<DownloadStorageProvider> { name, args -> when (name) {
             "getStorageKey", "getSelectedFolderLabel" -> "fixture"
             "getLibraryKeys" -> privateKeys
@@ -124,7 +142,7 @@ class ReaderDownloadLifecycleTest {
             }
             "listTagMangaManifests" -> listOfNotNull(imageOnly)
             "listRssMangaManifests" -> emptyList<Any>()
-            "readQueue" -> queueEntries
+            "readQueue" -> readQueue()
             "readThreadPage" -> storedBytes.takeIf { args[0] == key }
             "readPageRecord" -> {
                 pageOpens++
@@ -402,6 +420,87 @@ class ReaderDownloadLifecycleTest {
     }
 
     @Test fun oneCatalogOpenAcrossRepeatedReads() = catalogLifecycle(false)
+
+    @Test fun preloadingWithoutOfflineFolderSkipsDeviceKeyRead() = runBlocking<Unit> {
+        val repo = repository()
+        repo.preloadStoredIndexKey { false }
+        assertEquals(0, indexReads.get())
+        assertEquals(0, generatedKeys.get())
+        assertTrue(privateKeys.values.isEmpty())
+    }
+
+    @Test fun preloadingMissingKeyLeavesCreationToFirstIndexUse() = runBlocking<Unit> {
+        val repo = repository()
+        repo.preloadStoredIndexKey { true }
+        assertEquals(1, indexReads.get())
+        assertEquals(0, generatedKeys.get())
+        assertTrue(privateKeys.values.isEmpty())
+
+        assertNull(repo.getDownloadedPage(key))
+        assertNotNull(privateKeys.values[indexSlot])
+        assertEquals(2, indexReads.get())
+    }
+
+    @Test fun foregroundReadUsesKeyProvisionedByAnotherRepositoryAfterPreloadMiss() = runBlocking<Unit> {
+        val cold = repository { emptyList() }
+        cold.preloadStoredIndexKey { true }
+        assertTrue(privateKeys.values.isEmpty())
+
+        populated()
+        val provisioned = privateKeys.values.getValue(indexSlot).copyOf()
+        val generations = generatedKeys.get()
+        readable(cold)
+        assertContentEquals(provisioned, privateKeys.values[indexSlot])
+        assertEquals(generations, generatedKeys.get())
+    }
+
+    @Test fun firstReaderUseRetriesFailedKeyPreload() = runBlocking<Unit> {
+        populated()
+        val existing = privateKeys.values.getValue(indexSlot).copyOf()
+        val cold = repository { emptyList() }
+        indexReads.set(0)
+        beforeIndexRead = { throw java.io.IOException("key store temporarily unavailable") }
+        cold.preloadStoredIndexKey { true }
+        assertEquals(1, indexReads.get())
+
+        beforeIndexRead = {}
+        readable(cold)
+        assertEquals(2, indexReads.get())
+        assertContentEquals(existing, privateKeys.values[indexSlot])
+    }
+
+    @Test fun activeReaderAndPreloadShareOneKeyReadAcrossAccountChanges() = runBlocking<Unit> {
+        populated()
+        val cold = repository { emptyList() }
+        indexReads.set(0)
+        val readStarted = CountDownLatch(1)
+        val preloadStarted = CountDownLatch(1)
+        val releaseRead = CountDownLatch(1)
+        beforeIndexRead = {
+            readStarted.countDown()
+            check(releaseRead.await(10, TimeUnit.SECONDS))
+        }
+        val reader = async(Dispatchers.IO) { cold.getDownloadedPage(key) }
+        val preload = try {
+            assertTrue(readStarted.await(5, TimeUnit.SECONDS))
+            launch(Dispatchers.IO) {
+                cold.preloadStoredIndexKey {
+                    preloadStarted.countDown()
+                    true
+                }
+            }.also { assertTrue(preloadStarted.await(5, TimeUnit.SECONDS)) }
+        } finally {
+            releaseRead.countDown()
+        }
+        preload.join()
+        val image = assertNotNull(reader.await()).posts.single().images.first()
+        owner = 8
+        assertNull(cold.getDownloadedPage(key))
+        assertFails { cold.openArchivedImage(image.url) }
+        owner = 7
+        readable(cold)
+        assertEquals(1, indexReads.get())
+    }
 
     @Test fun preparingDuringFirstReadSharesCatalogAndRespectsAccountChanges() = catalogLifecycle(true)
 
