@@ -35,7 +35,7 @@ library.write_text(s, encoding="utf8")
 repo = library.with_name("DownloadRepositoryImpl.kt")
 s = repo.read_text(encoding="utf8")
 if 'private val indexKey by lazy' in s:
-    match = 'deviceKeys.read(DEVICE_INDEX_SLOT)' if 'private val storedIndexKey by lazy' in s else 'deviceKeys.read(slot)'
+    match = 'deviceKeys.read(DEVICE_INDEX_SLOT)' if 'deviceKeys.read(DEVICE_INDEX_SLOT)' in s else 'deviceKeys.read(slot)'
     s = edit(s, match, 'run { ' + mark("deviceKeyBegin") + '; ' + match + '.also { ' + mark("deviceKeyEnd") + ' } }')
     match = '        migratedIndex\n        return tag(owner)'
     s = edit(s, match, '        ' + mark("migrationBegin") + '\n        migratedIndex\n        ' + mark("migrationEnd") + '\n        return tag(owner)')

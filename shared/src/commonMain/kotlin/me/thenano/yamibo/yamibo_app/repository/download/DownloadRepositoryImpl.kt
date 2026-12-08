@@ -72,9 +72,12 @@ class DownloadRepositoryImpl(
 ) : DownloadRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deviceKeys = storageProvider.libraryKeys
-    private val storedIndexKey by lazy { deviceKeys.read(DEVICE_INDEX_SLOT)?.toByteString() }
+    private fun readIndexKey() = deviceKeys.read(DEVICE_INDEX_SLOT)?.toByteString()
+    private val storedIndexKey = lazy { readIndexKey() }
     private val indexKey by lazy {
-        storedIndexKey ?: deviceKeys.generate().also { deviceKeys.write(DEVICE_INDEX_SLOT, it) }.toByteString()
+        // Another scene may have created the key since a speculative read found an empty slot.
+        val existing = if (storedIndexKey.isInitialized()) storedIndexKey.value ?: readIndexKey() else storedIndexKey.value
+        existing ?: deviceKeys.generate().also { deviceKeys.write(DEVICE_INDEX_SLOT, it) }.toByteString()
     }
     private val cachedTag = MutableStateFlow<Pair<Int, Long>?>(null)
     private fun tag(owner: Int): Long {
@@ -667,7 +670,7 @@ class DownloadRepositoryImpl(
     suspend fun preloadStoredIndexKey(hasOfflineLibrary: () -> Boolean) {
         withContext(Dispatchers.IO) {
             downloadResult<Unit>("preloadStoredIndexKey") {
-                if (hasOfflineLibrary()) storedIndexKey
+                if (hasOfflineLibrary()) storedIndexKey.value
             }
         }
     }
