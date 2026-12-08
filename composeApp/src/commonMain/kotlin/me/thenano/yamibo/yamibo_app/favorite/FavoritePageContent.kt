@@ -1,5 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.favorite
 
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -115,8 +116,8 @@ internal fun FavoritePageContent(
                 FavoriteSearchTopBar(
                     query = searchQuery,
                     onQueryChange = onSearchQueryChange,
-                    onSearch = onSearchSubmit,
-                    onBack = onExitSearch,
+                    onSearch = afterKeyboardDismiss(onSearchSubmit),
+                    onBack = afterKeyboardDismiss(onExitSearch),
                 )
             }
             FavoritePageMode.Select -> {

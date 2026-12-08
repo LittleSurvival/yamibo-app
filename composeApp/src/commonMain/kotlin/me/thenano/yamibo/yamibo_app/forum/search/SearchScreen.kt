@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.forum.search
 
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
@@ -30,8 +31,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -96,23 +95,15 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appSettingsRepository = LocalAppSettingsRepository.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = afterKeyboardDismiss()
     val focusRequester = remember { FocusRequester() }
     var searchFieldPlaced by remember { mutableStateOf(false) }
     var searchFieldFocused by remember { mutableStateOf(false) }
 
-    fun dismissKeyboard() {
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-    }
-
-    val dismissKeyboardOnScroll = remember(focusManager, keyboardController) {
+    val dismissKeyboardOnScroll = remember(dismissKeyboard) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && searchFieldFocused) {
-                    dismissKeyboard()
-                }
+                if (searchFieldFocused && source == NestedScrollSource.UserInput) dismissKeyboard()
                 return Offset.Zero
             }
         }
@@ -304,10 +295,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = {
-                        dismissKeyboard()
-                        if (!restorePreviousSearchPage()) navigator.pop()
-                    }) {
+                    IconButton(onClick = afterKeyboardDismiss { if (!restorePreviousSearchPage()) navigator.pop() }) {
                         Text(NavigationBackSymbol, color = Color.White, fontSize = 20.sp)
                     }
                     OutlinedTextField(
@@ -361,13 +349,9 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
 
             AnimatedContent(
                 targetState = state,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth()
                     .nestedScroll(dismissKeyboardOnScroll)
-                    .pointerInput(focusManager, keyboardController) {
-                        detectTapGestures(onTap = { dismissKeyboard() })
-                    },
+                    .pointerInput(dismissKeyboard) { detectTapGestures { dismissKeyboard() } },
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
                 label = "search_screen_content",
             ) { currentState ->

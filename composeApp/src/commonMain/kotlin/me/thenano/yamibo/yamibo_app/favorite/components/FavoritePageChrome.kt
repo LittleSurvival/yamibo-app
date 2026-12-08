@@ -22,8 +22,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -236,20 +234,7 @@ fun FavoriteSearchTopBar(
     onBack: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     var textFieldPlaced by remember { mutableStateOf(false) }
-
-    fun dismissKeyboard() {
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-    }
-
-    fun submitSearch() {
-        dismissKeyboard()
-        onSearch()
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -257,10 +242,7 @@ fun FavoriteSearchTopBar(
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = {
-            dismissKeyboard()
-            onBack()
-        }) {
+        IconButton(onClick = onBack) {
             Text(NavigationBackSymbol, color = colors.textStrong, fontSize = 18.sp)
         }
         OutlinedTextField(
@@ -275,7 +257,7 @@ fun FavoriteSearchTopBar(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = colors.textDark,
                 unfocusedTextColor = colors.textDark,
@@ -289,7 +271,7 @@ fun FavoriteSearchTopBar(
             textStyle = TextStyle(fontSize = 15.sp),
         )
         Spacer(Modifier.width(6.dp))
-        Surface(onClick = ::submitSearch, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = colors.brownDeep) {
+        Surface(onClick = onSearch, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = colors.brownDeep) {
             Text(
                 text = i18n("搜尋"),
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

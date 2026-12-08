@@ -15,8 +15,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -48,20 +46,7 @@ internal fun SearchTopBar(
     focusRequester: FocusRequester,
 ) {
     val colors = YamiboTheme.colors
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     var textFieldPlaced by remember { mutableStateOf(false) }
-
-    fun dismissKeyboard() {
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-    }
-
-    fun submitSearch() {
-        dismissKeyboard()
-        onSearch()
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -69,10 +54,7 @@ internal fun SearchTopBar(
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = {
-            dismissKeyboard()
-            onBack()
-        }) { Text(NavigationBackSymbol, color = colors.textStrong, fontSize = 18.sp) }
+        IconButton(onClick = onBack) { Text(NavigationBackSymbol, color = colors.textStrong, fontSize = 18.sp) }
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -84,7 +66,7 @@ internal fun SearchTopBar(
             placeholder = { Text(i18n("搜尋標題..."), color = colors.textDark.copy(alpha = 0.4f), fontSize = 15.sp) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = colors.textDark,
                 unfocusedTextColor = colors.textDark,
@@ -98,7 +80,7 @@ internal fun SearchTopBar(
             textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
         )
         Spacer(Modifier.width(6.dp))
-        Surface(onClick = ::submitSearch, shape = RoundedCornerShape(12.dp), color = colors.brownDeep) {
+        Surface(onClick = onSearch, shape = RoundedCornerShape(12.dp), color = colors.brownDeep) {
             Text(
                 text = i18n("搜尋"),
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
