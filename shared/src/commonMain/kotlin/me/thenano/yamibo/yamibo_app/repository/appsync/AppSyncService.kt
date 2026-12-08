@@ -513,22 +513,38 @@ class AppSyncService(
 
     suspend fun refresh(forceDiscovery: Boolean = false): AppSyncServiceStatus {
         val binding = currentAccountBinding() ?: return pausedAuth("foreground_refresh")
-        val installation = store.installation()
-        return when {
-            installation == null || installation.accountBinding != binding ->
-                bootstrapForForeground(binding)
-            installation.state.blocksRegularSync() ->
-                statusFor(
-                    AppSyncInstallationState.Quarantined,
-                    "同步資料已隔離；重新檢查不會修改本機資料",
-                    AppSyncStatusMessage.QuarantinedRefresh,
-                )
-            installation.state.requiresBootstrapForSync() ->
-                bootstrapForForeground(binding)
-            else -> {
-                resumeRetryableInstallation(installation.state)
-                synchronize(binding, forceDiscovery, trigger = "foreground_refresh")
+        return try {
+            val installation = store.installation()
+            when {
+                installation == null || installation.accountBinding != binding ->
+                    bootstrapForForeground(binding)
+                installation.state.blocksRegularSync() ->
+                    statusFor(
+                        AppSyncInstallationState.Quarantined,
+                        "同步資料已隔離；重新檢查不會修改本機資料",
+                        AppSyncStatusMessage.QuarantinedRefresh,
+                    )
+                installation.state.requiresBootstrapForSync() ->
+                    bootstrapForForeground(binding)
+                else -> {
+                    resumeRetryableInstallation(installation.state)
+                    synchronize(binding, forceDiscovery, trigger = "foreground_refresh")
+                }
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Logger.e(
+                APPSYNC_LOG_TAG,
+                "Foreground refresh crashed; pending operations were preserved",
+                error,
+            )
+            statusFor(
+                requireNotNull(store.installation()).state,
+                "同步發生未預期錯誤，已保留待同步操作並排定重試",
+                AppSyncStatusMessage.UnexpectedFailure,
+                AppSyncServicePhase.RetryPending,
+            ).also { mutableStatus.value = it }
         }
     }
 
@@ -996,7 +1012,20 @@ class AppSyncService(
         if (result is OperationSyncResult.Converged) {
             authRepository.currentUser()?.formHash?.let { formHash ->
                 if (localSnapshotSource != null) {
-                    checkpointResult = checkpointCoordinator.createIfNeeded(binding, formHash)
+                    checkpointResult = try {
+                        checkpointCoordinator.createIfNeeded(binding, formHash)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        Logger.e(
+                            APPSYNC_LOG_TAG,
+                            "Checkpoint creation failed unexpectedly; keeping converged sync state",
+                            error,
+                        )
+                        CheckpointCreationResult.RetryableFailure(
+                            "Checkpoint creation failed: ${error.message ?: error::class.simpleName}",
+                        )
+                    }
                 }
                 if (
                     checkpointResult !is CheckpointCreationResult.StoragePressure &&

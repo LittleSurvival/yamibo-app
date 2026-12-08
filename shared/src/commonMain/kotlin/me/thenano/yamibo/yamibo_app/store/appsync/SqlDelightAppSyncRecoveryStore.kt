@@ -88,6 +88,20 @@ internal class SqlDelightAppSyncRecoveryStore(
                     queries.deleteRecoveryShadowOperations(existing.sessionId)
                     queries.deleteCompletedRecoverySession(existing.sessionId)
                 }
+            } else if (
+                mode == AppSyncRecoveryMode.SegmentedCheckpoint &&
+                existing.mode == AppSyncRecoveryMode.SegmentedCheckpoint &&
+                !existing.indexCommitted &&
+                existing.replacementFingerprint != replacementFingerprint
+            ) {
+                // Local state advanced before the previous checkpoint root was committed to the
+                // Index. Replace the uncommitted checkpoint session so the newer checkpoint can
+                // proceed; any previously uploaded segments remain unreachable for orphan cleanup.
+                db.transaction {
+                    queries.deleteRecoverySegmentWrites(existing.sessionId)
+                    queries.deleteRecoveryShadowOperations(existing.sessionId)
+                    queries.deleteRecoverySession(existing.sessionId)
+                }
             } else {
                 require(existing.phase != AppSyncRecoveryPhase.NeedsAttention) {
                     "A recovery session requiring attention already exists for this account"

@@ -826,10 +826,30 @@ internal class YamiboAppSyncJournalRemote(
                 checkpointCodec.encode(payload).length,
                 AppSyncPayloadBudget.DEFAULT_TARGET_CHARS,
             )
+        val checkpointFingerprint = stableAppSyncFingerprint(payload.checkpointId)
+        val expectedReplacementFingerprint = stableAppSyncFingerprint(
+            "${payload.checkpointId}|$checkpointFingerprint",
+        )
+        durableStore.recoverySession(payload.accountBinding)?.let { existing ->
+            if (existing.phase != me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Completed) {
+                val incompatibleMode = existing.mode !=
+                    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryMode.SegmentedCheckpoint
+                val needsAttention = existing.phase ==
+                    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.NeedsAttention
+                val committedDifferentCheckpoint = existing.indexCommitted &&
+                    existing.replacementFingerprint != expectedReplacementFingerprint
+                if (incompatibleMode || needsAttention || committedDifferentCheckpoint) {
+                    return AppSyncCheckpointPublishResult.Unknown(
+                        "Deferring segmented checkpoint while another recovery session is active " +
+                            "(mode=${existing.mode.name}, phase=${existing.phase.name})",
+                    )
+                }
+            }
+        }
         val session = durableStore.createOrResumeSegmentedCheckpoint(
             accountBinding = payload.accountBinding,
             checkpointId = payload.checkpointId,
-            payloadFingerprint = stableAppSyncFingerprint(payload.checkpointId),
+            payloadFingerprint = checkpointFingerprint,
             nowEpochMillis = nowMillis(),
         )
         val stablePayload = payload.forSegmentedSession(session.createdAtEpochMillis)
