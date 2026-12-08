@@ -80,3 +80,19 @@ DELETE FROM OfflineImageUse WHERE storage = ? AND owner = ?;
 
 canonicalPageItems:
 SELECT item FROM ReaderDownloadPage WHERE storage = ? AND owner = ? AND instr(item, '/') > 0;
+
+pendingDownloadOwners:
+SELECT owner FROM DownloadOwnerMigration;
+
+replaceDownloadOwner {
+    UPDATE ReaderDownloadFloor SET item = CAST(:tag AS TEXT) || substr(item, instr(item, '/')) WHERE item LIKE CAST(:previous AS TEXT) || '/%';
+    UPDATE ReaderDownloadPage SET item = CAST(:tag AS TEXT) || substr(item, instr(item, '/')) WHERE item LIKE CAST(:previous AS TEXT) || '/%';
+    UPDATE ReaderDownloadImage SET item = CAST(:tag AS TEXT) || substr(item, instr(item, '/')) WHERE item LIKE CAST(:previous AS TEXT) || '/%';
+    UPDATE ReaderDownloadPage SET owner = :tag WHERE owner = :previous;
+    UPDATE ReaderDownloadImage SET owner = :tag WHERE owner = :previous;
+    UPDATE OfflineImageAlias SET owner = :tag WHERE owner = :previous;
+    UPDATE OfflineLibraryDirty SET owner = :tag WHERE owner = :previous;
+    UPDATE OfflineImageUse SET owner = :tag WHERE owner = :previous;
+    UPDATE OfflineInventory SET owner = :tag WHERE owner = :previous;
+    DELETE FROM DownloadOwnerMigration WHERE owner = :previous;
+}

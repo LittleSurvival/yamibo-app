@@ -13,7 +13,7 @@ class AndroidUserStore(context: Context) : UserStore {
 
     @SuppressLint("UseKtx")
     override fun save(userInfo: ProfilePage) {
-        if (prefs.getInt("uid", -1) != userInfo.uid.value) UserStore.accountChanged()
+        val changed = prefs.getInt("uid", -1) != userInfo.uid.value
         prefs.edit().apply {
             putInt("uid", userInfo.uid.value)
             putString("username", userInfo.username)
@@ -31,7 +31,10 @@ class AndroidUserStore(context: Context) : UserStore {
             putString("formHash", userInfo.formHash?.value)
             apply()
         }
+        if (changed) UserStore.accountChanged()
     }
+
+    fun currentUid(): Int = prefs.getInt("uid", 0).coerceAtLeast(0)
 
     override fun load(): ProfilePage? =
         with(prefs) {
@@ -72,7 +75,8 @@ class AndroidUserStore(context: Context) : UserStore {
 
     @SuppressLint("UseKtx")
     override fun clear() {
-        if (prefs.contains("uid")) UserStore.accountChanged()
+        val changed = prefs.contains("uid")
         prefs.edit().clear().apply()
+        if (changed) UserStore.accountChanged()
     }
 }

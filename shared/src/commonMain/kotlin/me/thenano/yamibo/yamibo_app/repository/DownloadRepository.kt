@@ -8,6 +8,8 @@ import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadLibraryExport
+import me.thenano.yamibo.yamibo_app.repository.download.DailyDownloadQuota
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueSummary
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
@@ -24,6 +26,11 @@ import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadManife
 
 interface DownloadRepository {
     val queue: StateFlow<List<DownloadQueueEntry>>
+    val dailyQuota: StateFlow<DailyDownloadQuota>
+    suspend fun refreshDailyQuota()
+    suspend fun exportDownloadLibrary(): DownloadLibraryExport
+    suspend fun copyDownloadLibrary(folder: String): Int
+    suspend fun importDownloadLibrary(folder: String, recoveryCode: String): Int
 
     suspend fun openArchivedImage(uri: String): okio.Source
     suspend fun archivedImageSource(uri: String): String?
