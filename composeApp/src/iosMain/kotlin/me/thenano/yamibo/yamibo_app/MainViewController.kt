@@ -287,13 +287,13 @@ fun MainViewController() = ComposeUIViewController {
     val readHistoryRepository = remember {
         appSyncService.readHistoryRepository(IOSReadHistoryRepository(appDatabase))
     }
-    val chapterStateRepository = remember { IOSLocalChapterStateRepository(dbFactory) }
+    val chapterStateRepository = remember { IOSLocalChapterStateRepository(appDatabase) }
     val contentCoverRepository = remember {
-        ContentCoverRepositoryImpl(Database(dbFactory.createDriver()))
+        ContentCoverRepositoryImpl(appDatabase)
     }
     val signRepository = remember {
         IOSSignRepository(
-            dbFactory = dbFactory,
+            db = appDatabase,
             authRepository = authRepository,
             appSettingsRepository = appSettingsRepository,
             yamiboClient = yamiboClient,

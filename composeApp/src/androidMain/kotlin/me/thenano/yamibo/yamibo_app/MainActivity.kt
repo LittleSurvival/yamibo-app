@@ -239,7 +239,7 @@ class MainActivity : ComponentActivity() {
             val favoriteRepository = remember { appSyncService.favoriteStoreRepository(appDatabase) }
             val detailNoteRepository = remember { appSyncService.detailNoteRepository(appDatabase) }
             val bookMarkRepository = remember { appSyncService.bookMarkRepository(appDatabase) }
-            val chapterStateRepository = remember { AndroidLocalChapterStateRepository(dbFactory) }
+            val chapterStateRepository = remember { AndroidLocalChapterStateRepository(appDatabase) }
             val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
             val favoriteSyncRepository = remember {
                 FavoriteSyncRepositoryImpl(
@@ -369,11 +369,11 @@ class MainActivity : ComponentActivity() {
                 appSyncService.readHistoryRepository(AndroidReadHistoryRepository(appDatabase))
             }
             val contentCoverRepository = remember {
-                ContentCoverRepositoryImpl(Database(dbFactory.createDriver()))
+                ContentCoverRepositoryImpl(appDatabase)
             }
             val signRepository = remember {
                 AndroidSignRepository(
-                    dbFactory = dbFactory,
+                    db = appDatabase,
                     authRepository = authRepository,
                     appSettingsRepository = appSettingsRepository,
                     yamiboClient = yamiboClient,

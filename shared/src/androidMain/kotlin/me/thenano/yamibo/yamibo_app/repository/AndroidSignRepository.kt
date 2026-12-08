@@ -8,13 +8,25 @@ import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 
 class AndroidSignRepository(
-    dbFactory: DatabaseFactory,
+    db: Database,
     authRepository: AuthRepository,
     appSettingsRepository: AppSettingsRepository,
     yamiboClient: YamiboClient,
 ) : SignRepository by SignRepositoryImpl(
-    signStatusStore = DatabaseSignStatusStore(Database(dbFactory.createDriver())),
+    signStatusStore = DatabaseSignStatusStore(db),
     authRepository = authRepository,
     appSettingsRepository = appSettingsRepository,
     yamiboClient = yamiboClient,
-)
+) {
+    constructor(
+        dbFactory: DatabaseFactory,
+        authRepository: AuthRepository,
+        appSettingsRepository: AppSettingsRepository,
+        yamiboClient: YamiboClient,
+    ) : this(
+        db = Database(dbFactory.createDriver()),
+        authRepository = authRepository,
+        appSettingsRepository = appSettingsRepository,
+        yamiboClient = yamiboClient,
+    )
+}
