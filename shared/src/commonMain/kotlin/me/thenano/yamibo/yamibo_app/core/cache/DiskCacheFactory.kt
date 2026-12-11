@@ -4,7 +4,10 @@ import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import io.ktor.util.date.*
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -286,42 +289,21 @@ class DiskCacheImpl<T : Any>(
 
     private val queries = database.diskCacheEntryQueries
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lruMutex = Mutex()
+    private val trimRequests = Channel<Unit>(Channel.CONFLATED)
     private val namespaceDir = rootCacheDir / namespace
     
     private data class MemoryEntry<T>(val value: T, val createdAt: Long)
-    private val memoryCache = MutableStateFlow<Map<String, MemoryEntry<T>>>(emptyMap())
+    private val memoryLock = SynchronizedObject()
+    private val memoryCache = LinkedHashMap<String, MemoryEntry<T>>()
 
     @PublishedApi
-    internal fun clearMemory() {
-        memoryCache.value = emptyMap()
-    }
+    internal fun clearMemory() = synchronized(memoryLock) { memoryCache.clear() }
 
     private fun putMemoryEntry(key: String, entry: MemoryEntry<T>) {
-        memoryCache.update { current ->
-            val updated = LinkedHashMap(current)
-            updated.remove(key)
-            updated[key] = entry
-            while (updated.size > maxSize) {
-                updated.keys.firstOrNull()?.let { updated.remove(it) } ?: break
-            }
-            updated
-        }
-    }
-
-    private fun removeMemoryEntry(key: String) {
-        memoryCache.update { current ->
-            if (key !in current) return@update current
-            LinkedHashMap(current).apply { remove(key) }
-        }
-    }
-
-    private fun removeMemoryEntriesByPrefix(prefix: String) {
-        memoryCache.update { current ->
-            if (current.keys.none { it.startsWith(prefix) }) return@update current
-            LinkedHashMap(current).apply {
-                keys.filter { it.startsWith(prefix) }.forEach { remove(it) }
-            }
+        synchronized(memoryLock) {
+            memoryCache.remove(key)
+            memoryCache[key] = entry
+            if (memoryCache.size > maxSize) memoryCache.remove(memoryCache.keys.first())
         }
     }
 
@@ -331,6 +313,9 @@ class DiskCacheImpl<T : Any>(
                 fileSystem.createDirectories(namespaceDir)
             } catch (e: Exception) {
                 Logger.e("DiskCacheImpl", "Failed to create namespace directory namespace=$namespace", e)
+            }
+            scope.launch {
+                for (request in trimRequests) trimDiskCache()
             }
         }
     }
@@ -374,8 +359,7 @@ class DiskCacheImpl<T : Any>(
                     writeIndex()
                 }
             }
-            // Trigger LRU asynchronously
-            maintainLRU()
+            trimRequests.trySend(Unit)
         } catch (e: Exception) {
             Logger.e("DiskCacheImpl", "Failed to update DB metadata for namespace=$namespace key=$key", e)
             // Cleanup file if DB failed
@@ -391,14 +375,14 @@ class DiskCacheImpl<T : Any>(
         val now = getTimeMillis()
         
         // Try L1 Memory Cache
-        val memEntry = memoryCache.value[key]
+        val memEntry = synchronized(memoryLock) {
+            memoryCache.remove(key)?.also { memoryCache[key] = it }
+        }
         if (memEntry != null) {
             if (expirationMs != null && now - memEntry.createdAt > expirationMs) {
                 remove(key) // clear from both mem and disk
                 return null
             }
-            // Update LRU position
-            putMemoryEntry(key, memEntry)
             return memEntry.value
         }
 
@@ -461,7 +445,7 @@ class DiskCacheImpl<T : Any>(
     }
 
     override fun remove(key: String) {
-        removeMemoryEntry(key)
+        synchronized(memoryLock) { memoryCache.remove(key) }
         if (serializer == null) return
         try {
             if (removeIndex == null) queries.delete(namespace, key)
@@ -476,7 +460,7 @@ class DiskCacheImpl<T : Any>(
     }
 
     override fun removeByPrefix(prefix: String) {
-        removeMemoryEntriesByPrefix(prefix)
+        synchronized(memoryLock) { memoryCache.keys.removeAll { it.startsWith(prefix) } }
         
         if (serializer == null) return
         try {
@@ -517,23 +501,11 @@ class DiskCacheImpl<T : Any>(
         }
     }
 
-    private fun maintainLRU() {
-        if (serializer == null) return
-        scope.launch {
-            if (!lruMutex.tryLock()) return@launch
-            try {
-                val targets = queries.getLRUTargets(namespace, maxSize.toLong()).executeAsList()
-                if (targets.isNotEmpty()) {
-                    // Start deleting excess entries from DB and file system
-                    targets.forEach { targetKey ->
-                        remove(targetKey)
-                    }
-                }
-            } catch (e: Exception) {
-                Logger.w("DiskCacheImpl", "Failed to maintain LRU namespace=$namespace", e)
-            } finally {
-                lruMutex.unlock()
-            }
+    private fun trimDiskCache() {
+        try {
+            queries.getLRUTargets(namespace, maxSize.toLong()).executeAsList().forEach(::remove)
+        } catch (e: Exception) {
+            Logger.w("DiskCacheImpl", "Failed to maintain LRU namespace=$namespace", e)
         }
     }
 }
