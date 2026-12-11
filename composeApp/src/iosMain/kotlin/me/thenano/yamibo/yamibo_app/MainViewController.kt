@@ -42,6 +42,9 @@ import me.thenano.yamibo.yamibo_app.profile.settings.access.IOSBackgroundAccessR
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IOSBackupScheduler
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.IOSSignReminderScheduler
 import me.thenano.yamibo.yamibo_app.repository.*
+import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
+import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.bookMarkRepository
@@ -301,13 +304,13 @@ fun MainViewController() = ComposeUIViewController {
     val readHistoryRepository = remember {
         appSyncService.readHistoryRepository(IOSReadHistoryRepository(appDatabase))
     }
-    val chapterStateRepository = remember { IOSLocalChapterStateRepository(dbFactory) }
+    val chapterStateRepository = remember { ChapterStateRepositoryImpl(appDatabase) }
     val contentCoverRepository = remember {
-        ContentCoverRepositoryImpl(Database(dbFactory.createDriver()))
+        ContentCoverRepositoryImpl(appDatabase)
     }
     val signRepository = remember {
-        IOSSignRepository(
-            dbFactory = dbFactory,
+        SignRepositoryImpl(
+            signStatusStore = DatabaseSignStatusStore(appDatabase),
             authRepository = authRepository,
             appSettingsRepository = appSettingsRepository,
             yamiboClient = yamiboClient,
