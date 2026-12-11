@@ -443,7 +443,7 @@ jobs:
 
       - name: Publish Gitee release asset
         id: gitee_release
-        timeout-minutes: 60
+        timeout-minutes: 120
         shell: bash
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
@@ -462,7 +462,7 @@ jobs:
 
       - name: Publish Gitea release asset
         id: gitea_release
-        timeout-minutes: 60
+        timeout-minutes: 120
         shell: bash
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
