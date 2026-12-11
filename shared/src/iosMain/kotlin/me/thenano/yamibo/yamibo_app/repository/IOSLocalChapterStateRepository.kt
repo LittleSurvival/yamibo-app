@@ -5,9 +5,7 @@ import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
 import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
 
 class IOSLocalChapterStateRepository(
-    db: Database,
+    dbFactory: DatabaseFactory,
 ) : ChapterStateRepository by ChapterStateRepositoryImpl(
-    db = db,
-) {
-    constructor(dbFactory: DatabaseFactory) : this(Database(dbFactory.createDriver()))
-}
+    db = Database(dbFactory.createDriver()),
+)

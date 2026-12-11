@@ -51,6 +51,9 @@ import me.thenano.yamibo.yamibo_app.profile.settings.access.AndroidBackgroundAcc
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.AndroidBackupScheduler
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.AndroidSignReminderScheduler
 import me.thenano.yamibo.yamibo_app.repository.*
+import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
+import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.repository.appsync.*
 import me.thenano.yamibo.yamibo_app.repository.appupdate.DefaultAppUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
@@ -239,7 +242,7 @@ class MainActivity : ComponentActivity() {
             val favoriteRepository = remember { appSyncService.favoriteStoreRepository(appDatabase) }
             val detailNoteRepository = remember { appSyncService.detailNoteRepository(appDatabase) }
             val bookMarkRepository = remember { appSyncService.bookMarkRepository(appDatabase) }
-            val chapterStateRepository = remember { AndroidLocalChapterStateRepository(appDatabase) }
+            val chapterStateRepository = remember { ChapterStateRepositoryImpl(appDatabase) }
             val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
             val favoriteSyncRepository = remember {
                 FavoriteSyncRepositoryImpl(
@@ -372,8 +375,8 @@ class MainActivity : ComponentActivity() {
                 ContentCoverRepositoryImpl(appDatabase)
             }
             val signRepository = remember {
-                AndroidSignRepository(
-                    db = appDatabase,
+                SignRepositoryImpl(
+                    signStatusStore = DatabaseSignStatusStore(appDatabase),
                     authRepository = authRepository,
                     appSettingsRepository = appSettingsRepository,
                     yamiboClient = yamiboClient,

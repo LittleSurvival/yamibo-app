@@ -9,6 +9,7 @@
 
 ## Delivery authorization
 
+- When updating an existing pull request, commit and push changes to its existing head branch in its source repository, including when the source is a fork. Do not create a replacement branch or pull request.
 - Agents may commit and push work within the requested scope to a validation branch at their discretion. This standing authorization includes candidate fixes needed for validation and follow-up test fixes.
 - For other branches, match commits and pushes to the current delivery request. Match manual Actions dispatches to the requested validation, including reruns when asked to verify a fix through completion. An instruction to implement or test also authorizes local edits, builds and tests.
 - Use existing delivery authorization for the actions it covers. Ask before the first uncovered publication or dispatch.

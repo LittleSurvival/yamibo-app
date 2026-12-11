@@ -7,15 +7,5 @@ import me.thenano.yamibo.yamibo_app.Database
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class DatabaseFactory {
     actual fun createDriver(): SqlDriver =
-        NativeSqliteDriver(
-            schema = Database.Schema,
-            name = "yamibo.db",
-            onConfiguration = { config ->
-                config.copy(
-                    extendedConfig = config.extendedConfig.copy(
-                        busyTimeout = 5_000,
-                    ),
-                )
-            },
-        )
+        NativeSqliteDriver(Database.Schema, "yamibo.db")
 }
