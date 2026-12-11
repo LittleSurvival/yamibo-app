@@ -1,8 +1,8 @@
 {
   "channel": "stable",
-  "versionName": "0.1.0",
-  "versionCode": 12,
+  "versionName": "0.1.1",
+  "versionCode": 13,
   "isReady": false,
-  "releaseNotes": "修復圖片載入 HTTP 403、漫畫閱讀器誤觸側邊跳頁和版塊頁偶發空白，改善下載任務批次管理",
+  "releaseNotes": "新增智能漫畫與版塊閱讀模式，修復部分閱讀器閃退與快取問題，改善下載管理，下載圖片改用 CBZ 打包儲存。",
   "assets": []
 }
