@@ -4,7 +4,7 @@
 
 ## 繁體中文
 
-在 GitHub Actions 手動執行現有的 **Release**。GitHub、Gitee 和 Gitea 的同一個 Release 都會附上 Android APK、供自行簽名的 `*-unsigned.ipa`，以及 App Store Connect 簽名的 `*-signed.ipa`。已簽名的建置透過 TestFlight 分發與安裝。
+在 GitHub Actions 手動執行現有的 **Release**。GitHub Release 會附上 Android APK、供自行簽名的 `*-unsigned.ipa`，以及 App Store Connect 簽名的 `*-signed.ipa`。Gitee 和 Gitea 僅鏡像 Android APK。已簽名的建置透過 TestFlight 分發與安裝。
 
 ### 一次性 Apple 準備
 
@@ -98,7 +98,7 @@ App 內更新不會安裝 TestFlight build，它只會開啟 `releaseUrl`。外�
 
 ## 简体中文
 
-在 GitHub Actions 手动运行现有的 **Release**。GitHub、Gitee 和 Gitea 的同一个 Release 都会附上 Android APK、供自行签名的 `*-unsigned.ipa`，以及 App Store Connect 签名的 `*-signed.ipa`。已签名的构建通过 TestFlight 分发和安装。
+在 GitHub Actions 手动运行现有的 **Release**。GitHub Release 会附上 Android APK、供自行签名的 `*-unsigned.ipa`，以及 App Store Connect 签名的 `*-signed.ipa`。Gitee 和 Gitea 仅镜像 Android APK。已签名的构建通过 TestFlight 分发和安装。
 
 ### 一次性 Apple 准备
 
@@ -192,7 +192,7 @@ App 内更新不会安装 TestFlight build，它只会打开 `releaseUrl`。外�
 
 ## English
 
-Run the existing **Release** workflow manually in GitHub Actions. Each release on GitHub, Gitee, and Gitea includes the Android APK, `*-unsigned.ipa` for self-signing, and the App Store Connect signed `*-signed.ipa`. Install the distributed signed build through TestFlight.
+Run the existing **Release** workflow manually in GitHub Actions. Each GitHub release includes the Android APK, `*-unsigned.ipa` for self-signing, and the App Store Connect signed `*-signed.ipa`. Gitee and Gitea mirror only the Android APK. Install the distributed signed build through TestFlight.
 
 ### One-time Apple setup
 

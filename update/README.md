@@ -66,7 +66,7 @@ Workflow steps:
 7. Create or update the GitHub Release.
 8. Upload the APK, unsigned IPA, and signed IPA.
 9. Calculate the APK `sha256` and `size`.
-10. Upload the same APK and both IPAs to the Gitee and Gitea release assets.
+10. Mirror only the APK to Gitee and Gitea. Both IPAs remain on GitHub.
 11. Generate target-specific published update folders in runner temp:
    - `isReady=true`
    - `releaseUrl`
@@ -149,6 +149,7 @@ Purpose:
 
 - Use this when APK releases already exist but the published update feeds need to be marked ready.
 - The workflow reads the current `update/manifest.json` version, downloads the matching GitHub Release APK, uploads/copies it into Gitee and Gitea release assets, then publishes `isReady=true` manifests to GitHub, Gitee, and Gitea.
+- No IPA or Apple credentials are needed for recovery. Each mirror upload step allows 120 minutes. An existing APK must match GitHub byte-for-byte; a mismatch stops publication without deleting the release or replacing the asset.
 - Like the release and sync workflows, mirror manifests must point to their own mirror release asset URL rather than GitHub's APK URL.
 
 ## Which Workflow To Use

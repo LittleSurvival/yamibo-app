@@ -9,13 +9,10 @@ set -euo pipefail
 : "${CHANGELOG:?CHANGELOG is required}"
 : "${APK:?APK is required}"
 : "${APK_NAME:?APK_NAME is required}"
-: "${IPA:?IPA is required}"
-: "${IPA_NAME:?IPA_NAME is required}"
 
-if [ -n "${SIGNED_IPA:-}" ] || [ -n "${SIGNED_IPA_NAME:-}" ]; then
-  : "${SIGNED_IPA:?SIGNED_IPA is required with SIGNED_IPA_NAME}"
-  : "${SIGNED_IPA_NAME:?SIGNED_IPA_NAME is required with SIGNED_IPA}"
-  test -s "$SIGNED_IPA"
+if [ ! -s "$APK" ]; then
+  echo "APK is missing or empty: $APK" >&2
+  exit 1
 fi
 
 if [ ! -s "$CHANGELOG" ]; then
@@ -49,16 +46,16 @@ upload_curl_opts=(
   --fail-with-body
   --progress-bar
   --connect-timeout 60
-  --max-time 180
+  --max-time 7200
   --retry 2
   --retry-delay 5
-  --retry-max-time 180
+  --retry-max-time 7200
   --retry-connrefused
 )
 
 json_field() {
   local field="$1"
-  python3 -c 'import json,sys; data=json.load(sys.stdin); print(data.get(sys.argv[1],""))' "$field" 2>/dev/null || true
+  python3 -c 'import json,sys; data=json.load(sys.stdin); print(data.get(sys.argv[1]) or "")' "$field" 2>/dev/null || true
 }
 
 lookup_release() {
@@ -85,18 +82,43 @@ lookup_release() {
 release_json="$(lookup_release)"
 release_id="$(printf '%s' "$release_json" | json_field id)"
 
-if [ -n "$release_id" ]; then
-  curl "${curl_opts[@]}" -X DELETE -H "$auth_header" "${api}/releases/${release_id}" >/dev/null
+if [ -n "$release_json" ] && [ -z "$release_id" ]; then
+  echo "Invalid Gitea release response; refusing to publish" >&2
+  exit 1
 fi
 
-body_file="$RUNNER_TEMP/gitea-release-body.json"
-python3 - "$TAG" "$TITLE" "$CHANGELOG" "$body_file" <<'PY'
+if [ -n "$release_id" ]; then
+  asset_url="$(printf '%s' "$release_json" | python3 -c '
+import json, sys
+for asset in json.load(sys.stdin).get("assets", []):
+    if asset["name"] == sys.argv[1]:
+        print(asset["browser_download_url"])
+        break
+' "$APK_NAME")"
+  if [ -n "$asset_url" ]; then
+    curl --silent --show-error --fail-with-body --location --connect-timeout 30 --max-time 600 \
+      --max-filesize "$(stat -c%s "$APK")" --output "$RUNNER_TEMP/gitea-existing.apk" "$asset_url"
+    if ! cmp -s "$APK" "$RUNNER_TEMP/gitea-existing.apk"; then
+      echo "Existing Gitea APK differs; refusing to replace $APK_NAME" >&2
+      exit 1
+    fi
+    echo "Reusing verified Gitea APK: $APK_NAME" >&2
+    echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
+    echo "asset_url=$asset_url" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
+else
+  body_file="$RUNNER_TEMP/gitea-release-body.json"
+  python3 - "$TAG" "$TITLE" "$CHANGELOG" "$body_file" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
 tag, title, changelog, output = sys.argv[1:5]
 body = Path(changelog).read_text(encoding="utf-8")
+repo = os.environ.get("GITHUB_REPOSITORY", "LittleSurvival/yamibo-app")
+body += f"\n\niOS: https://github.com/{repo}/releases/tag/{tag}"
 payload = {
     "tag_name": tag,
     "target_commitish": "main",
@@ -108,14 +130,15 @@ payload = {
 Path(output).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 PY
 
-release_json="$(curl "${curl_opts[@]}" -X POST -H "$auth_header" -H "Content-Type: application/json" \
-  --data-binary "@${body_file}" \
-  "${api}/releases")"
-release_id="$(printf '%s' "$release_json" | json_field id)"
+  release_json="$(curl "${curl_opts[@]}" -X POST -H "$auth_header" -H "Content-Type: application/json" \
+    --data-binary "@${body_file}" \
+    "${api}/releases")"
+  release_id="$(printf '%s' "$release_json" | json_field id)"
 
-if [ -z "$release_id" ]; then
-  echo "Failed to create Gitea release: $release_json" >&2
-  exit 1
+  if [ -z "$release_id" ]; then
+    echo "Failed to create Gitea release: $release_json" >&2
+    exit 1
+  fi
 fi
 
 echo "Uploading ${APK_NAME} ($(stat -c%s "$APK") bytes) to Gitea..." >&2
@@ -174,28 +197,3 @@ verify_gitea_asset "$asset_url"
 
 echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
 echo "asset_url=$asset_url" >> "$GITHUB_OUTPUT"
-
-upload_ipa() {
-  local ipa="$1" ipa_name="$2"
-  local upload_json
-  local encoded_ipa_name
-  encoded_ipa_name="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$ipa_name")"
-  echo "Uploading ${ipa_name} ($(stat -c%s "$ipa") bytes) to Gitea..." >&2
-  upload_json="$(curl "${upload_curl_opts[@]}" \
-    2> >(python3 .github/scripts/release/filter-upload-progress.py "Gitea IPA upload") \
-    -X POST -H "$auth_header" \
-    -F "attachment=@${ipa}" \
-    "${api}/releases/${release_id}/assets?name=${encoded_ipa_name}")"
-  asset_url="$(printf '%s' "$upload_json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("browser_download_url", ""))')"
-  if [ -z "$asset_url" ]; then
-    echo "Gitea IPA upload response did not provide browser_download_url" >&2
-    exit 1
-  fi
-  verify_gitea_asset "$asset_url"
-}
-
-upload_ipa "$IPA" "$IPA_NAME"
-echo "ipa_asset_url=$asset_url" >> "$GITHUB_OUTPUT"
-if [ -n "${SIGNED_IPA:-}" ]; then
-  upload_ipa "$SIGNED_IPA" "$SIGNED_IPA_NAME"
-fi

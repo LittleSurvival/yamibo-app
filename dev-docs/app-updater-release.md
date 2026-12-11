@@ -94,8 +94,8 @@ IPAs. The bundle version and build number come from `update/manifest.json`.
 credentials. Then `build_android` signs the APK and `build_ios` builds the
 unsigned IPA and exports the signed IPA using the Apple signing credentials.
 `release` waits for all three artifacts, verifies their presence and the APK
-checksum, and publishes all three to the same release on GitHub, Gitee, and
-Gitea. It generates the Android update feeds after the asset uploads.
+checksum, and publishes all three to GitHub. Gitee and Gitea mirror only the
+Android APK. The Android update feeds are generated after the asset uploads.
 
 `publish_app_store` uses the signed IPA from `build_ios` and the App Store
 Connect API credentials. Its upload runs independently of release publication

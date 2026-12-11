@@ -9,13 +9,10 @@ set -euo pipefail
 : "${CHANGELOG:?CHANGELOG is required}"
 : "${APK:?APK is required}"
 : "${APK_NAME:?APK_NAME is required}"
-: "${IPA:?IPA is required}"
-: "${IPA_NAME:?IPA_NAME is required}"
 
-if [ -n "${SIGNED_IPA:-}" ] || [ -n "${SIGNED_IPA_NAME:-}" ]; then
-  : "${SIGNED_IPA:?SIGNED_IPA is required with SIGNED_IPA_NAME}"
-  : "${SIGNED_IPA_NAME:?SIGNED_IPA_NAME is required with SIGNED_IPA}"
-  test -s "$SIGNED_IPA"
+if [ ! -s "$APK" ]; then
+  echo "APK is missing or empty: $APK" >&2
+  exit 1
 fi
 
 if [ ! -s "$CHANGELOG" ]; then
@@ -24,6 +21,7 @@ if [ ! -s "$CHANGELOG" ]; then
 fi
 
 body="$(cat "$CHANGELOG")"
+body+=$'\n\niOS: '"https://github.com/${GITHUB_REPOSITORY:-LittleSurvival/yamibo-app}/releases/tag/${TAG}"
 api="https://gitee.com/api/v5/repos/${MIRROR_OWNER}/${MIRROR_REPO}"
 release_url="https://gitee.com/${MIRROR_OWNER}/${MIRROR_REPO}/releases/tag/${TAG}"
 fallback_asset_url="https://gitee.com/${MIRROR_OWNER}/${MIRROR_REPO}/releases/download/${TAG}/${APK_NAME}"
@@ -51,7 +49,7 @@ upload_curl_opts=(
 
 json_field() {
   local field="$1"
-  python3 -c 'import json,sys; data=json.load(sys.stdin); print(data.get(sys.argv[1],""))' "$field" 2>/dev/null || true
+  python3 -c 'import json,sys; data=json.load(sys.stdin); print(data.get(sys.argv[1]) or "")' "$field" 2>/dev/null || true
 }
 
 lookup_release() {
@@ -77,23 +75,47 @@ lookup_release() {
 release_json="$(lookup_release)"
 release_id="$(printf '%s' "$release_json" | json_field id)"
 
-if [ -n "$release_id" ]; then
-  curl "${curl_opts[@]}" -X DELETE "${api}/releases/${release_id}" \
-    -d "access_token=${GITEE_TOKEN}" \
-    >/dev/null
+if [ -n "$release_json" ] && [ -z "$release_id" ]; then
+  echo "Invalid Gitee release response; refusing to publish" >&2
+  exit 1
 fi
 
-release_json="$(curl "${curl_opts[@]}" -X POST "${api}/releases" \
-  -d "access_token=${GITEE_TOKEN}" \
-  -d "tag_name=${TAG}" \
-  -d "target_commitish=main" \
-  --data-urlencode "name=${TITLE}" \
-  --data-urlencode "body=${body}")"
-release_id="$(printf '%s' "$release_json" | json_field id)"
+if [ -n "$release_id" ]; then
+  asset_url="$(printf '%s' "$release_json" |
+    python3 .github/scripts/release/extract-release-asset-url.py "$APK_NAME")"
+  # Gitee may omit attachments from a tag lookup. Probe its public download URL too.
+  status="$(curl --silent --show-error --location --connect-timeout 30 --max-time 600 \
+    --max-filesize "$(stat -c%s "$APK")" --write-out '%{http_code}' \
+    --output "$RUNNER_TEMP/gitee-existing.apk" "${asset_url:-$fallback_asset_url}")"
+  if [ "$status" = 200 ]; then
+    asset_url="${asset_url:-$fallback_asset_url}"
+  elif [ "$status" != 404 ] || [ -n "$asset_url" ]; then
+    echo "Cannot verify existing Gitee asset (HTTP $status)" >&2
+    exit 1
+  fi
+  if [ -n "$asset_url" ]; then
+    if ! cmp -s "$APK" "$RUNNER_TEMP/gitee-existing.apk"; then
+      echo "Existing Gitee APK differs; refusing to replace $APK_NAME" >&2
+      exit 1
+    fi
+    echo "Reusing verified Gitee APK: $APK_NAME" >&2
+    echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
+    echo "asset_url=$asset_url" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
+else
+  release_json="$(curl "${curl_opts[@]}" -X POST "${api}/releases" \
+    -d "access_token=${GITEE_TOKEN}" \
+    -d "tag_name=${TAG}" \
+    -d "target_commitish=main" \
+    --data-urlencode "name=${TITLE}" \
+    --data-urlencode "body=${body}")"
+  release_id="$(printf '%s' "$release_json" | json_field id)"
 
-if [ -z "$release_id" ]; then
-  echo "Failed to create Gitee release: $release_json" >&2
-  exit 1
+  if [ -z "$release_id" ]; then
+    echo "Failed to create Gitee release: $release_json" >&2
+    exit 1
+  fi
 fi
 
 echo "Uploading ${APK_NAME} ($(stat -c%s "$APK") bytes) to Gitee..." >&2
@@ -146,28 +168,3 @@ verify_gitee_asset "$asset_url" "$APK_NAME" "$apk_size"
 
 echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
 echo "asset_url=$asset_url" >> "$GITHUB_OUTPUT"
-
-upload_ipa() {
-  local ipa="$1" ipa_name="$2"
-  local upload_json
-  local release_json
-  echo "Uploading ${ipa_name} ($(stat -c%s "$ipa") bytes) to Gitee..." >&2
-  upload_json="$(curl "${upload_curl_opts[@]}" \
-    2> >(python3 .github/scripts/release/filter-upload-progress.py "Gitee IPA upload") \
-    -X POST "${api}/releases/${release_id}/attach_files" \
-    -F "access_token=${GITEE_TOKEN}" \
-    -F "file=@${ipa}")"
-  release_json="$(lookup_release)"
-  asset_url="$(
-    { printf '%s\n' "$upload_json"; printf '%s\n' "$release_json"; } |
-      python3 .github/scripts/release/extract-release-asset-url.py "$ipa_name" \
-        "https://gitee.com/${MIRROR_OWNER}/${MIRROR_REPO}/releases/download/${TAG}/${ipa_name}"
-  )"
-  verify_gitee_asset "$asset_url" "$ipa_name" "$(stat -c%s "$ipa")"
-}
-
-upload_ipa "$IPA" "$IPA_NAME"
-echo "ipa_asset_url=$asset_url" >> "$GITHUB_OUTPUT"
-if [ -n "${SIGNED_IPA:-}" ]; then
-  upload_ipa "$SIGNED_IPA" "$SIGNED_IPA_NAME"
-fi

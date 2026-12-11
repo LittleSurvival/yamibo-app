@@ -449,13 +449,9 @@ jobs:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           TAG: ${{ needs.check.outputs.version_code }}
           TITLE: ${{ needs.check.outputs.release_title }}
-          CHANGELOG: ${{ runner.temp }}/release-notes.md
+          CHANGELOG: ${{ needs.check.outputs.changelog }}
           APK: ${{ runner.temp }}/android-release/${{ needs.check.outputs.apk_name }}
           APK_NAME: ${{ needs.check.outputs.apk_name }}
-          IPA: ${{ runner.temp }}/ios-release/${{ needs.check.outputs.ipa_name }}
-          SIGNED_IPA: ${{ runner.temp }}/ios-release/${{ needs.check.outputs.signed_ipa_name }}
-          IPA_NAME: ${{ needs.check.outputs.ipa_name }}
-          SIGNED_IPA_NAME: ${{ needs.check.outputs.signed_ipa_name }}
         run: |
           set -euo pipefail
           bash .github/scripts/release/publish-gitee-release-asset.sh
@@ -469,13 +465,9 @@ jobs:
           GITEA_BASE_URL: ${{ env.GITEA_BASE_URL }}
           TAG: ${{ needs.check.outputs.version_code }}
           TITLE: ${{ needs.check.outputs.release_title }}
-          CHANGELOG: ${{ runner.temp }}/release-notes.md
+          CHANGELOG: ${{ needs.check.outputs.changelog }}
           APK: ${{ runner.temp }}/android-release/${{ needs.check.outputs.apk_name }}
           APK_NAME: ${{ needs.check.outputs.apk_name }}
-          IPA: ${{ runner.temp }}/ios-release/${{ needs.check.outputs.ipa_name }}
-          SIGNED_IPA: ${{ runner.temp }}/ios-release/${{ needs.check.outputs.signed_ipa_name }}
-          IPA_NAME: ${{ needs.check.outputs.ipa_name }}
-          SIGNED_IPA_NAME: ${{ needs.check.outputs.signed_ipa_name }}
         run: |
           set -euo pipefail
           bash .github/scripts/release/publish-gitea-release-asset.sh
