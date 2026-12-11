@@ -1,14 +1,28 @@
 # Repository Instructions
 
+## Data access
+
+- Keep raw persistence in stores such as `UserStore` and `CookieStore`. Put business logic in repositories, where cached data and API responses are combined and mapped to the models the UI needs. Expose operation results through `YamiboResult`.
+- Use `io.github.littlesurvival.YamiboClient` and its domain routes and DTOs for Yamibo API calls. To confirm a request or response type, check the matching SDK version under `library/src/commonMain/kotlin` in the `yamibo-api` checkout.
+- Provide repositories at the app level with `CompositionLocalProvider`. Screens can access them through locals such as `LocalAuthRepository` and `LocalForumRepository`.
+
+## Kotlin formatting and organization
+
+- Indent with four spaces, add a space after commas, and follow the surrounding bracket layout. Let Kotlin infer straightforward types and specify types where required or ambiguous.
+- Group related declarations together. When a group needs a heading, use a short `/** Description */` comment.
+- Keep screen composables focused. When a screen file grows past roughly 300 lines, extract cohesive UI components into the screen's `components/` directory.
+
 ## App UI theming
 
 - Use shared Yamibo controls and `YamiboTheme.colors` for user-facing UI. When using Material components directly, set the surface, matching content colors, and action colors for the states the component supports, including selected and disabled states.
+- Use `YamiboPrimaryButton` and `YamiboActionChip` where applicable so press and hover feedback stay consistent. Prefer rounded cards and chips (for example, 16 or 24 dp) and use fade or scale transitions with `AnimatedContent` when switching content states.
 - When changing a flow, open its affected dialogs and feedback states, including failure details and retry when applicable. Check the rendered controls in the default theme and a contrasting built-in theme, and record which states and themes were verified.
 
 - When the user asks to reuse an existing UI, identify its actual entry point and trigger the reference state on the pre-change version. Compare screenshots of the reference and the new case in the same reader, theme and layout. Reuse the renderer and its existing controls. Verify any new retry or recovery behavior separately.
 
 ## Delivery authorization
 
+- When updating an existing pull request, commit and push changes to its existing head branch in its source repository, including when the source is a fork. Do not create a replacement branch or pull request.
 - Agents may commit and push work within the requested scope to a validation branch at their discretion. This standing authorization includes candidate fixes needed for validation and follow-up test fixes.
 - For other branches, match commits and pushes to the current delivery request. Match manual Actions dispatches to the requested validation, including reruns when asked to verify a fix through completion. An instruction to implement or test also authorizes local edits, builds and tests.
 - Use existing delivery authorization for the actions it covers. Ask before the first uncovered publication or dispatch.
@@ -28,6 +42,7 @@
 
 ## Main branch integration
 
+- Commit changes to the root `AGENTS.md` directly on `main` and push them separately from product changes. Limit each such commit to `AGENTS.md`.
 - Integrate changes from any other branch into `main` only through a pull request; do not merge locally or push directly to `main` unless the user explicitly authorizes that specific exception.
 - Release-preparation changes limited to Gradle app version fields, release/update metadata (including `update/manifest.json` and its generated `update/stable.json`), and `.changelog` files may be committed and pushed directly on `main` without a pull request. This exception does not cover application behavior, build logic, or release workflow changes.
 - Treat the PR as a checkpoint. Its description must record the problem and root cause, implementation and design decisions, user-visible behavior, verification evidence, and known risks, limits, or rollback notes.
@@ -65,6 +80,11 @@
 
 - Keep `.github/scripts/` scripts in purpose-based subfolders; see [Repository scripts](.github/scripts/README.md). Place new scripts in the relevant folder rather than the scripts root.
 - When moving scripts, update all callers and paths derived from the script location, including workflows, documentation, and IDE run configurations.
+
+## Local build troubleshooting
+
+- Remove temporary debug text logs such as `build_log.txt` and `compile_test.txt` after diagnosis. Keep the validation evidence required by the test isolation rules.
+- On Windows, use `handle.exe` to identify the process holding a build artifact such as `R.jar` or `classes.jar`. If a Gradle daemon owns the lock, stop it with `.\gradlew.bat --stop` and retry. If the lock persists, recheck its owner and target only the confirmed build process.
 
 ## Git identity guard
 
