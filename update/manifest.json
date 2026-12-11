@@ -1,17 +1,17 @@
 {
   "channel": "stable",
-  "versionName": "0.1.0",
-  "versionCode": 12,
+  "versionName": "0.1.1",
+  "versionCode": 13,
   "isReady": true,
-  "releaseNotes": "# stable-v0.1.0\n\n喜歡這個App的話，歡迎到github上幫我打顆星星 ⭐ ~\nIOS版本可以在Release查看囉~目前還是測試版本不穩定，可以先嘗試\n\n修復 :\n- 圖片(漫畫)閱讀器拖動側邊導致跳頁\n- 圖片無法正常讀取(HTTP 403)\n更改 :\n- 閱讀器側邊進度條改為長按才能拖動(拖動時會有高亮提示)，以避免誤觸導致意外跳轉\n\n將來預計的更新 :\n- 智能漫畫",
+  "releaseNotes": "# stable-v0.1.1\n\n喜歡這個App的話，歡迎到github上幫我打顆星星 ⭐ ~\n\n新增 :\n- 智能漫畫模式 (自動產生該漫畫帖子的目錄，自動接續到下一話)\n- 每個版塊都可以自訂模式 [智能漫畫、小說閱讀、論壇模式]\n修復 :\n- 深色主題某些文字的配色問題\n- 收藏移動按鈕位置錯誤\n- 部分情況下開啟小說或漫畫閱讀器時的閃退\n更改 :\n- 優化閱讀器滑動側邊滾輪跳轉的體驗\n- 修正大量載入帖子時的快取問題\n- 下載管理體驗優化 (多選等)\n- 下載的圖片改用 CBZ 打包儲存\n- 改進閱讀器效能\n其他 :\n- 暫時禁用損壞的雲端同步功能\n\n將來預計的更新 :\n- 原生支持app收藏夾(純本地改為雲端)",
   "assets": [
     {
       "platform": "android",
       "type": "universal-apk",
-      "url": "https://github.com/LittleSurvival/yamibo-app/releases/download/12/yamibo-stable-v0.1.0.apk",
-      "sha256": "b1b188b2fa9c1d817c3924207c29436f930a3467470c06258d76065a228a4d7a",
-      "size": 19501995
+      "url": "https://github.com/LittleSurvival/yamibo-app/releases/download/13/yamibo-stable-v0.1.1.apk",
+      "sha256": "2d551e409b995c22685613aed0c8b6ed41d87beca3677a6b8d3e255a7e277b40",
+      "size": 20161451
     }
   ],
-  "releaseUrl": "https://github.com/LittleSurvival/yamibo-app/releases/tag/12"
+  "releaseUrl": "https://github.com/LittleSurvival/yamibo-app/releases/tag/13"
 }
