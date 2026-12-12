@@ -124,11 +124,7 @@ internal class CachingTextBoundarySegmenter(
             accessOrder.addLast(key)
             return cached
         }
-        val boundaries = CachedBoundaries(
-            sentence = delegate.sentenceBoundaries(text, locale),
-            line = delegate.lineBreakBoundaries(text, locale),
-            grapheme = delegate.graphemeBoundaries(text, locale),
-        )
+        val boundaries = CachedBoundaries(delegate, text, locale)
         cache[key] = boundaries
         accessOrder.addLast(key)
         while (accessOrder.size > maxEntries) {
@@ -138,30 +134,10 @@ internal class CachingTextBoundarySegmenter(
     }
 }
 
-private data class CachedBoundaries(
-    val sentence: IntArray,
-    val line: IntArray,
-    val grapheme: IntArray,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || this::class != other::class) return false
-
-        other as CachedBoundaries
-
-        if (!sentence.contentEquals(other.sentence)) return false
-        if (!line.contentEquals(other.line)) return false
-        if (!grapheme.contentEquals(other.grapheme)) return false
-
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = sentence.contentHashCode()
-        result = 31 * result + line.contentHashCode()
-        result = 31 * result + grapheme.contentHashCode()
-        return result
-    }
+private class CachedBoundaries(segmenter: TextBoundarySegmenter, text: String, locale: String?) {
+    val sentence by lazy { segmenter.sentenceBoundaries(text, locale) }
+    val line by lazy { segmenter.lineBreakBoundaries(text, locale) }
+    val grapheme by lazy { segmenter.graphemeBoundaries(text, locale) }
 }
 
 private data class BoundaryCacheKey(
@@ -169,15 +145,20 @@ private data class BoundaryCacheKey(
     val locale: String?,
 )
 
-internal data class SafeBreakMap(
+internal class SafeBreakMap(
     val blockId: String,
     val textLength: Int,
     val paragraphBreaks: IntArray,
     val sentenceBreaks: IntArray,
-    val lineBreaks: IntArray,
-    val graphemeBreaks: IntArray,
+    lineBreaksProvider: Lazy<IntArray>,
+    graphemeBreaksProvider: Lazy<IntArray>,
     val forbiddenRanges: List<IntRange>,
 ) {
+    // Most measured paragraphs fit at a sentence boundary. Only split lines and
+    // graphemes if the exact same fallback search or CJK adjustment requests them.
+    val lineBreaks: IntArray by lineBreaksProvider
+    val graphemeBreaks: IntArray by graphemeBreaksProvider
+
     // Scroll segmentation only asks for bestBreak. Build these unions when a
     // measured page actually searches them.
     internal val semanticMeasuredBreaks by lazy {
@@ -339,8 +320,8 @@ internal fun buildSafeBreakMap(
         textLength = text.length,
         paragraphBreaks = paragraphBoundaries(text),
         sentenceBreaks = segmenter.sentenceBoundaries(text, locale).normalizedBoundaries(text.length),
-        lineBreaks = segmenter.lineBreakBoundaries(text, locale).normalizedBoundaries(text.length),
-        graphemeBreaks = segmenter.graphemeBoundaries(text, locale).normalizedBoundaries(text.length),
+        lineBreaksProvider = lazy { segmenter.lineBreakBoundaries(text, locale).normalizedBoundaries(text.length) },
+        graphemeBreaksProvider = lazy { segmenter.graphemeBoundaries(text, locale).normalizedBoundaries(text.length) },
         forbiddenRanges = block.rubies.map { it.start until it.end },
     )
 }

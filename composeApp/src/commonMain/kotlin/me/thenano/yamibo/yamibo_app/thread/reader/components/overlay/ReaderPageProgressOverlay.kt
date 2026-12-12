@@ -45,7 +45,9 @@ data class ReaderPageProgress(
     val page: Int,
     val totalPages: Int,
     val fraction: Float,
-)
+) {
+    internal val hintPercent: Int get() = (fraction.coerceIn(0f, 1f) * 100f).roundToInt()
+}
 
 @Composable
 fun ReaderPageProgressSlideBar(
@@ -156,7 +158,7 @@ fun ReaderPageProgressHint(
     val colors = YamiboTheme.colors
     val label by remember(progress) {
         derivedStateOf {
-            progress()?.let { "${it.page}/${it.totalPages} ${(it.fraction.coerceIn(0f, 1f) * 100f).roundToInt()}%" }
+            progress()?.let { "${it.page}/${it.totalPages} ${it.hintPercent}%" }
         }
     }
 

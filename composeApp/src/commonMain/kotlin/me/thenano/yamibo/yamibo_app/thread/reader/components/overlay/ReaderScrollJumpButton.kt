@@ -30,20 +30,21 @@ import kotlin.math.abs
 /** Floating reader jump button that mirrors Yamibo mobile's top/bottom scroll control. */
 @Composable
 fun ReaderScrollJumpButton(
-    visible: Boolean,
-    pointsDown: Boolean,
+    visible: () -> Boolean,
+    pointsDown: () -> Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YamiboTheme.colors
-    val buttonColors = colors.readerScrollJumpButtonColors()
+    val buttonColors = remember(colors) { colors.readerScrollJumpButtonColors() }
+    val down = pointsDown()
     val rotation by animateFloatAsState(
-        targetValue = if (pointsDown) 180f else 0f,
+        targetValue = if (down) 180f else 0f,
         label = "reader_scroll_jump_button_rotation",
     )
 
     AnimatedVisibility(
-        visible = visible,
+        visible = visible(),
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier,
@@ -62,7 +63,7 @@ fun ReaderScrollJumpButton(
         ) {
             Icon(
                 imageVector = YamiboIcons.ChevronUp,
-                contentDescription = if (pointsDown) i18n("跳到底部") else i18n("跳到頂部"),
+                contentDescription = if (down) i18n("跳到底部") else i18n("跳到頂部"),
                 tint = buttonColors.icon,
                 modifier = Modifier
                     .size(24.dp)

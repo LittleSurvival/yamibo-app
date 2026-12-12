@@ -37,7 +37,6 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -169,6 +168,7 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
     previous: Map<Long, PreparedReaderBody>,
     retainNormalizedBlocks: Boolean,
     prepareOpeningSinglePageBodies: Boolean = false,
+    openingScrollPostId: Long? = null,
 ): ReaderPostsProjection {
     val posts = mutableListOf<Post>()
     val bodies = mutableMapOf<Long, PreparedReaderBody>()
@@ -189,7 +189,10 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
                 old
             } else {
                 val html = if (mode == null) post.contentHtml else convert(post.contentHtml, mode)
-                prepareReaderBody(post, html, prepareOpeningSinglePageBodies) { blocks, segmented ->
+                // LazyColumn measures the first row before restoring a saved or targeted post.
+                val prepareOpeningBody = prepareOpeningSinglePageBodies ||
+                    (openingScrollPostId != null && (posts.isEmpty() || pid == openingScrollPostId))
+                prepareReaderBody(post, html, prepareOpeningBody) { blocks, segmented ->
                     if (!retainNormalizedBlocks && segmented) return@prepareReaderBody
                     if (newlyParsedBlocks.size >= DEFAULT_NORMALIZED_BLOCK_CAPACITY) {
                         newlyParsedBlocks.remove(newlyParsedBlocks.keys.first())
@@ -341,6 +344,19 @@ private data class SinglePageFooterMeasurementSpec(
     val showTagAction: Boolean,
     val showCommentReaderAction: Boolean,
 )
+
+// Navigation banners and the actions row have no post-specific content in the measure host.
+private data class StaticFooterLayout(val actions: Boolean, val tag: Boolean, val comments: Boolean)
+
+private fun SinglePageFooterMeasurementSpec.staticLayout(): StaticFooterLayout? {
+    if (sections.any { it != PostFooterSection.Navigation && it != PostFooterSection.Actions }) return null
+    val navigation = PostFooterSection.Navigation in sections
+    return StaticFooterLayout(
+        actions = PostFooterSection.Actions in sections,
+        tag = navigation && showTagAction,
+        comments = navigation && showCommentReaderAction,
+    )
+}
 
 private fun List<SinglePageFooterUnit>.combineFooterRenderOptions(): PostFooterRenderOptions {
     val rateRanges = mapNotNull { it.renderOptions.rateRange }
@@ -509,7 +525,8 @@ internal fun splitLongReaderTextBlock(block: HtmlBlock.Text): List<HtmlBlock.Tex
     val text = block.annotatedString.text
     if (text.length <= MAX_READER_TEXT_SEGMENT_CHARS) return listOf(block)
 
-    val breakMap = buildSafeBreakMap(block)
+    // Projection runs off the UI dispatcher. Do not share the foreground segmenter's mutable LRU.
+    val breakMap = buildSafeBreakMap(block, createPlatformTextBoundarySegmenter(UnicodeFallbackTextBoundarySegmenter))
     return buildList {
         var start = 0
         var chunkIndex = 0
@@ -633,13 +650,13 @@ internal fun splitLongReaderBlock(block: HtmlBlock): List<HtmlBlock> = when (blo
 private inline fun prepareReaderBody(
     post: Post,
     contentHtml: String,
-    prepareSinglePageBody: Boolean,
+    prepareOpeningBody: Boolean,
     onParsed: (List<HtmlBlock>, segmented: Boolean) -> Unit,
 ): PreparedReaderBody {
     val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.hasReaderImageTag()
     val shouldSegmentLongText = contentHtml.length >= LONG_READER_HTML_THRESHOLD
     val shouldSegment = shouldSegmentImages || shouldSegmentLongText
-    val blocks = if (shouldSegment || prepareSinglePageBody) {
+    val blocks = if (shouldSegment || prepareOpeningBody) {
         try {
             normalizeHtmlBlocks(HtmlParser.parseHtml(contentHtml))
         } catch (cancelled: CancellationException) {
@@ -1035,8 +1052,7 @@ internal fun ThreadReaderScreen(
     }
 
     suspend fun refreshFavoriteSelection() {
-        val selection = favoriteRepository.getFavoriteLocationSelection(favoriteTarget())
-        isFavorited = selection.item != null
+        isFavorited = favoriteRepository.findFavoriteItem(favoriteTarget()) != null
     }
 
     fun launchFavoriteTask(action: String, operation: suspend () -> Unit) {
@@ -1424,6 +1440,21 @@ internal fun ThreadReaderScreen(
             }
         }
     }
+    // Keep the normal on-demand renderer as the fallback for jumps and fast flings.
+    LaunchedEffect(listState, readerEntries, preparedBodies, isSinglePageMode) {
+        if (isSinglePageMode || readerEntries.isEmpty()) return@LaunchedEffect
+        // Separators, banners and segments share the parent post index.
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.let { readerEntries.getOrNull(it.index)?.postIndex }
+        }.collectLatest { index ->
+            if (index == null) return@collectLatest
+            val pid = posts.getOrNull(index + 1)?.pid?.value?.toLong() ?: return@collectLatest
+            val body = preparedBodies[pid] ?: return@collectLatest
+            if (body.segments != null || body.displayHtml.length >= LONG_READER_HTML_THRESHOLD) return@collectLatest
+            singlePagePlanningCache.prepareNextBody(SinglePageNormalizedBlocksKey(pid, body.displayHtml))
+        }
+    }
+
     val scrollImagePositions = remember(readerEntries) { readerImagePositions(readerEntries) }
     LaunchedEffect(
         tid,
@@ -1579,45 +1610,34 @@ internal fun ThreadReaderScreen(
         }
 
         val viewportHeightPx = singlePageContentHeightPx.coerceAtLeast(1)
-        val estimatedLineHeightPx =
-            (readerFontSize * readerLineSpacing * density.density * 1.52f).toInt().coerceAtLeast(28)
-        val fontSizeScale = (16f / readerFontSize.toFloat().coerceAtLeast(1f)).coerceIn(0.6f, 1.25f)
-        val estimatedCharsPerLine = (26 * readerContentWidthFraction * fontSizeScale).toInt().coerceAtLeast(10)
         val pageVerticalPaddingPx = with(density) { 48.dp.roundToPx() }
-        val measuredTextWidthPx = (readerViewportWidthPx * readerContentWidthFraction)
-            .toInt()
-            .coerceAtLeast(1)
-        val measuredTextStyle = TextStyle(
-            fontSize = readerFontSize.sp,
-            lineHeight = (readerFontSize * readerLineSpacing).sp,
-        )
         val planningStarted = if (singlePagePlanningMetrics != null) TimeSource.Monotonic.markNow() else null
-        val generationReplaced = singlePagePlanningCache.ensureGeneration(
-            SinglePagePlanningGenerationKey(
-                viewportWidthPx = readerViewportWidthPx,
-                readableHeightPx = viewportHeightPx,
-                verticalPaddingPx = pageVerticalPaddingPx,
-                density = density.density,
-                fontScale = density.fontScale,
-                layoutDirection = layoutDirection.name,
-                contentWidthFraction = readerContentWidthFraction,
-                fontSize = readerFontSize,
-                lineSpacing = readerLineSpacing,
-                firstLineIndent = readerFirstLineIndent,
-                firstLineIndentChars = readerFirstLineIndentChars,
-                readerFontId = readerFontId,
-                textMeasurerIdentity = textMeasurer.hashCode(),
-                localeEngineId = "platform-default-v1",
-                paginationStrategy = if (referencePlanningEnabled) {
-                    ThreadReaderPaginationStrategy.Reference
-                } else {
-                    ThreadReaderPaginationStrategy.Optimized
-                },
-                isNovelThread = isNovelThread,
-                showRegularFirstPostTagBanner = showRegularFirstPostTagBanner,
-                showNovelFirstPostTagBanner = showNovelFirstPostTagBanner,
-            )
+        val generation = SinglePagePlanningGenerationKey(
+            viewportWidthPx = readerViewportWidthPx,
+            readableHeightPx = viewportHeightPx,
+            verticalPaddingPx = pageVerticalPaddingPx,
+            density = density.density,
+            fontScale = density.fontScale,
+            layoutDirection = layoutDirection.name,
+            contentWidthFraction = readerContentWidthFraction,
+            fontSize = readerFontSize,
+            lineSpacing = readerLineSpacing,
+            firstLineIndent = readerFirstLineIndent,
+            firstLineIndentChars = readerFirstLineIndentChars,
+            readerFontId = readerFontId,
+            textMeasurerIdentity = textMeasurer.hashCode(),
+            localeEngineId = "platform-default-v1",
+            paginationStrategy = if (referencePlanningEnabled) {
+                ThreadReaderPaginationStrategy.Reference
+            } else {
+                ThreadReaderPaginationStrategy.Optimized
+            },
+            isNovelThread = isNovelThread,
+            showRegularFirstPostTagBanner = showRegularFirstPostTagBanner,
+            showNovelFirstPostTagBanner = showNovelFirstPostTagBanner,
         )
+        val generationReplaced = singlePagePlanningCache.ensureGeneration(generation)
+        val bodyPlanner = SinglePageBodyPlanner(generation, textMeasurer, density)
         if (generationReplaced) {
             debugPerfLog { "single_page_planning_generation|replaced=true" }
         }
@@ -1682,50 +1702,7 @@ internal fun ThreadReaderScreen(
                             )
                         )
                     } else {
-                        planFixedHeightReaderPages(
-                            input = ThreadReaderPaginationInput(
-                                postId = postId,
-                                blocks = renderBlocks,
-                                viewportHeightPx = viewportHeightPx,
-                                estimatedCharsPerLine = estimatedCharsPerLine,
-                                estimatedLineHeightPx = estimatedLineHeightPx,
-                                verticalPaddingPx = pageVerticalPaddingPx,
-                                contentWidthPx = measuredTextWidthPx,
-                                imageHeightFor = { null },
-                                imageHeightToWidthRatioFor = { block ->
-                                    activeImageGeometrySnapshot[normalizeImageUrl(block.url)]
-                                },
-                                textHeightFor = { block, start, end ->
-                                    val slice = block.annotatedString.subSequence(start, end)
-                                    val text = if (readerFirstLineIndent) {
-                                        applyFirstLineIndent(
-                                            block.copy(
-                                                annotatedString = slice,
-                                                paragraphStartOffsets = block.paragraphStartOffsets.sliceParagraphStartOffsets(start, end),
-                                                rubies = emptyList(),
-                                            ),
-                                            enabled = true,
-                                            indentChars = readerFirstLineIndentChars,
-                                        ).annotatedString
-                                    } else {
-                                        slice
-                                    }
-                                    val measuredHeight = textMeasurer.measure(
-                                        text = text,
-                                        placeholders = firstLineIndentPlaceholders(text),
-                                        style = measuredTextStyle.copy(textAlign = block.textAlign),
-                                        constraints = Constraints(maxWidth = measuredTextWidthPx),
-                                    ).size.height
-                                    (measuredHeight * 104 + 99) / 100 + with(density) { 8.dp.roundToPx() }
-                                },
-                            ),
-                            strategy = if (referencePlanningEnabled) {
-                                ThreadReaderPaginationStrategy.Reference
-                            } else {
-                                ThreadReaderPaginationStrategy.Optimized
-                            },
-                            metrics = singlePagePlanningMetrics,
-                        )
+                        bodyPlanner.plan(postId, renderBlocks, activeImageGeometrySnapshot, singlePagePlanningMetrics)
                     }
                 }
                 val postPage = pageByPid[postId] ?: initialPage
@@ -1759,7 +1736,7 @@ internal fun ThreadReaderScreen(
                     )
                     val units = entry.post.singlePageMeasuredFooterUnits(
                         sections = sections,
-                        lineHeightPx = estimatedLineHeightPx,
+                        lineHeightPx = bodyPlanner.estimatedLineHeightPx,
                         maxPageHeightPx = maxPageHeightPx,
                         measurementKeyPrefix = measurementKeyPrefix,
                         measuredHeightFor = { key -> singlePageMeasuredHeightCache[key] },
@@ -3260,9 +3237,20 @@ internal fun ThreadReaderScreen(
                         retainNormalizedBlocks = singlePage,
                         prepareOpeningSinglePageBodies = coldOpening && singlePage &&
                             response.value.posts.size <= DEFAULT_NORMALIZED_BLOCK_CAPACITY,
+                        openingScrollPostId = if (coldOpening && !singlePage) {
+                            opening.history?.anchorPostId ?: targetPid?.value?.toLong()
+                                ?: response.value.posts.firstOrNull()?.pid?.value?.toLong()
+                        } else null,
                     )
                 } else null
                 Triple(opening, response, prepared)
+            }
+            if (coldOpening && projection != null && singlePagePlanningMetrics == null && isSinglePageMode &&
+                projection.posts.size <= DEFAULT_NORMALIZED_BLOCK_CAPACITY
+            ) {
+                singlePagePlanningCache.prepareOpeningText(
+                    platformContext, density, textMeasurer, projection.newlyParsedBlocks,
+                )
             }
             if (!reuseLoadedPages) preserveRestoredProgress = start.preserveUntilMoved
             val saved = start.history
@@ -4453,19 +4441,21 @@ internal fun ThreadReaderScreen(
                                         }
                                         when (entry.kind) {
                                             ReaderEntryKind.WholePost -> {
-                                                val blocksForHtml: ((String) -> List<HtmlBlock>)? = if (isSinglePageMode) null else {
-                                                    remember(singlePagePlanningCache, postId) {
-                                                        { displayHtml: String ->
-                                                            val key = SinglePageNormalizedBlocksKey(postId, displayHtml)
-                                                            singlePagePlanningCache.normalizedBody(key) {
-                                                                normalizeHtmlBlocks(HtmlParser.parseHtml(displayHtml))
-                                                            }.blocks
-                                                        }
+                                                // Projection already converted this exact source. Passing its blocks
+                                                // avoids rendering raw HTML and then parsing the translation again.
+                                                val html = if (isSinglePageMode) null else preparedBodies[postId]
+                                                    ?.takeIf { it.sourceHtml == post.contentHtml }?.displayHtml
+                                                val body = if (html == null) null else {
+                                                    remember(singlePagePlanningCache, postId, html) {
+                                                        val key = SinglePageNormalizedBlocksKey(postId, html)
+                                                        singlePagePlanningCache.normalizedBody(key) {
+                                                            normalizeHtmlBlocks(HtmlParser.parseHtml(html))
+                                                        }.blocks
                                                     }
                                                 }
                                                 PostRenderer(
                                                     post = post,
-                                                    blocksForHtml = blocksForHtml,
+                                                    bodyBlocks = body,
                                                     showFooter = !entry.separateHeavyFooter,
                                                     bottomPadding = if (entry.separateHeavyFooter) 0.dp else 8.dp,
                                                     modifier = Modifier.onSizeChanged { size ->
@@ -5085,14 +5075,8 @@ internal fun ThreadReaderScreen(
                             .padding(end = 0.dp, bottom = progressHintBottomPadding),
                     )
 
-                    val showScrollJumpButton =
-                        state == ReaderState.Success &&
-                            readerEntries.isNotEmpty() &&
-                            scrollButtonDisplayMode != ReaderScrollButtonDisplayMode.NEVER &&
-                            (
-                                scrollButtonDisplayMode == ReaderScrollButtonDisplayMode.ALWAYS ||
-                                    showScrollJumpButtonAfterSlide
-                                )
+                    val canShowJumpButton = state == ReaderState.Success && readerEntries.isNotEmpty() &&
+                        scrollButtonDisplayMode != ReaderScrollButtonDisplayMode.NEVER
                     val scrollJumpBottomPadding = if (keepSystemBarsBackground) {
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
                     } else {
@@ -5100,8 +5084,11 @@ internal fun ThreadReaderScreen(
                     }
                     if (!isSinglePageMode && !showSettingsPanel) {
                         ReaderScrollJumpButton(
-                            visible = showScrollJumpButton,
-                            pointsDown = scrollJumpButtonPointsDown,
+                            visible = {
+                                canShowJumpButton && (scrollButtonDisplayMode == ReaderScrollButtonDisplayMode.ALWAYS ||
+                                    showScrollJumpButtonAfterSlide)
+                            },
+                            pointsDown = { scrollJumpButtonPointsDown },
                             onClick = {
                                 scope.launch {
                                     val targetIndex = scrollJumpTargetIndex()
@@ -5841,8 +5828,16 @@ private fun ThreadReaderMeasureHost(
             minHeight = 0,
             maxHeight = Constraints.Infinity,
         )
+        // Share heights only within these exact constraints and this composition pass.
+        val staticHeights = mutableMapOf<StaticFooterLayout, Int>()
         val measurements = buildMap {
             specs.forEach { spec ->
+                val layout = spec.staticLayout()
+                val knownHeight = layout?.let(staticHeights::get)
+                if (knownHeight != null) {
+                    put(spec.key, knownHeight)
+                    return@forEach
+                }
                 val placeables = subcompose(spec.key) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         if (PostFooterSection.Navigation in spec.sections && spec.showTagAction) {
@@ -5871,7 +5866,10 @@ private fun ThreadReaderMeasureHost(
                     }
                 }.map { measurable -> measurable.measure(constraints) }
                 val height = placeables.maxOfOrNull { it.height } ?: 0
-                if (height > 0) put(spec.key, height)
+                if (height > 0) {
+                    put(spec.key, height)
+                    if (layout != null) staticHeights[layout] = height
+                }
             }
         }
         if (measurements.isNotEmpty()) measurementChannel.trySend(measurements)
@@ -5904,7 +5902,8 @@ private fun ThreadReaderProgressOverlay(
         )
     }
     val stabilizer = remember { ReaderPageProgressStabilizer() }
-    var currentProgress by remember { mutableStateOf<ReaderPageProgress?>(null) }
+    var thumbFraction by remember { mutableFloatStateOf(0f) }
+    var hintProgress by remember { mutableStateOf<ReaderPageProgress?>(null) }
     LaunchedEffect(listState, slots, totalPages) {
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
@@ -5927,20 +5926,28 @@ private fun ThreadReaderProgressOverlay(
                 firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
             ) to direction
         }.collect { (sample, direction) ->
-            currentProgress = stabilizer.update(sample, direction)
+            val progress = stabilizer.update(sample, direction)
+            // Preserve the exact drag start and thumb offset. The label only shows whole percents.
+            thumbFraction = progress?.fraction ?: 0f
+            val old = hintProgress
+            if (progress == null || old == null || progress.page != old.page ||
+                progress.totalPages != old.totalPages || progress.hintPercent != old.hintPercent
+            ) {
+                hintProgress = progress
+            }
         }
     }
-    val hasProgress by remember { derivedStateOf { currentProgress != null } }
+    val hasProgress by remember { derivedStateOf { hintProgress != null } }
     if (!hasProgress) return
 
     ReaderPageProgressSlideBar(
-        fraction = { currentProgress?.fraction ?: 0f },
+        fraction = { thumbFraction },
         readerScrollState = listState,
         modifier = slideBarModifier,
         onSeek = onSeek,
     )
     ReaderPageProgressHint(
-        progress = { currentProgress },
+        progress = { hintProgress },
         visible = showHint,
         modifier = hintModifier,
     )

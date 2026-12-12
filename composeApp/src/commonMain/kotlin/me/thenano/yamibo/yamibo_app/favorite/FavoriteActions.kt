@@ -860,20 +860,12 @@ internal suspend fun FavoriteStoreRepository.getFavoriteLocationSelection(
 internal suspend fun FavoriteStoreRepository.syncFavoriteMetadata(
     target: FavoriteTargetPayload,
 ) {
-    val selection = getFavoriteLocationSelection(target)
-    val existingItem = selection.item ?: return
+    val existing = findFavoriteItem(target) ?: return
     saveFavorite(
         target = target,
-        categoryIds = selection.categoryIds.toList(),
-        collectionIds = selection.collectionIds.toList(),
+        categoryIds = getCategoryIdsForItem(existing.id).toList(),
+        collectionIds = getCollectionIdsForItem(existing.id).toList(),
     )
-    if (existingItem.id != selection.item.id) {
-        setItemLocations(
-            itemId = existingItem.id,
-            categoryIds = selection.categoryIds,
-            collectionIds = selection.collectionIds,
-        )
-    }
 }
 
 internal suspend fun removeFavoriteWithSync(

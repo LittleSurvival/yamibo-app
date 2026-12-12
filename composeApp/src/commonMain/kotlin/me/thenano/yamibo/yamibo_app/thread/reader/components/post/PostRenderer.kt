@@ -107,30 +107,9 @@ fun PostRenderer(
     totalReplies: Int? = null,
     linkContext: InAppLinkContext = InAppLinkContext(),
     bottomPadding: Dp = verticalPadding,
-    blocksForHtml: ((String) -> List<HtmlBlock>)? = null,
 ) {
     DebugRecomposeProbe("PostRenderer", "${post.pid.value}#${post.floor}")
 
-    var showRateDialog by remember { mutableStateOf(false) }
-    var showRateResultsDialog by remember { mutableStateOf(false) }
-    var showCommentDialog by remember { mutableStateOf(false) }
-    var showManageDialog by remember { mutableStateOf(false) }
-    val navigator = LocalNavigator.current
-
-    fun openManageAction(button: ManageButton) {
-        val url = if (button.url.startsWith("http://") || button.url.startsWith("https://")) {
-            button.url
-        } else {
-            "https://bbs.yamibo.com/${button.url.removePrefix("/")}"
-        }
-        navigator.navigate(
-            IActionWebView(
-                title = button.name,
-                initialUrl = url,
-                successCondition = { target -> target.contains("mod=viewthread") && target.contains("tid=") },
-            )
-        )
-    }
     val contentWidthFraction = readerPostContentWidth()
     val density = LocalDensity.current
     val cachedMinHeight = remember(cachedHeightPx, density) {
@@ -180,6 +159,27 @@ fun PostRenderer(
             }
         }
         return
+    }
+
+    var showRateDialog by remember { mutableStateOf(false) }
+    var showRateResultsDialog by remember { mutableStateOf(false) }
+    var showCommentDialog by remember { mutableStateOf(false) }
+    var showManageDialog by remember { mutableStateOf(false) }
+    val navigator = LocalNavigator.current
+
+    fun openManageAction(button: ManageButton) {
+        val url = if (button.url.startsWith("http://") || button.url.startsWith("https://")) {
+            button.url
+        } else {
+            "https://bbs.yamibo.com/${button.url.removePrefix("/")}"
+        }
+        navigator.navigate(
+            IActionWebView(
+                title = button.name,
+                initialUrl = url,
+                successCondition = { target -> target.contains("mod=viewthread") && target.contains("tid=") },
+            )
+        )
     }
 
     Box(
@@ -315,7 +315,6 @@ fun PostRenderer(
             } else {
                 HtmlRenderer(
                     html = post.contentHtml,
-                    blocksForHtml = blocksForHtml,
                     linkContext = linkContext,
                     onImageSuccess = onImageSuccess,
                     onImageError = onImageError,

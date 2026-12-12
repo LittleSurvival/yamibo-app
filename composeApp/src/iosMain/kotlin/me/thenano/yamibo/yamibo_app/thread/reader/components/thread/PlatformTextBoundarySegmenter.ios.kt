@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.thread
 
+import androidx.compose.ui.text.font.FontFamily
+import coil3.PlatformContext
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import me.thenano.yamibo.yamibo_app.Logger
@@ -14,6 +16,9 @@ import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.CoreFoundation.kCFStringTokenizerTokenNone
 import platform.CoreFoundation.kCFStringTokenizerUnitSentence
 import platform.CoreFoundation.kCFStringTokenizerUnitWordBoundary
+
+// Keep native text layout on its existing dispatcher.
+internal actual fun createReaderWorkerFontResolver(context: PlatformContext): FontFamily.Resolver? = null
 
 internal actual fun createPlatformTextBoundarySegmenter(
     fallback: TextBoundarySegmenter,
