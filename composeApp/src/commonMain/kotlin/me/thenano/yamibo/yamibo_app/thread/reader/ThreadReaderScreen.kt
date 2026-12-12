@@ -1,17 +1,13 @@
 package me.thenano.yamibo.yamibo_app.thread.reader
 
 import androidx.compose.foundation.gestures.scrollBy
-import me.thenano.yamibo.yamibo_app.repository.thread.matchesReaderImageSource
 import io.github.littlesurvival.dto.model.ThreadSummary
 import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
-import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderStart
-import me.thenano.yamibo.yamibo_app.repository.thread.textReaderStart
+import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderPageLoader
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.thread.fetchReaderStartPage
 import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
-import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 
 import androidx.compose.animation.core.animate
@@ -32,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
@@ -101,7 +98,6 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderDownloadSheet
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderOverlayMenu
 import me.thenano.yamibo.yamibo_app.thread.reader.components.novel.NovelReaderSettingsPanel
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.*
-import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFooterRenderOptions
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFooterSection
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostRenderer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.*
@@ -125,27 +121,7 @@ internal sealed interface ReaderState {
     data class Error(val message: String, val retryPage: Int? = null, val forceRefresh: Boolean = false) : ReaderState
 }
 
-private enum class ReaderEntryKind {
-    WholePost,
-    SegmentedHeader,
-    SegmentedBodyWithHeader,
-    SegmentedBodyWithHeaderAndFooter,
-    SegmentedBodyWithFooter,
-    SegmentedBody,
-    SegmentedFooter,
-    RegularTagBanner,
-    NovelTagBanner,
-    NovelCommentBanner,
-    Separator,
-}
-
-private fun ReaderEntryKind.isSegmentedBodyLike(): Boolean =
-    this == ReaderEntryKind.SegmentedBodyWithHeader ||
-        this == ReaderEntryKind.SegmentedBodyWithHeaderAndFooter ||
-        this == ReaderEntryKind.SegmentedBodyWithFooter ||
-        this == ReaderEntryKind.SegmentedBody
-
-private data class PreparedReaderBody(
+internal data class PreparedReaderBody(
     val sourceHtml: String,
     val hasImages: Boolean,
     val displayHtml: String,
@@ -209,49 +185,13 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
     return ReaderPostsProjection(mode, posts, bodies, newlyParsedBlocks, postIndex, pageByPid, bounds)
 }
 
-private data class ReaderBodySegment(
+internal data class ReaderBodySegment(
     val blocks: List<HtmlBlock>,
     val anchorBlockId: String?,
     val anchorBlockType: String?,
     val imageSource: String? = null,
     val imageOccurrence: Int? = null,
 )
-
-private const val SCROLL_POST_BODY = "scroll-post-body"
-private const val SCROLL_POST_FOOTER = "footer-scroll-section"
-
-private data class ReaderListEntry(
-    val key: String,
-    val contentType: String,
-    val kind: ReaderEntryKind,
-    val post: Post,
-    val postIndex: Int,
-    val bodyBlocks: List<HtmlBlock> = emptyList(),
-    val anchorBlockId: String? = null,
-    val anchorBlockType: String? = null,
-    val imageSource: String? = null,
-    val imageOccurrence: Int? = null,
-    val footerRenderOptions: PostFooterRenderOptions = PostFooterRenderOptions(),
-) {
-    val separateHeavyFooter: Boolean
-        get() = anchorBlockId == SCROLL_POST_BODY || anchorBlockId == SCROLL_POST_FOOTER
-    val isScrollAnchor: Boolean
-        get() = kind == ReaderEntryKind.WholePost || anchorBlockId == SCROLL_POST_FOOTER ||
-            kind == ReaderEntryKind.SegmentedBodyWithHeader ||
-            kind == ReaderEntryKind.SegmentedBodyWithHeaderAndFooter ||
-            kind == ReaderEntryKind.SegmentedBodyWithFooter ||
-            kind == ReaderEntryKind.SegmentedBody
-}
-
-private data class ThreadReaderSinglePageEntry(
-    val sourceEntryIndex: Int,
-    val sourceEntry: ReaderListEntry,
-    val page: ThreadReaderPlannedPage,
-    val renderEntry: ReaderListEntry,
-    private val bodyStableId: String? = null,
-) {
-    fun stablePageId(): String = bodyStableId ?: page.semanticStableId()
-}
 
 private fun Map<Int, ThreadReaderPageProgressState>.indexForPostPage(
     current: ThreadReaderPageProgressState,
@@ -269,11 +209,6 @@ private fun Map<Int, ThreadReaderPageProgressState>.indexForPostPage(
         ?.currentPageIndex
 }
 
-private data class ThreadReaderSinglePageLayoutResult(
-    val entries: List<ThreadReaderSinglePageEntry>,
-    val footerMeasurementSpecs: List<SinglePageFooterMeasurementSpec>,
-)
-
 private data class ThreadReaderSinglePageSession(
     val layoutResult: ThreadReaderSinglePageLayoutResult,
     val currentPageIndex: Int,
@@ -281,21 +216,6 @@ private data class ThreadReaderSinglePageSession(
     val anchor: ThreadReaderReadingAnchor?,
     val layoutKey: Any,
     val generation: Int,
-)
-
-private data class ReaderPersistenceSnapshot(
-    val history: ThreadReadingHistory?,
-    val progressUpdates: List<ChapterStateRepository.ProgressUpdate>,
-)
-
-private data class ReaderPersistenceSemanticKey(
-    val history: ThreadReadingHistory?,
-    val progressUpdates: List<ChapterStateRepository.ProgressUpdate>,
-)
-
-private fun ReaderPersistenceSnapshot.semanticKey() = ReaderPersistenceSemanticKey(
-    history = history?.copy(lastVisitTime = 0L),
-    progressUpdates = progressUpdates,
 )
 
 private const val FOOTER_SECTION_PREFIX = "Footer:"
@@ -316,197 +236,131 @@ internal fun footerSectionsForAnchorBlockType(anchorBlockType: String?): Set<Pos
     return sections.ifEmpty { PostFooterSection.All }
 }
 
-private fun Post.singlePageFooterSectionGroups(includeNavigation: Boolean): List<Set<PostFooterSection>> {
-    val sections = buildSet {
-        if (lastEditedTime != null) add(PostFooterSection.Metadata)
-        if (includeNavigation) add(PostFooterSection.Navigation)
-        if (poll != null) add(PostFooterSection.Poll)
-        if (rateBlock.rates.isNotEmpty()) add(PostFooterSection.Rates)
-        if (comments.isNotEmpty()) add(PostFooterSection.Comments)
-        if (attachments.isNotEmpty()) add(PostFooterSection.Attachments)
-        add(PostFooterSection.Actions)
-    }
-    return if (sections.isEmpty()) emptyList() else listOf(sections)
-}
-
-private data class SinglePageFooterUnit(
-    val sections: Set<PostFooterSection>,
-    val renderOptions: PostFooterRenderOptions = PostFooterRenderOptions(),
-    val measuredUnit: ThreadReaderMeasuredUnit,
-    val measurementKey: String,
-)
-
-private data class SinglePageFooterMeasurementSpec(
-    val key: String,
-    val post: Post,
-    val sections: Set<PostFooterSection>,
-    val renderOptions: PostFooterRenderOptions,
-    val showTagAction: Boolean,
-    val showCommentReaderAction: Boolean,
-)
-
-// Navigation banners and the actions row have no post-specific content in the measure host.
-private data class StaticFooterLayout(val actions: Boolean, val tag: Boolean, val comments: Boolean)
-
-private fun SinglePageFooterMeasurementSpec.staticLayout(): StaticFooterLayout? {
-    if (sections.any { it != PostFooterSection.Navigation && it != PostFooterSection.Actions }) return null
-    val navigation = PostFooterSection.Navigation in sections
-    return StaticFooterLayout(
-        actions = PostFooterSection.Actions in sections,
-        tag = navigation && showTagAction,
-        comments = navigation && showCommentReaderAction,
-    )
-}
-
-private fun List<SinglePageFooterUnit>.combineFooterRenderOptions(): PostFooterRenderOptions {
-    val rateRanges = mapNotNull { it.renderOptions.rateRange }
-    val commentRanges = mapNotNull { it.renderOptions.commentRange }
-    return PostFooterRenderOptions(
-        rateRange = rateRanges.takeIf { it.isNotEmpty() }?.let { ranges ->
-            ranges.minOf { it.first }..ranges.maxOf { it.last }
-        },
-        commentRange = commentRanges.takeIf { it.isNotEmpty() }?.let { ranges ->
-            ranges.minOf { it.first }..ranges.maxOf { it.last }
-        },
-    )
-}
-
-private fun Post.singlePageMeasuredFooterUnits(
-    sections: Set<PostFooterSection>,
-    lineHeightPx: Int,
-    maxPageHeightPx: Int,
-    measurementKeyPrefix: String,
-    measuredHeightFor: (String) -> Int? = { null },
-): List<SinglePageFooterUnit> {
-    val line = lineHeightPx.coerceAtLeast(1)
-    val maxHeight = maxPageHeightPx.coerceAtLeast(line)
-    val units = mutableListOf<SinglePageFooterUnit>()
-
-    fun addUnit(
-        id: String,
-        kind: ThreadReaderMeasuredUnitKind,
-        unitSections: Set<PostFooterSection>,
-        heightPx: Int,
-        renderOptions: PostFooterRenderOptions = PostFooterRenderOptions(),
-    ) {
-        val measurementKey = "$measurementKeyPrefix|$id"
-        units += SinglePageFooterUnit(
-            sections = unitSections,
-            renderOptions = renderOptions,
-            measurementKey = measurementKey,
-            measuredUnit = ThreadReaderMeasuredUnit(
-                id = id,
-                kind = kind,
-                heightPx = (measuredHeightFor(measurementKey) ?: heightPx).coerceAtLeast(line),
-                blockId = "footer-$id",
-            ),
-        )
-    }
-
-    if (PostFooterSection.Metadata in sections && lastEditedTime != null) {
-        addUnit("metadata", ThreadReaderMeasuredUnitKind.Metadata, setOf(PostFooterSection.Metadata), line * 3)
-    }
-    if (PostFooterSection.Navigation in sections) {
-        addUnit(
-            "navigation",
-            ThreadReaderMeasuredUnitKind.NavigationBanner,
-            setOf(PostFooterSection.Navigation),
-            line * 4
-        )
-    }
-    if (PostFooterSection.Poll in sections && poll != null) {
-        addUnit(
-            "poll",
-            ThreadReaderMeasuredUnitKind.Poll,
-            setOf(PostFooterSection.Poll),
-            (line * 8).coerceAtMost(maxHeight)
-        )
-    }
-    if (PostFooterSection.Rates in sections && rateBlock.rates.isNotEmpty()) {
-        val headerHeight = line * 4
-        val rateRowHeight = line * 2
-        val rowsPerUnit = ((maxHeight - headerHeight).coerceAtLeast(rateRowHeight) / rateRowHeight).coerceAtLeast(1)
-        rateBlock.rates.indices.chunked(rowsPerUnit).forEachIndexed { chunkIndex, rows ->
-            val range = rows.first()..rows.last()
-            addUnit(
-                id = "rates-$chunkIndex-${range.first}-${range.last}",
-                kind = ThreadReaderMeasuredUnitKind.RatingRows,
-                unitSections = setOf(PostFooterSection.Rates),
-                heightPx = headerHeight + rateRowHeight * rows.size,
-                renderOptions = PostFooterRenderOptions(rateRange = range),
-            )
-        }
-    }
-    if (PostFooterSection.Comments in sections && comments.isNotEmpty()) {
-        val headerHeight = line * 3
-        val commentRowHeight = line * 4
-        val rowsPerUnit =
-            ((maxHeight - headerHeight).coerceAtLeast(commentRowHeight) / commentRowHeight).coerceAtLeast(1)
-        comments.indices.chunked(rowsPerUnit).forEachIndexed { chunkIndex, rows ->
-            val range = rows.first()..rows.last()
-            addUnit(
-                id = "comments-$chunkIndex-${range.first}-${range.last}",
-                kind = ThreadReaderMeasuredUnitKind.CommentRows,
-                unitSections = setOf(PostFooterSection.Comments),
-                heightPx = headerHeight + commentRowHeight * rows.size,
-                renderOptions = PostFooterRenderOptions(commentRange = range),
-            )
-        }
-    }
-    if (PostFooterSection.Attachments in sections && attachments.isNotEmpty()) {
-        addUnit(
-            "attachments",
-            ThreadReaderMeasuredUnitKind.AttachmentRows,
-            setOf(PostFooterSection.Attachments),
-            line * (attachments.size.coerceAtMost(4) * 2 + 2)
-        )
-    }
-    if (PostFooterSection.Actions in sections) {
-        addUnit("actions", ThreadReaderMeasuredUnitKind.ActionRow, setOf(PostFooterSection.Actions), line * 3)
-    }
-    return units
-}
-
-private fun Post.hasSinglePageSemanticFooter(): Boolean =
-    lastEditedTime != null ||
-        poll != null ||
-        rateBlock.rates.isNotEmpty() ||
-        comments.isNotEmpty() ||
-        attachments.isNotEmpty()
-
-private fun singlePageFooterMeasurementKeyPrefix(
-    postId: Long,
-    sections: Set<PostFooterSection>,
-    viewportWidthPx: Int,
-    contentWidthFraction: Float,
-    fontSize: Int,
-    lineSpacing: Float,
-    readerFontId: String,
-    convertedContentVersion: Int,
-): String =
-    buildString {
-        append("footer")
-        append("|post=").append(postId)
-        append("|sections=").append(sections.sortedBy { it.ordinal }.joinToString(",") { it.name })
-        append("|width=").append(viewportWidthPx)
-        append("|contentWidth=").append((contentWidthFraction * 1000).toInt())
-        append("|fontSize=").append(fontSize)
-        append("|lineSpacing=").append((lineSpacing * 1000).toInt())
-        append("|font=").append(readerFontId)
-        append("|content=").append(convertedContentVersion)
-    }
-
-private fun Post.hasSinglePageTagNavigation(
-    postPage: Int,
+private fun buildReaderEntries(
+    posts: List<Post>,
+    preparedBodies: Map<Long, PreparedReaderBody>,
+    pageByPid: Map<Long, Int>,
     isNovelThread: Boolean,
+    isSinglePageMode: Boolean,
+    restoredSectionLayouts: Map<Long, Boolean>,
     showRegularFirstPostTagBanner: Boolean,
     showNovelFirstPostTagBanner: Boolean,
-): Boolean =
-    floor == 1 &&
-        postPage == 1 &&
-        (showRegularFirstPostTagBanner || (isNovelThread && showNovelFirstPostTagBanner))
+): List<ReaderListEntry> = buildList {
+    posts.forEachIndexed { index, post ->
+        val postId = post.pid.value.toLong()
+        val postPage = pageByPid[postId] ?: 1
+        val segmentedBody = preparedBodies.getValue(postId).segments
 
-private fun hasSinglePageCommentNavigation(isNovelThread: Boolean): Boolean = isNovelThread
+        if (segmentedBody.isNullOrEmpty()) {
+            val separateHeavyFooter = !isSinglePageMode && post.floor > 1 && post.images.isEmpty() &&
+                (restoredSectionLayouts[postId] ?: (post.rateBlock.rates.size >= 10))
+            add(
+                ReaderListEntry(
+                    key = "post-$postId",
+                    contentType = "thread_post",
+                    kind = ReaderEntryKind.WholePost,
+                    anchorBlockId = if (separateHeavyFooter) SCROLL_POST_BODY else null,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+            if (separateHeavyFooter) {
+                add(
+                    ReaderListEntry(
+                        key = "post-$postId-footer",
+                        contentType = "thread_post_footer",
+                        kind = ReaderEntryKind.SegmentedFooter,
+                        post = post,
+                        postIndex = index,
+                        anchorBlockId = SCROLL_POST_FOOTER,
+                    )
+                )
+            }
+        } else {
+            add(
+                ReaderListEntry(
+                    key = "post-$postId-header",
+                    contentType = "thread_post_header",
+                    kind = ReaderEntryKind.SegmentedHeader,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+            segmentedBody.forEachIndexed { segmentIndex, segment ->
+                add(
+                    ReaderListEntry(
+                        key = "post-$postId-segment-$segmentIndex",
+                        contentType = if (segment.anchorBlockType == "Image") "thread_post_image_segment" else "thread_post_text_segment",
+                        kind = ReaderEntryKind.SegmentedBody,
+                        post = post,
+                        postIndex = index,
+                        bodyBlocks = segment.blocks,
+                        anchorBlockId = segment.anchorBlockId,
+                        anchorBlockType = segment.anchorBlockType,
+                        imageSource = segment.imageSource,
+                        imageOccurrence = segment.imageOccurrence,
+                    )
+                )
+            }
+            add(
+                ReaderListEntry(
+                    key = "post-$postId-footer",
+                    contentType = "thread_post_footer",
+                    kind = ReaderEntryKind.SegmentedFooter,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+        }
+
+        if (post.floor == 1 && postPage == 1 && showRegularFirstPostTagBanner) {
+            add(
+                ReaderListEntry(
+                    key = "post-$postId-regular-tag-banner",
+                    contentType = "thread_banner",
+                    kind = ReaderEntryKind.RegularTagBanner,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+        }
+
+        if (isNovelThread) {
+            if (post.floor == 1 && postPage == 1 && showNovelFirstPostTagBanner) {
+                add(
+                    ReaderListEntry(
+                        key = "post-$postId-novel-tag-banner",
+                        contentType = "thread_banner",
+                        kind = ReaderEntryKind.NovelTagBanner,
+                        post = post,
+                        postIndex = index,
+                    )
+                )
+            }
+            add(
+                ReaderListEntry(
+                    key = "post-$postId-novel-comment-banner",
+                    contentType = "thread_banner",
+                    kind = ReaderEntryKind.NovelCommentBanner,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+        }
+
+        if (index < posts.lastIndex) {
+            add(
+                ReaderListEntry(
+                    key = "post-$postId-separator",
+                    contentType = "thread_separator",
+                    kind = ReaderEntryKind.Separator,
+                    post = post,
+                    postIndex = index,
+                )
+            )
+        }
+    }
+}
 
 private data class VisibleEntryRange(
     val firstIndex: Int?,
@@ -547,13 +401,6 @@ internal fun splitLongReaderTextBlock(block: HtmlBlock.Text): List<HtmlBlock.Tex
         }
     }
 }
-
-private fun ReaderListEntry.toSinglePageRenderEntry(body: SinglePagePlannedBody): ReaderListEntry = copy(
-    key = "$key-single-${body.stableId}",
-    contentType = "$contentType-single",
-    bodyBlocks = if (body.page.slices.isEmpty()) bodyBlocks else body.slicedBlocks,
-    anchorBlockId = body.page.anchorRange.blockId ?: anchorBlockId,
-)
 
 private fun HtmlBlock.readerTextLength(): Int = when (this) {
     is HtmlBlock.Text -> annotatedString.length
@@ -777,7 +624,6 @@ internal fun ThreadReaderScreen(
         }
     }
     val favoriteRepository = LocalFavoriteRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val readHistoryRepo = LocalReadHistoryRepository.current
     val contentCoverRepository = LocalContentCoverRepository.current
     val bookMarkRepository = LocalBookMarkRepository.current
@@ -900,7 +746,6 @@ internal fun ThreadReaderScreen(
 
     val authRepo = LocalAuthRepository.current
     val feedbackController = LocalAppFeedbackController.current
-    val confirmationController = LocalAppConfirmationController.current
     val appTaskManager = LocalAppTaskManager.current
 
     // isOpen changes only after the animation; cover the status bar from its start.
@@ -975,15 +820,7 @@ internal fun ThreadReaderScreen(
         )
     }
     var isFavorited by remember { mutableStateOf(false) }
-    var favoriteRefreshToken by remember { mutableIntStateOf(0) }
     val favoriteRepositoryRevision by favoriteRepository.favoriteItemRevision.collectAsState()
-    var pendingFavoriteRemovalSelection by remember { mutableStateOf<FavoriteLocationSelection?>(null) }
-    var pendingFavoriteRemovalSuccessMessage by remember { mutableStateOf(i18n("已取消收藏")) }
-    var showFavoriteRemovalConfirm by remember { mutableStateOf(false) }
-    var showFavoriteMultiPathDialog by remember { mutableStateOf(false) }
-    var showFavoriteAddSyncConfirm by remember { mutableStateOf(false) }
-    var pendingFavoriteDownloadAfterSync by remember { mutableStateOf(false) }
-    var showFavoriteRemoveSyncConfirm by remember { mutableStateOf(false) }
     var postBookMarkEntries by remember { mutableStateOf<Map<Long, BookMarkRepository.Entry>>(emptyMap()) }
     var catalogActionPost by remember { mutableStateOf<Post?>(null) }
     var observedDownloadedPages by remember { mutableStateOf<Set<Int>?>(null) }
@@ -1069,93 +906,14 @@ internal fun ThreadReaderScreen(
         )
     }
 
-    suspend fun completeFavoriteAdd(syncToRemote: Boolean) {
-        val result = completeFavoriteAddWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = favoriteTarget(),
-            syncToRemote = syncToRemote,
-            feedbackController = feedbackController,
-        )
-        if (result.creationOutcome == FavoriteCreationOutcome.Created && favoriteAddDownloadPromptEnabled) {
+    val favoriteActions = rememberFavoriteActions(
+        scope = scope,
+        surface = FavoriteActionSurface.Reader,
+        currentThread = { favoriteTarget() },
+    ) {
+        if (favoriteAddDownloadPromptEnabled) {
             downloadSheetOpenedAfterFavorite = true
             showDownloadSheet = true
-        }
-    }
-
-    suspend fun completeSavedFavoriteSync(syncToRemote: Boolean) {
-        completeSavedFavoriteSyncWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = favoriteTarget(),
-            syncToRemote = syncToRemote,
-            feedbackController = feedbackController,
-        )
-        if (pendingFavoriteDownloadAfterSync && favoriteAddDownloadPromptEnabled) {
-            downloadSheetOpenedAfterFavorite = true
-            showDownloadSheet = true
-        }
-        pendingFavoriteDownloadAfterSync = false
-    }
-
-    suspend fun completeFavoriteRemoval(removeRemote: Boolean) {
-        completeFavoriteRemovalWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = favoriteTarget(),
-            removeRemote = removeRemote,
-            feedbackController = feedbackController,
-            confirmationController = confirmationController,
-            appTaskManager = appTaskManager,
-            successMessage = pendingFavoriteRemovalSuccessMessage,
-            failureMessage = i18n("取消收藏失敗"),
-        )
-    }
-
-    suspend fun maybePromptRemoteRemoval() {
-        val target = favoriteTarget()
-        val shouldPromptRemote = target.supportsRemoteWebsiteSync() &&
-            hasRemoteFavoriteForTarget(favoriteRepository, favoriteSyncRepository, target)
-        when {
-            shouldPromptRemote && appSettingsRepository.favoriteRemoveSyncPromptEnabled.getValue() -> {
-                showFavoriteRemoveSyncConfirm = true
-            }
-
-            else -> {
-                completeFavoriteRemoval(
-                    removeRemote = shouldPromptRemote && appSettingsRepository.favoriteRemoveSyncDefault.getValue(),
-                )
-            }
-        }
-    }
-
-    suspend fun toggleFavoriteQuickWithFeedback() {
-        val target = favoriteTarget()
-        val selection = favoriteRepository.getFavoriteLocationSelection(target)
-        if (selection.item != null) {
-            pendingFavoriteRemovalSelection = selection
-            pendingFavoriteRemovalSuccessMessage = i18n("已取消收藏")
-            if (appSettingsRepository.skipFavoriteRemovalConfirm.getValue()) {
-                if (selection.paths.size > 1) {
-                    showFavoriteMultiPathDialog = true
-                } else {
-                    maybePromptRemoteRemoval()
-                }
-            } else {
-                showFavoriteRemovalConfirm = true
-            }
-            return
-        }
-
-        if (target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncPromptEnabled.getValue()) {
-            val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(target)
-            favoriteRefreshToken += 1
-            pendingFavoriteDownloadAfterSync = creationOutcome == FavoriteCreationOutcome.Created
-            showFavoriteAddSyncConfirm = true
-        } else {
-            completeFavoriteAdd(
-                syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncDefault.getValue(),
-            )
         }
     }
 
@@ -1167,7 +925,7 @@ internal fun ThreadReaderScreen(
         threadInfo?.forum?.fid,
         threadInfo?.forum?.name,
         title,
-        favoriteRefreshToken,
+        favoriteActions.refreshToken,
     ) {
         favoriteRepository.syncFavoriteMetadata(favoriteTarget())
         refreshFavoriteSelection()
@@ -1323,122 +1081,10 @@ internal fun ThreadReaderScreen(
         showRegularFirstPostTagBanner,
         showNovelFirstPostTagBanner,
     ) {
-        buildList {
-            posts.forEachIndexed { index, post ->
-                val postId = post.pid.value.toLong()
-                val postPage = pageByPid[postId] ?: 1
-                val segmentedBody = preparedBodies.getValue(postId).segments
-
-                if (segmentedBody.isNullOrEmpty()) {
-                    val separateHeavyFooter = !isSinglePageMode && post.floor > 1 && post.images.isEmpty() &&
-                        (restoredSectionLayouts[postId] ?: (post.rateBlock.rates.size >= 10))
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId",
-                            contentType = "thread_post",
-                            kind = ReaderEntryKind.WholePost,
-                            anchorBlockId = if (separateHeavyFooter) SCROLL_POST_BODY else null,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                    if (separateHeavyFooter) {
-                        add(
-                            ReaderListEntry(
-                                key = "post-$postId-footer",
-                                contentType = "thread_post_footer",
-                                kind = ReaderEntryKind.SegmentedFooter,
-                                post = post,
-                                postIndex = index,
-                                anchorBlockId = SCROLL_POST_FOOTER,
-                            )
-                        )
-                    }
-                } else {
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId-header",
-                            contentType = "thread_post_header",
-                            kind = ReaderEntryKind.SegmentedHeader,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                    segmentedBody.forEachIndexed { segmentIndex, segment ->
-                        add(
-                            ReaderListEntry(
-                                key = "post-$postId-segment-$segmentIndex",
-                                contentType = if (segment.anchorBlockType == "Image") "thread_post_image_segment" else "thread_post_text_segment",
-                                kind = ReaderEntryKind.SegmentedBody,
-                                post = post,
-                                postIndex = index,
-                                bodyBlocks = segment.blocks,
-                                anchorBlockId = segment.anchorBlockId,
-                                anchorBlockType = segment.anchorBlockType,
-                                imageSource = segment.imageSource,
-                                imageOccurrence = segment.imageOccurrence,
-                            )
-                        )
-                    }
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId-footer",
-                            contentType = "thread_post_footer",
-                            kind = ReaderEntryKind.SegmentedFooter,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                }
-
-                if (post.floor == 1 && postPage == 1 && showRegularFirstPostTagBanner) {
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId-regular-tag-banner",
-                            contentType = "thread_banner",
-                            kind = ReaderEntryKind.RegularTagBanner,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                }
-
-                if (isNovelThread) {
-                    if (post.floor == 1 && postPage == 1 && showNovelFirstPostTagBanner) {
-                        add(
-                            ReaderListEntry(
-                                key = "post-$postId-novel-tag-banner",
-                                contentType = "thread_banner",
-                                kind = ReaderEntryKind.NovelTagBanner,
-                                post = post,
-                                postIndex = index,
-                            )
-                        )
-                    }
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId-novel-comment-banner",
-                            contentType = "thread_banner",
-                            kind = ReaderEntryKind.NovelCommentBanner,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                }
-
-                if (index < posts.lastIndex) {
-                    add(
-                        ReaderListEntry(
-                            key = "post-$postId-separator",
-                            contentType = "thread_separator",
-                            kind = ReaderEntryKind.Separator,
-                            post = post,
-                            postIndex = index,
-                        )
-                    )
-                }
-            }
-        }
+        buildReaderEntries(
+            posts, preparedBodies, pageByPid, isNovelThread, isSinglePageMode, restoredSectionLayouts,
+            showRegularFirstPostTagBanner, showNovelFirstPostTagBanner,
+        )
     }
     // Keep the normal on-demand renderer as the fallback for jumps and fast flings.
     LaunchedEffect(listState, readerEntries, preparedBodies, isSinglePageMode) {
@@ -1582,6 +1228,7 @@ internal fun ThreadReaderScreen(
     val candidateSinglePageLayoutResult = remember(
         isSinglePageMode,
         readerEntries,
+        preparedBodies,
         pageByPid,
         initialPage,
         singlePageContentHeightPx,
@@ -1611,7 +1258,6 @@ internal fun ThreadReaderScreen(
 
         val viewportHeightPx = singlePageContentHeightPx.coerceAtLeast(1)
         val pageVerticalPaddingPx = with(density) { 48.dp.roundToPx() }
-        val planningStarted = if (singlePagePlanningMetrics != null) TimeSource.Monotonic.markNow() else null
         val generation = SinglePagePlanningGenerationKey(
             viewportWidthPx = readerViewportWidthPx,
             readableHeightPx = viewportHeightPx,
@@ -1636,264 +1282,20 @@ internal fun ThreadReaderScreen(
             showRegularFirstPostTagBanner = showRegularFirstPostTagBanner,
             showNovelFirstPostTagBanner = showNovelFirstPostTagBanner,
         )
-        val generationReplaced = singlePagePlanningCache.ensureGeneration(generation)
-        val bodyPlanner = SinglePageBodyPlanner(generation, textMeasurer, density)
-        if (generationReplaced) {
-            debugPerfLog { "single_page_planning_generation|replaced=true" }
-        }
-        val packedPostIds = mutableSetOf<Long>()
-        val footerMeasurementSpecs = mutableListOf<SinglePageFooterMeasurementSpec>()
-        val entries = buildList {
-            readerEntries.forEachIndexed { sourceIndex, entry ->
-                val eligible = when (entry.kind) {
-                    ReaderEntryKind.WholePost,
-                    ReaderEntryKind.SegmentedHeader,
-                    ReaderEntryKind.SegmentedBodyWithHeader,
-                    ReaderEntryKind.SegmentedBodyWithHeaderAndFooter,
-                    ReaderEntryKind.SegmentedBodyWithFooter,
-                    ReaderEntryKind.SegmentedBody,
-                    ReaderEntryKind.SegmentedFooter -> true
-
-                    ReaderEntryKind.RegularTagBanner,
-                    ReaderEntryKind.NovelTagBanner,
-                    ReaderEntryKind.NovelCommentBanner,
-                    ReaderEntryKind.Separator -> false
-                }
-                if (!eligible) return@forEachIndexed
-
-                val postId = entry.post.pid.value.toLong()
-                if (!packedPostIds.add(postId)) return@forEachIndexed
-
-                val convertedContent = preparedBodies.getValue(postId).displayHtml
-                val remainingPosts = posts.lastIndex - entry.postIndex
-                val normalizedBody = singlePagePlanningCache.normalizedBody(
-                    key = SinglePageNormalizedBlocksKey(postId, convertedContent),
-                    metrics = singlePagePlanningMetrics,
-                    remainingPosts = remainingPosts,
-                ) {
-                    normalizeHtmlBlocks(HtmlParser.parseHtml(convertedContent))
-                }
-                val renderBlocks = normalizedBody.blocks
-                val imageGeometry = if (activeImageGeometrySnapshot.isEmpty()) emptyList() else {
-                    normalizedBody.imageUrls.mapNotNull { url ->
-                        activeImageGeometrySnapshot[url]?.let { ratio -> url to ratio }
-                    }
-                }
-                val plannedPages = singlePagePlanningCache.postPlan(
-                    key = SinglePagePostPlanKey(
-                        postId = postId,
-                        convertedContent = convertedContent,
-                        emptyContentAnchorBlockId = if (renderBlocks.isEmpty()) entry.anchorBlockId else null,
-                        imageGeometry = imageGeometry,
-                    ),
-                    blocks = renderBlocks,
-                    metrics = singlePagePlanningMetrics,
-                    remainingPosts = remainingPosts,
-                ) {
-                    if (renderBlocks.isEmpty()) {
-                        listOf(
-                            ThreadReaderPlannedPage(
-                                postId = postId,
-                                pageIndexInPost = 0,
-                                totalPagesInPost = 1,
-                                estimatedHeightPx = viewportHeightPx,
-                                anchorRange = ThreadReaderAnchorRange(postId, entry.anchorBlockId, null, null),
-                                slices = emptyList(),
-                            )
-                        )
-                    } else {
-                        bodyPlanner.plan(postId, renderBlocks, activeImageGeometrySnapshot, singlePagePlanningMetrics)
-                    }
-                }
-                val postPage = pageByPid[postId] ?: initialPage
-                val showTagAction = entry.post.hasSinglePageTagNavigation(
-                    postPage = postPage,
-                    isNovelThread = isNovelThread,
-                    showRegularFirstPostTagBanner = showRegularFirstPostTagBanner,
-                    showNovelFirstPostTagBanner = showNovelFirstPostTagBanner,
-                )
-                val showCommentReaderAction = hasSinglePageCommentNavigation(isNovelThread)
-                val includeNavigation = showTagAction || showCommentReaderAction
-                val footerGroups = if (
-                    (plannedPages.size > 1 || entry.post.hasSinglePageSemanticFooter() || includeNavigation)
-                ) {
-                    entry.post.singlePageFooterSectionGroups(includeNavigation)
-                } else {
-                    emptyList()
-                }
-                val maxPageHeightPx = (viewportHeightPx - pageVerticalPaddingPx).coerceAtLeast(1)
-                var inlineFooterMeasuredHeightPx: Int? = null
-                val footerUnits = footerGroups.flatMap { sections ->
-                    val measurementKeyPrefix = singlePageFooterMeasurementKeyPrefix(
-                        postId = postId,
-                        sections = sections,
-                        viewportWidthPx = readerViewportWidthPx,
-                        contentWidthFraction = readerContentWidthFraction,
-                        fontSize = readerFontSize,
-                        lineSpacing = readerLineSpacing,
-                        readerFontId = readerFontId,
-                        convertedContentVersion = convertedContentVersion,
-                    )
-                    val units = entry.post.singlePageMeasuredFooterUnits(
-                        sections = sections,
-                        lineHeightPx = bodyPlanner.estimatedLineHeightPx,
-                        maxPageHeightPx = maxPageHeightPx,
-                        measurementKeyPrefix = measurementKeyPrefix,
-                        measuredHeightFor = { key -> singlePageMeasuredHeightCache[key] },
-                    )
-                    val combinedMeasurementKey = "$measurementKeyPrefix|combined"
-                    footerMeasurementSpecs += SinglePageFooterMeasurementSpec(
-                        key = combinedMeasurementKey,
-                        post = entry.post,
-                        sections = sections,
-                        renderOptions = units.combineFooterRenderOptions(),
-                        showTagAction = showTagAction,
-                        showCommentReaderAction = showCommentReaderAction,
-                    )
-                    inlineFooterMeasuredHeightPx = singlePageMeasuredHeightCache[combinedMeasurementKey]
-                    units
-                }
-                footerUnits.forEach { unit ->
-                    footerMeasurementSpecs += SinglePageFooterMeasurementSpec(
-                        key = unit.measurementKey,
-                        post = entry.post,
-                        sections = unit.sections,
-                        renderOptions = unit.renderOptions,
-                        showTagAction = showTagAction,
-                        showCommentReaderAction = showCommentReaderAction,
-                    )
-                }
-                val inlineFooterUnits = footerUnits.takeIf { units ->
-                    plannedPages.isNotEmpty() &&
-                        units.isNotEmpty() &&
-                        shouldInlineFooterOnFinalPage(
-                            lastPageEstimatedHeightPx = plannedPages.last().page.estimatedHeightPx,
-                            footerEstimatedHeightPx = inlineFooterMeasuredHeightPx
-                                ?: units.sumOf { it.measuredUnit.heightPx },
-                            viewportHeightPx = viewportHeightPx,
-                            verticalPaddingPx = pageVerticalPaddingPx,
-                        )
-                }
-                val standaloneFooterPackingResult = if (inlineFooterUnits == null) {
-                    packMeasuredThreadReaderUnitsResult(
-                        units = footerUnits.map { it.measuredUnit },
-                        viewportHeightPx = viewportHeightPx,
-                        verticalPaddingPx = pageVerticalPaddingPx,
-                    )
-                } else {
-                    ThreadReaderMeasuredPackingResult(pages = emptyList(), rejectedUnits = emptyList())
-                }
-                if (standaloneFooterPackingResult.hasOverflow) {
-                    debugPerfLog {
-                        "single_page_measured_reject|post=$postId|max=$maxPageHeightPx|units=${
-                            standaloneFooterPackingResult.rejectedUnits.joinToString(",") { "${it.id}:${it.kind}:${it.heightPx}" }
-                        }"
-                    }
-                }
-                val standaloneFooterPages = standaloneFooterPackingResult.pages
-                val footerUnitById = footerUnits.associateBy { it.measuredUnit.id }
-                val totalSinglePagesForEntry = plannedPages.size + standaloneFooterPages.size
-                plannedPages.forEach { body ->
-                    val rawPage = body.page
-                    val page = if (rawPage.totalPagesInPost == totalSinglePagesForEntry) rawPage
-                    else rawPage.copy(totalPagesInPost = totalSinglePagesForEntry)
-                    val isFirstBodyPage = rawPage.pageIndexInPost == 0
-                    val includesInlineFooter = inlineFooterUnits != null &&
-                        rawPage.pageIndexInPost == plannedPages.lastIndex
-                    val sourceEntry = when {
-                        renderBlocks.isNotEmpty() -> entry.copy(
-                            key = "post-$postId-single-packed",
-                            kind = when {
-                                isFirstBodyPage && includesInlineFooter -> ReaderEntryKind.SegmentedBodyWithHeaderAndFooter
-                                isFirstBodyPage -> ReaderEntryKind.SegmentedBodyWithHeader
-                                includesInlineFooter -> ReaderEntryKind.SegmentedBodyWithFooter
-                                else -> ReaderEntryKind.SegmentedBody
-                            },
-                            contentType = when {
-                                isFirstBodyPage && includesInlineFooter -> "thread_post_single_body_header_footer"
-                                isFirstBodyPage -> "thread_post_single_body_header"
-                                includesInlineFooter -> "thread_post_single_body_footer"
-                                else -> "thread_post_single_body"
-                            },
-                            bodyBlocks = renderBlocks,
-                            anchorBlockId = page.anchorRange.blockId,
-                            anchorBlockType = inlineFooterUnits
-                                ?.takeIf { includesInlineFooter }
-                                ?.flatMap { it.sections }
-                                ?.toSet()
-                                ?.let(::footerSectionAnchor)
-                                ?: "Mixed",
-                            footerRenderOptions = inlineFooterUnits
-                                ?.takeIf { includesInlineFooter }
-                                ?.combineFooterRenderOptions()
-                                ?: PostFooterRenderOptions(),
-                        )
-
-                        else -> entry
-                    }
-                    add(
-                        ThreadReaderSinglePageEntry(
-                            sourceEntryIndex = sourceIndex,
-                            sourceEntry = entry,
-                            page = page,
-                            renderEntry = sourceEntry.toSinglePageRenderEntry(body),
-                            bodyStableId = body.stableId,
-                        )
-                    )
-                }
-                standaloneFooterPages.forEachIndexed { footerIndex, footerPagePlan ->
-                    val units = footerPagePlan.units.mapNotNull { footerUnitById[it.id] }
-                    val sections = units.flatMap { it.sections }.toSet()
-                    val sectionAnchor = footerSectionAnchor(sections)
-                    val sectionKey = units.joinToString("-") { it.measuredUnit.id }
-                    val footerPage = ThreadReaderPlannedPage(
-                        postId = postId,
-                        pageIndexInPost = plannedPages.size + footerIndex,
-                        totalPagesInPost = totalSinglePagesForEntry,
-                        estimatedHeightPx = footerPagePlan.estimatedHeightPx,
-                        anchorRange = ThreadReaderAnchorRange(postId, "footer-$sectionKey", null, null),
-                        slices = emptyList(),
-                    )
-                    val footerEntry = entry.copy(
-                        key = "${entry.key}-single-footer-$sectionKey",
-                        contentType = "thread_post_single_footer_group",
-                        kind = ReaderEntryKind.SegmentedFooter,
-                        bodyBlocks = emptyList(),
-                        anchorBlockId = "footer-$sectionKey",
-                        anchorBlockType = sectionAnchor,
-                        footerRenderOptions = units.combineFooterRenderOptions(),
-                    )
-                    add(
-                        ThreadReaderSinglePageEntry(
-                            sourceEntryIndex = sourceIndex,
-                            sourceEntry = entry,
-                            page = footerPage,
-                            renderEntry = footerEntry,
-                        )
-                    )
-                }
-            }
-        }
-        val result = ThreadReaderSinglePageLayoutResult(
-            entries = entries,
-            footerMeasurementSpecs = footerMeasurementSpecs.distinctBy { it.key },
+        singlePagePlanningCache.planLayout(
+            generation = generation,
+            textMeasurer = textMeasurer,
+            density = density,
+            readerEntries = readerEntries,
+            preparedBodies = preparedBodies,
+            lastPostIndex = posts.lastIndex,
+            pageByPid = pageByPid,
+            initialPage = initialPage,
+            convertedContentVersion = convertedContentVersion,
+            activeImageGeometrySnapshot = activeImageGeometrySnapshot,
+            singlePageMeasuredHeightCache = singlePageMeasuredHeightCache,
+            singlePagePlanningMetrics = singlePagePlanningMetrics,
         )
-        singlePagePlanningMetrics?.snapshot()?.let { snapshot ->
-            debugPerfLog {
-                "single_page_planning|strategy=${if (referencePlanningEnabled) "reference" else "optimized"}" +
-                    "|durationMs=${planningStarted?.elapsedNow()?.inWholeMilliseconds ?: 0}" +
-                    "|normalizedBuilds=${snapshot.normalizedBlockBuilds}" +
-                    "|normalizedHits=${snapshot.normalizedBlockCacheHits}" +
-                    "|safeBreaks=${snapshot.safeBreakPreparations}" +
-                    "|candidateLists=${snapshot.candidateMaterializations}" +
-                    "|textProbes=${snapshot.textHeightProbes}" +
-                    "|textProbeHits=${snapshot.textHeightProbeCacheHits}" +
-                    "|postPlans=${snapshot.postPlanBuilds}" +
-                    "|postPlanHits=${snapshot.postPlanCacheHits}" +
-                    "|entries=${result.entries.size}"
-            }
-        }
-        result
     }
     val candidateSinglePageEntries = candidateSinglePageLayoutResult.entries
     val singlePageEntries = singlePageSession?.layoutResult?.entries.orEmpty()
@@ -1917,6 +1319,8 @@ internal fun ThreadReaderScreen(
         singlePageContentHeightPx,
         readerFontSize,
         readerLineSpacing,
+        readerFirstLineIndent,
+        readerFirstLineIndentChars,
         readerFontId,
         readerContentWidthFraction,
         convertedContentVersion,
@@ -1930,6 +1334,8 @@ internal fun ThreadReaderScreen(
             singlePageContentHeightPx,
             readerFontSize,
             readerLineSpacing,
+            readerFirstLineIndent,
+            readerFirstLineIndentChars,
             readerFontId,
             readerContentWidthFraction,
             convertedContentVersion,
@@ -2067,6 +1473,7 @@ internal fun ThreadReaderScreen(
         allowAdjacentPagePreload = true
         centeredEntry = null
         preserveRestoredProgress = false
+        progressCoordinator.noteScrollStarted()
         if (singlePageEntries.isEmpty()) return false
         val currentPosition = singlePageModelIndex.coerceIn(0, singlePageEntries.lastIndex)
         val targetPosition = (currentPosition + delta).coerceIn(0, singlePageEntries.lastIndex)
@@ -2217,101 +1624,23 @@ internal fun ThreadReaderScreen(
     fun buildHistory(): ThreadReadingHistory? {
         val entries = currentReaderEntries
         if (posts.isEmpty() || entries.isEmpty()) return null
-        if (isSinglePageMode) {
-            val currentIndex = singlePageSession?.currentPageIndex ?: return null
-            val pageEntry = singlePageSession?.layoutResult?.entries?.getOrNull(currentIndex) ?: return null
-            val centerReaderEntry = pageEntry.renderEntry
-            val centerPost = centerReaderEntry.post
-            val pageState = singlePageProgressByPageIndex[currentIndex]
-            val pageAnchor = anchorForSinglePageEntry(pageEntry)
-            val blockEndOffset = pageAnchor.blockId?.let { blockId ->
-                singlePageEntries.asSequence()
-                    .filter { it.page.postId == pageEntry.page.postId }
-                    .flatMap { it.page.slices.asSequence() }
-                    .filterIsInstance<ThreadReaderPageSlice.Text>()
-                    .filter { it.blockId == blockId }.maxOfOrNull { it.endOffset }
-            }
-            val blockRatio = if (pageAnchor.textOffset != null && blockEndOffset != null && blockEndOffset > 0) {
-                (pageAnchor.textOffset.toFloat() / blockEndOffset.toFloat()).coerceIn(0f, 1f)
-            } else {
-                pageAnchor.blockRatio
-            }
-            val postRatio = pageState?.let { current ->
-                if (current.currentPostPageCount <= 1) 0f
-                else current.currentPostPageIndex.toFloat() / (current.currentPostPageCount - 1).toFloat()
-            }
-            val postPage = pageState?.forumPage ?: pageByPid[centerPost.pid.value.toLong()] ?: initialPage
-            val forumInfo = threadInfo?.forum
-            Logger.i("ThreadReaderScreen", "$title : ${coverUrl?.let(::imageSourceForDiagnostics)}")
-            return ThreadReadingHistory(
-                threadType = threadType,
-                threadName = threadInfo?.title ?: title,
-                threadId = tid,
-                threadCover = coverUrl,
-                lastUpdatedTime = loadedPostsByPage[1]
-                    ?.firstOrNull { it.floor == 1 }
-                    ?.let { it.lastEditedTime?.epochMillisOrNull() ?: it.timeCreate.epochMillisOrNull() },
-                forumName = forumInfo?.name,
-                forumId = forumInfo?.fid,
-                authorId = authorId,
-                page = postPage,
-                postId = centerPost.pid,
-                floorAuthor = centerPost.author.uid,
-                imageSource = centerReaderEntry.imageSource,
-                imageOccurrence = centerReaderEntry.imageOccurrence,
-                postTitle = centerPost.title,
-                anchorPostId = centerPost.pid.value.toLong(),
-                anchorPostRatio = postRatio,
-                anchorBlockId = pageAnchor.blockId ?: centerReaderEntry.anchorBlockId,
-                anchorBlockType = centerReaderEntry.anchorBlockType,
-                anchorBlockRatio = blockRatio,
-                globalScrollY = null,
-                viewportHeight = null,
-                firstVisibleItemIndex = pageEntry.sourceEntryIndex,
-                firstVisibleItemOffset = 0,
-                historyOrigin = threadHistoryOrigin,
-                lastVisitTime = currentTimeMillis()
+        val position = if (isSinglePageMode) {
+            val session = singlePageSession ?: return null
+            val index = session.currentPageIndex
+            val pageEntry = session.layoutResult.entries.getOrNull(index) ?: return null
+            singlePageHistoryPosition(
+                pageEntry, session.layoutResult.entries, singlePageProgressByPageIndex[index],
+                anchorForSinglePageEntry(pageEntry),
             )
+        } else {
+            scrollHistoryPosition(
+                entries, listState.layoutInfo, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
+            ) ?: return null
         }
-        val layoutInfo = listState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        if (visibleItems.isEmpty()) return null
-
-        /** Find visible post at viewport center */
-        val viewportTop = layoutInfo.viewportStartOffset
-        val viewportBottom = layoutInfo.viewportEndOffset
-        val viewportCenter = (viewportTop + viewportBottom) / 2
-
-        fun distanceFromViewportCenter(item: LazyListItemInfo): Int =
-            when {
-                viewportCenter < item.offset -> item.offset - viewportCenter
-                viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                else -> 0
-            }
-
-        val visibleEntries = visibleItems.mapNotNull { item ->
-            entries.getOrNull(item.index)?.takeIf { it.key == item.key }?.let { entry -> item to entry }
-        }
-        val centerEntry = visibleEntries
-            .filter { (_, entry) -> entry.isScrollAnchor }
-            .minByOrNull { (item, _) -> distanceFromViewportCenter(item) }
-            ?: visibleEntries.minByOrNull { (item, _) -> distanceFromViewportCenter(item) }
-            ?: return null
-
-        val centerItemInfo = centerEntry.first
-        val centerReaderEntry = centerEntry.second
+        val centerReaderEntry = position.entry
         val centerPost = centerReaderEntry.post
-
-        val itemTop = centerItemInfo.offset
-        val itemSize = centerItemInfo.size.coerceAtLeast(1)
-        val entryRatio = ((viewportCenter - itemTop).toFloat() / itemSize.toFloat()).coerceIn(0f, 1f)
-
-        /** Find which page this post is on */
-        val postPage = pageByPid[centerPost.pid.value.toLong()] ?: initialPage
-
+        val postPage = position.forumPage ?: pageByPid[centerPost.pid.value.toLong()] ?: initialPage
         val forumInfo = threadInfo?.forum
-        val firstVisible = listState.firstVisibleItemIndex
-        val firstVisibleOffset = listState.firstVisibleItemScrollOffset
         Logger.i("ThreadReaderScreen", "$title : ${coverUrl?.let(::imageSourceForDiagnostics)}")
         return ThreadReadingHistory(
             threadType = threadType,
@@ -2331,14 +1660,14 @@ internal fun ThreadReaderScreen(
             imageOccurrence = centerReaderEntry.imageOccurrence,
             postTitle = centerPost.title,
             anchorPostId = centerPost.pid.value.toLong(),
-            anchorPostRatio = if (centerReaderEntry.kind == ReaderEntryKind.WholePost && !centerReaderEntry.separateHeavyFooter) entryRatio else null,
-            anchorBlockId = centerReaderEntry.anchorBlockId,
+            anchorPostRatio = position.postRatio,
+            anchorBlockId = position.blockId,
             anchorBlockType = centerReaderEntry.anchorBlockType,
-            anchorBlockRatio = if (centerReaderEntry.kind.isSegmentedBodyLike() || centerReaderEntry.separateHeavyFooter) entryRatio else null,
+            anchorBlockRatio = position.blockRatio,
             globalScrollY = null,
-            viewportHeight = (viewportBottom - viewportTop),
-            firstVisibleItemIndex = firstVisible,
-            firstVisibleItemOffset = firstVisibleOffset,
+            viewportHeight = position.viewportHeight,
+            firstVisibleItemIndex = position.firstIndex,
+            firstVisibleItemOffset = position.offset,
             historyOrigin = threadHistoryOrigin,
             lastVisitTime = currentTimeMillis()
         )
@@ -2359,6 +1688,7 @@ internal fun ThreadReaderScreen(
         allowPassedShortPost: Boolean,
     ): ChapterStateRepository.ProgressUpdate? {
         val range = progressEntryRangeByPid[postId] ?: return null
+        if (visibleItems.any { it.index in range && readerEntries.getOrNull(it.index)?.key != it.key }) return null
         val visibleItem = visibleItems.firstOrNull { it.index in range } ?: return null
         val knownHeights = range.mapNotNull { index ->
             val entry = readerEntries.getOrNull(index) ?: return@mapNotNull null
@@ -2427,7 +1757,7 @@ internal fun ThreadReaderScreen(
         val visibleByIndex = visibleItems.associateBy { it.index }
         val candidatePostIds = LinkedHashSet<Long>()
         visibleItems.forEach { item ->
-            val entry = readerEntries.getOrNull(item.index) ?: return@forEach
+            val entry = readerEntries.getOrNull(item.index)?.takeIf { it.key == item.key } ?: return@forEach
             val postId = entry.post.pid.value.toLong()
             val range = progressEntryRangeByPid[postId] ?: return@forEach
             if (item.index in range) candidatePostIds += postId
@@ -2442,80 +1772,6 @@ internal fun ThreadReaderScreen(
                 viewportBottom = viewportBottom,
                 allowPassedShortPost = false,
             )
-        }
-    }
-
-    suspend fun persistReadingSnapshot(
-        history: ThreadReadingHistory?,
-        progressUpdates: List<ChapterStateRepository.ProgressUpdate>,
-    ) {
-        if (history != null) {
-            try {
-                readHistoryRepo.savePosition(history)
-            } catch (error: Exception) {
-                Logger.e("ThreadReaderScreen", "Failed to persist reading history tid=${tid.value}", error)
-            }
-            try {
-                val historyCover = history.threadCover ?: coverUrl
-                if (catalogTagId != null && catalogTagName != null && catalogTagPage != null) {
-                    readHistoryRepo.saveTagCatalogThreadHistory(
-                        ReadHistoryRepository.TagCatalogReadingHistory(
-                            tagId = catalogTagId,
-                            tagName = catalogTagName,
-                            tagPage = catalogTagPage,
-                            threadId = history.threadId,
-                            threadTitle = history.threadName,
-                            threadPage = history.page,
-                            postId = history.postId,
-                            postTitle = history.postTitle,
-                            authorId = history.authorId,
-                            anchorPostId = history.anchorPostId,
-                            anchorPostRatio = history.anchorPostRatio,
-                            anchorBlockId = history.anchorBlockId,
-                            anchorBlockType = history.anchorBlockType,
-                            anchorBlockRatio = history.anchorBlockRatio,
-                            viewportHeight = history.viewportHeight,
-                            firstVisibleItemIndex = history.firstVisibleItemIndex,
-                            firstVisibleItemOffset = history.firstVisibleItemOffset,
-                            lastVisitTime = history.lastVisitTime,
-                            coverUrl = historyCover,
-                        )
-                    )
-                }
-                if (catalogRssSubscriptionId != null && catalogRssTitle != null && catalogRssPage != null) {
-                    readHistoryRepo.saveRssCatalogThreadHistory(
-                        ReadHistoryRepository.RssCatalogReadingHistory(
-                            subscriptionId = catalogRssSubscriptionId,
-                            subscriptionTitle = catalogRssTitle,
-                            subscriptionQuery = catalogRssQuery ?: catalogRssTitle,
-                            subscriptionPage = catalogRssPage,
-                            threadId = history.threadId,
-                            threadTitle = history.threadName,
-                            threadPage = history.page,
-                            postId = history.postId,
-                            postTitle = history.postTitle,
-                            authorId = history.authorId,
-                            anchorPostId = history.anchorPostId,
-                            anchorPostRatio = history.anchorPostRatio,
-                            anchorBlockId = history.anchorBlockId,
-                            anchorBlockType = history.anchorBlockType,
-                            anchorBlockRatio = history.anchorBlockRatio,
-                            viewportHeight = history.viewportHeight,
-                            firstVisibleItemIndex = history.firstVisibleItemIndex,
-                            firstVisibleItemOffset = history.firstVisibleItemOffset,
-                            lastVisitTime = history.lastVisitTime,
-                            coverUrl = historyCover,
-                        )
-                    )
-                }
-            } catch (error: Exception) {
-                Logger.e("ThreadReaderScreen", "Failed to persist catalog reading history tid=${tid.value}", error)
-            }
-        }
-        try {
-            progressCoordinator.applyProgress(progressUpdates)
-        } catch (error: Exception) {
-            Logger.e("ThreadReaderScreen", "Failed to persist chapter progress tid=${tid.value}", error)
         }
     }
 
@@ -2534,9 +1790,13 @@ internal fun ThreadReaderScreen(
             }
             .getOrDefault(emptyList())
         val snapshot = if (history != null || progressUpdates.isNotEmpty()) {
-            ReaderPersistenceSnapshot(history, progressUpdates).also { lastReadingSnapshot = it }
+            ReaderPersistenceSnapshot(history, progressUpdates, progressCoordinator.crossedRevision).also { lastReadingSnapshot = it }
         } else {
-            lastReadingSnapshot
+            val revision = progressCoordinator.crossedRevision
+            lastReadingSnapshot?.copy(crossedRevision = revision)
+                ?: if (progressCoordinator.hasPendingCrossings()) {
+                    ReaderPersistenceSnapshot(null, emptyList(), revision)
+                } else null
         }
         debugPerfLog {
             "capture_reading_state|mode=$threadReaderMode|history=${history != null}|progressUpdates=${progressUpdates.size}"
@@ -2544,27 +1804,34 @@ internal fun ThreadReaderScreen(
         return snapshot
     }
 
-    val latestPersistReadingSnapshot = remember(tid) {
-        mutableStateOf<suspend (ReaderPersistenceSnapshot) -> Unit>({})
+    // All callers, including a retained back handler, capture through this same current projection.
+    val captureLatest by rememberUpdatedState<() -> ReaderPersistenceSnapshot?>(
+        @DontMemoize { captureCurrentReadingSnapshot() }
+    )
+    val snapshotWriter = remember(
+        readHistoryRepo, progressCoordinator, catalogTagId, catalogTagName, catalogTagPage,
+        catalogRssSubscriptionId, catalogRssTitle, catalogRssQuery, catalogRssPage,
+    ) {
+        ReaderSnapshotWriter(
+            readHistoryRepo, progressCoordinator, catalogTagId, catalogTagName, catalogTagPage,
+            catalogRssSubscriptionId, catalogRssTitle, catalogRssQuery, catalogRssPage,
+            currentCover = { coverUrl },
+        )
     }
-    latestPersistReadingSnapshot.value = { snapshot ->
-        persistReadingSnapshot(snapshot.history, snapshot.progressUpdates)
+    val persistenceScope = remember(snapshotWriter) {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     }
-    val persistenceScope = remember(tid) {
-        CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    }
-    val persistenceCoordinator = remember(tid, persistenceScope) {
+    val persistenceCoordinator = remember(snapshotWriter, persistenceScope) {
         ThreadReaderLatestSnapshotPersistenceCoordinator(
             scope = persistenceScope,
             quietPeriodMillis = 1_000L,
             semanticKey = ReaderPersistenceSnapshot::semanticKey,
-            persist = { snapshot -> latestPersistReadingSnapshot.value(snapshot) },
+            persist = snapshotWriter::persist,
         )
     }
 
     suspend fun persistCurrentReadingState(flush: Boolean = false) {
-        val snapshot = captureCurrentReadingSnapshot() ?: return
-        persistenceCoordinator.submit(snapshot)
+        captureLatest()?.let { persistenceCoordinator.submit(it) }
         if (flush) persistenceCoordinator.flush()
     }
 
@@ -2751,19 +2018,12 @@ internal fun ThreadReaderScreen(
         coverUrl = resolvedCoverUrl
         scope.launch {
             contentCoverRepository.setManualCover(coverKey, resolvedCoverUrl)
-            if (canWriteReadingState()) {
-                buildHistory()?.copy(threadCover = resolvedCoverUrl)?.let { history ->
-                    try {
-                        readHistoryRepo.savePosition(history)
-                        progressCoordinator.applyProgress(currentChapterUpdates())
-                    } catch (error: Exception) {
-                        Logger.e(
-                            "ThreadReaderScreen",
-                            "Failed to persist selected cover reading state tid=${tid.value}",
-                            error
-                        )
-                    }
-                }
+            val snapshot = captureLatest()
+            if (snapshot?.history != null) {
+                val updated = snapshot.copy(history = snapshot.history.copy(threadCover = resolvedCoverUrl))
+                lastReadingSnapshot = updated
+                persistenceCoordinator.submit(updated.copy(includeCatalog = false))
+                persistenceCoordinator.flush()
             }
             try {
                 favoriteRepository.syncFavoriteMetadata(favoriteTarget(coverOverride = resolvedCoverUrl))
@@ -2790,31 +2050,16 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    suspend fun downloadedPage(page: Int): ThreadPage? {
-        suspend fun local(key: ThreadPageDownloadKey) = downloadRepository.getDownloadedPage(key)
-            ?.takeIf { it.isValidThreadPage(tid, page = page, authorId = key.authorId?.let(::UserId)) }
-        val preferred = ThreadPageDownloadKey(tid.value, page, authorId?.value)
-        val original = offlinePage?.copy(page = page)
-        val downloaded = if (fromModeSwitch) {
-            local(preferred) ?: original?.takeIf { it != preferred }?.let { local(it) }
-        } else local(original ?: preferred)
-        if (downloaded == null) return null
-        if (authorId == null) return downloaded.takeIf { it.posts.isNotEmpty() }
-        val visible = downloaded.posts.filter { it.author.uid == authorId }
-        return downloaded.copy(posts = visible).takeIf { visible.isNotEmpty() }
-    }
-
-    fun cachedPage(page: Int) = threadRepository.getCachedThread(tid, authorId, page)
-        ?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
-
-    suspend fun readPage(page: Int, snapshot: ThreadPage? = null): YamiboResult<ThreadPage> {
-        val local = snapshot?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
-            ?: downloadedPage(page)
-        if (local != null) return YamiboResult.Success(local)
-        if (offlineOnly) return YamiboResult.Failure("這一頁尚未下載")
-        cachedPage(page)?.let { return YamiboResult.Success(it) }
-        return threadRepository.fetchThread(tid, authorId, page)
-            .validatedThreadPage(tid, page = page, authorId = authorId)
+    val pageLoader = remember(
+        tid, threadType, authorId, initialPage, targetPid, offlineOnly, offlinePage, fromModeSwitch,
+        catalogTagId, catalogRssSubscriptionId, openingImage, threadHistoryOrigin,
+        readHistoryRepo, downloadRepository, threadRepository,
+    ) {
+        TextReaderPageLoader(
+            tid, threadType, authorId, initialPage, targetPid, offlineOnly, offlinePage, fromModeSwitch,
+            catalogTagId, catalogRssSubscriptionId, openingImage, threadHistoryOrigin,
+            readHistoryRepo, downloadRepository, threadRepository,
+        )
     }
 
     suspend fun loadPage(
@@ -2861,7 +2106,7 @@ internal fun ThreadReaderScreen(
 
                     else -> {
                         feedbackController.post(i18n("刷新失敗: {}，嘗試讀取緩存", i18n(errorMessages.resolve(result))))
-                        val cached = withContext(Dispatchers.Default) { cachedPage(page) }
+                        val cached = withContext(Dispatchers.Default) { pageLoader.cachedPage(page) }
                         if (cached != null) {
                             updatePage(cached)
                             loadSucceeded = true
@@ -2871,7 +2116,7 @@ internal fun ThreadReaderScreen(
                     }
                 }
             } else {
-                val result = initialResult ?: withContext(Dispatchers.Default) { readPage(page) }
+                val result = initialResult ?: withContext(Dispatchers.Default) { pageLoader.readPage(page) }
                 when (result) {
                     is YamiboResult.Success -> {
                         updatePage(result.value)
@@ -2973,120 +2218,22 @@ internal fun ThreadReaderScreen(
     }
 
     suspend fun restoreSavedPosition(savedPosition: ThreadReadingHistory) {
-        if (savedPosition.imageSource != null) {
-            val index = readerEntries.indexOfFirst { entry ->
-                entry.post.pid == savedPosition.postId && entry.imageOccurrence == savedPosition.imageOccurrence &&
-                    matchesReaderImageSource((entry.bodyBlocks.singleOrNull() as? HtmlBlock.Image)?.url,
-                        entry.imageSource, savedPosition.imageSource)
-            }
-            if (index >= 0) {
-                if (isSinglePageMode) setSinglePageEntryIndex(index)
-                listState.scrollToItem(if (isSinglePageMode) 0 else index)
-                return
-            }
-        }
-        if (isSinglePageMode) {
-            val restoredPageIndex = resolvePageIndexForPersistedAnchor(
-                pages = singlePageEntries.map { it.page },
-                postId = savedPosition.anchorPostId,
-                blockId = savedPosition.anchorBlockId,
-                blockRatio = savedPosition.anchorBlockRatio,
-                postRatio = savedPosition.anchorPostRatio,
-            )
-            if (restoredPageIndex != null) {
-                updateSinglePagePosition(restoredPageIndex)
+        val target = readerRestoreTarget(
+            savedPosition, readerEntries, entryIndexByPid, singlePageEntries.takeIf { isSinglePageMode },
+        )
+        when (target) {
+            is ReaderRestoreTarget.Page -> {
+                updateSinglePagePosition(target.index)
                 listState.scrollToItem(0)
                 debugPerfLog {
-                    "single_page_restore|post=${savedPosition.anchorPostId}|block=${savedPosition.anchorBlockId.orEmpty()}|blockRatio=${savedPosition.anchorBlockRatio}|postRatio=${savedPosition.anchorPostRatio}|index=$restoredPageIndex"
+                    "single_page_restore|post=${savedPosition.anchorPostId}|block=${savedPosition.anchorBlockId.orEmpty()}|blockRatio=${savedPosition.anchorBlockRatio}|postRatio=${savedPosition.anchorPostRatio}|index=${target.index}"
                 }
-                return
             }
+            is ReaderRestoreTarget.Offset -> restoreSavedListOffset(target.index, target.offset)
+            is ReaderRestoreTarget.Entry -> restoreEntryPosition(target.index, target.ratio)
+            ReaderRestoreTarget.Nearest -> fallbackNearestPost(savedPosition.anchorPostId, savedPosition.page)
+            null -> Unit
         }
-        val savedIndex = savedPosition.firstVisibleItemIndex
-        val savedOffset = savedPosition.firstVisibleItemOffset
-        if (savedIndex != null && savedIndex in readerEntries.indices &&
-            savedPosition.anchorBlockRatio == null && savedPosition.anchorPostRatio == null) {
-            val entryAtSavedIndex = readerEntries[savedIndex]
-            if (
-                entryAtSavedIndex.post.pid.value.toLong() == savedPosition.anchorPostId &&
-                (savedPosition.anchorBlockId == null || entryAtSavedIndex.anchorBlockId == savedPosition.anchorBlockId)
-            ) {
-                restoreSavedListOffset(savedIndex, savedOffset ?: 0)
-                return
-            }
-        }
-
-        if (!savedPosition.anchorBlockId.isNullOrEmpty()) {
-            val blockIndex = readerEntries.indexOfFirst { it.post.pid == savedPosition.postId && it.anchorBlockId == savedPosition.anchorBlockId }.takeIf { it >= 0 }
-            if (blockIndex != null) {
-                restoreEntryPosition(blockIndex, savedPosition.anchorBlockRatio)
-                return
-            }
-        }
-
-        if (savedPosition.anchorPostId > 0) {
-            val postIndex = entryIndexByPid[savedPosition.anchorPostId] ?: -1
-            if (postIndex >= 0) {
-                val ratio = savedPosition.anchorPostRatio.takeIf { readerEntries[postIndex].kind == ReaderEntryKind.WholePost }
-                restoreEntryPosition(postIndex, ratio)
-            } else {
-                fallbackNearestPost(savedPosition.anchorPostId, savedPosition.page)
-            }
-        }
-    }
-
-    fun ReadHistoryRepository.TagCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
-        return ThreadReadingHistory(
-            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-            threadName = threadTitle,
-            threadId = threadId,
-            threadCover = coverUrl,
-            lastUpdatedTime = null,
-            forumName = null,
-            forumId = null,
-            authorId = authorId,
-            page = threadPage,
-            postId = postId,
-            postTitle = postTitle,
-            anchorPostId = anchorPostId,
-            anchorPostRatio = anchorPostRatio,
-            anchorBlockId = anchorBlockId,
-            anchorBlockType = anchorBlockType,
-            anchorBlockRatio = anchorBlockRatio,
-            globalScrollY = null,
-            viewportHeight = viewportHeight,
-            firstVisibleItemIndex = firstVisibleItemIndex,
-            firstVisibleItemOffset = firstVisibleItemOffset,
-            historyOrigin = ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog,
-            lastVisitTime = lastVisitTime,
-        )
-    }
-
-    fun ReadHistoryRepository.RssCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
-        return ThreadReadingHistory(
-            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
-            threadName = threadTitle,
-            threadId = threadId,
-            threadCover = coverUrl,
-            lastUpdatedTime = null,
-            forumName = null,
-            forumId = null,
-            authorId = authorId,
-            page = threadPage,
-            postId = postId,
-            postTitle = postTitle,
-            anchorPostId = anchorPostId,
-            anchorPostRatio = anchorPostRatio,
-            anchorBlockId = anchorBlockId,
-            anchorBlockType = anchorBlockType,
-            anchorBlockRatio = anchorBlockRatio,
-            globalScrollY = null,
-            viewportHeight = viewportHeight,
-            firstVisibleItemIndex = firstVisibleItemIndex,
-            firstVisibleItemOffset = firstVisibleItemOffset,
-            historyOrigin = ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog,
-            lastVisitTime = lastVisitTime,
-        )
     }
 
     // Each page occupies a contiguous run of posts, including their banners and separators.
@@ -3149,7 +2296,7 @@ internal fun ThreadReaderScreen(
                         preserveRestoredProgress = true
                         val adjacent = anchorPage + if (delta < 0f) -1 else 1
                         if (adjacent in 1..totalPages && adjacent !in loadedPages && checkedAdjacent.add(adjacent)) {
-                            val page = withContext(Dispatchers.Default) { downloadedPage(adjacent) } ?: return@collect
+                            val page = withContext(Dispatchers.Default) { pageLoader.downloadedPage(adjacent) } ?: return@collect
                             if (centeredEntry?.first == key && adjacent !in loadedPages) {
                                 loadPage(adjacent, initialResult = YamiboResult.Success(page))
                             }
@@ -3159,8 +2306,6 @@ internal fun ThreadReaderScreen(
             }
         }
     }
-
-    fun TextReaderStart.pageNumber() = snapshot?.let { it.pageNav?.currentPage ?: 1 } ?: history?.page ?: initialPage
 
     fun stageSavedPosition(history: ThreadReadingHistory?) {
         if (history != null && history.imageSource == null) {
@@ -3174,40 +2319,6 @@ internal fun ThreadReaderScreen(
             }
         }
         pendingSavedPosition = history
-    }
-
-    suspend fun readOpeningPage(reuseLoadedPages: Boolean): Pair<TextReaderStart, YamiboResult<ThreadPage>> {
-        val visiblePages = if (reuseLoadedPages) loadedPageSnapshots else emptyMap()
-        val start = if (targetPid == null) {
-            val direct = readHistoryRepo.textReaderStart(tid, threadType, authorId, threadRepository, downloadRepository,
-                offlineOnly, openingImage, fallbackPage = offlinePage, stayOnSelectedPage = !fromModeSwitch,
-                loadedPageForPost = if (reuseLoadedPages) { pid -> visiblePages[pageByPid[pid.value.toLong()]] } else null)
-            if (fromModeSwitch || offlinePage == null || direct.history?.page == offlinePage.page) direct
-            else direct.copy(history = null)
-        } else {
-            val history = when (threadHistoryOrigin) {
-                ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog -> catalogTagId
-                    ?.let { readHistoryRepo.getTagCatalogThreadHistoryPosition(it) }
-                    ?.takeIf { it.threadId == tid && it.postId == targetPid }?.toThreadReadingHistory()
-                ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog -> catalogRssSubscriptionId
-                    ?.let { readHistoryRepo.getRssCatalogThreadHistoryPosition(it) }
-                    ?.takeIf { it.threadId == tid && it.postId == targetPid }?.toThreadReadingHistory()
-                ReadHistoryRepository.ThreadHistoryOrigin.Direct -> null
-            }?.takeIf { fromModeSwitch || offlinePage == null || offlinePage.page == it.page }
-            val hint = history?.page ?: initialPage
-            val snapshot = if (offlineOnly) {
-                val number = downloadRepository.downloadedPageForPost(tid, authorId, targetPid) ?: hint
-                downloadRepository.getDownloadedPage(ThreadPageDownloadKey(tid.value, number, authorId?.value))
-            } else {
-                val result = threadRepository.fetchReaderStartPage(tid, targetPid, authorId, hint, downloadRepository)
-                // An author's lookup already requests the actual reader page. Preserve its failure for Retry.
-                if (authorId != null && result !is YamiboResult.Success) return TextReaderStart(history) to result
-                (result as? YamiboResult.Success)?.value
-            }
-            TextReaderStart(history, snapshot)
-        }
-        val number = start.pageNumber()
-        return start to readPage(number, start.snapshot ?: visiblePages[number])
     }
 
     suspend fun openReader(
@@ -3226,12 +2337,14 @@ internal fun ThreadReaderScreen(
             val firstPage = loadedPostsByPage.isEmpty()
             val coldOpening = firstPage && !reuseLoadedPages && prepareOpeningSinglePageBodies &&
                 singlePagePlanningCache.normalizedBlockCacheSize == 0
+            val visiblePages = if (reuseLoadedPages) loadedPageSnapshots else emptyMap()
+            val visiblePostPages = if (reuseLoadedPages) pageByPid else emptyMap()
             val (start, result, projection) = withContext(Dispatchers.Default) {
-                val (opening, response) = readOpeningPage(reuseLoadedPages)
+                val (opening, response) = pageLoader.readOpeningPage(visiblePages, visiblePostPages)
                 val prepared = if (firstPage && response is YamiboResult.Success) {
                     val singlePage = novelSettingsRepository.threadReaderMode.getValue() != ThreadReaderMode.SCROLL_CONTINUOUS
                     chineseConversionRepository.projectReaderPosts(
-                        mapOf(opening.pageNumber() to response.value.posts),
+                        mapOf(opening.pageNumber(initialPage) to response.value.posts),
                         chineseConversionRepository.currentMode.value,
                         emptyMap(),
                         retainNormalizedBlocks = singlePage,
@@ -3264,7 +2377,7 @@ internal fun ThreadReaderScreen(
                 }
             }
             hasResolvedInitialHistoryLookup = true
-            opened = loadPage(start.pageNumber(), initialResult = result, openingProjection = projection)
+            opened = loadPage(start.pageNumber(initialPage), initialResult = result, openingProjection = projection)
             if (reuseLoadedPages && (opened || state is ReaderState.Error)) {
                 preserveRestoredProgress = start.preserveUntilMoved
                 stageSavedPosition(saved)
@@ -3420,16 +2533,6 @@ internal fun ThreadReaderScreen(
     }
 
     val latestContentPostEndingAtIndex = rememberUpdatedState(contentPostEndingAtIndex)
-    val latestPersistCurrentReadingState = remember(tid) {
-        mutableStateOf<suspend () -> Unit>({})
-    }
-    latestPersistCurrentReadingState.value = @DontMemoize { persistCurrentReadingState() }
-    val latestCaptureReadingSnapshot = remember(tid) {
-        mutableStateOf<() -> ReaderPersistenceSnapshot?>({ null })
-    }
-    // The local function closes over layout values that are unavailable on first composition.
-    // Reusing its first lambda at pause/disposal overwrites the current page with a stale anchor.
-    latestCaptureReadingSnapshot.value = @DontMemoize { captureCurrentReadingSnapshot() }
     val latestUntitledLabel = rememberUpdatedState(i18n("（無標題）"))
     val readerScrollSession = remember(listState) { ReaderScrollSession() }
     fun recordCrossedIndices(indices: IntRange?) {
@@ -3454,7 +2557,7 @@ internal fun ThreadReaderScreen(
             val layoutInfo = listState.layoutInfo
             val visibleItems = layoutInfo.visibleItemsInfo
             val firstVisiblePostId = visibleItems.firstOrNull()
-                ?.let { item -> readerEntries.getOrNull(item.index) }
+                ?.let { item -> readerEntries.getOrNull(item.index)?.takeIf { it.key == item.key } }
                 ?.post
                 ?.pid
                 ?.value
@@ -3475,7 +2578,7 @@ internal fun ThreadReaderScreen(
                     )
                 }
             }
-            latestPersistCurrentReadingState.value()
+            persistCurrentReadingState()
         }
     }
     LaunchedEffect(listState) {
@@ -3495,23 +2598,23 @@ internal fun ThreadReaderScreen(
     DisposableEffect(lifecycleOwner, persistenceCoordinator, persistenceScope) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
-                val snapshot = latestCaptureReadingSnapshot.value() ?: return@LifecycleEventObserver
-                persistenceScope.launch {
-                    persistenceCoordinator.submit(snapshot)
-                    persistenceCoordinator.flush()
-                }
+                persistenceScope.launch { persistCurrentReadingState(flush = true) }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            val snapshot = latestCaptureReadingSnapshot.value()
-            if (snapshot == null) {
-                persistenceScope.cancel()
-            } else {
-                CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                    persistenceCoordinator.submit(snapshot)
+        }
+    }
+    // A new lifecycle owner can attach to the same composition and still needs a live writer.
+    DisposableEffect(persistenceCoordinator, persistenceScope) {
+        onDispose {
+            val snapshot = captureLatest()
+            persistenceScope.launch {
+                try {
+                    snapshot?.let { persistenceCoordinator.submit(it) }
                     persistenceCoordinator.flush()
+                } finally {
                     persistenceScope.cancel()
                 }
             }
@@ -3903,81 +3006,17 @@ internal fun ThreadReaderScreen(
                         .background(colors.creamBackground)
                         .pointerInput(isSinglePageMode) {
                             if (isSinglePageMode) return@pointerInput
-                            awaitEachGesture {
-                                val down = awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                                centeredEntry = null
-                                val gestureStartPosition =
-                                    listState.firstVisibleItemIndex to
-                                        listState.firstVisibleItemScrollOffset
-                                val hadActiveSession = readerScrollSession.activeGeneration() != null
-                                val gestureGeneration =
-                                    readerScrollSession.start(gestureStartPosition.first)
-                                var exceededTouchSlop = false
-                                var pointerEvent = awaitPointerEvent(PointerEventPass.Initial)
-                                while (pointerEvent.changes.any { it.pressed }) {
-                                    val trackedChange = pointerEvent.changes.firstOrNull { it.id == down.id }
-                                    if (
-                                        trackedChange != null &&
-                                        (trackedChange.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                    ) {
-                                        exceededTouchSlop = true
-                                        if (state == ReaderState.Success) allowAdjacentPagePreload = true
-                                        preserveRestoredProgress = false
-                                    }
-                                    pointerEvent = awaitPointerEvent(PointerEventPass.Initial)
-                                }
-                                val finalChange = pointerEvent.changes.firstOrNull { it.id == down.id }
-                                if (
-                                    finalChange != null &&
-                                    (finalChange.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                ) {
-                                    exceededTouchSlop = true
+                            observeReaderScroll(
+                                listState, readerScrollSession, scope,
+                                onDown = { centeredEntry = null },
+                                onMoved = { dragging ->
+                                    if (dragging && state == ReaderState.Success) allowAdjacentPagePreload = true
                                     preserveRestoredProgress = false
-                                }
-                                readerScrollSession.scheduleIdle(scope) {
-                                    if (!exceededTouchSlop) {
-                                        delay(100.milliseconds)
-                                        val delayedPosition =
-                                            listState.firstVisibleItemIndex to
-                                                listState.firstVisibleItemScrollOffset
-                                        if (delayedPosition == gestureStartPosition && !hadActiveSession) {
-                                            readerScrollSession.cancel(gestureGeneration)
-                                            return@scheduleIdle
-                                        }
-                                        if (delayedPosition != gestureStartPosition) {
-                                            progressCoordinator.noteScrollStarted()
-                                        }
-                                    } else {
-                                        progressCoordinator.noteScrollStarted()
-                                    }
-
-                                    var stableSamples = 0
-                                    var sampleCount = 0
-                                    var lastPosition: Pair<Int, Int>? = null
-                                    while (
-                                        readerScrollSession.isActive(gestureGeneration) &&
-                                        stableSamples < 3 &&
-                                        sampleCount < 40
-                                    ) {
-                                        delay(50.milliseconds)
-                                        sampleCount += 1
-                                        val currentPosition =
-                                            listState.firstVisibleItemIndex to
-                                                listState.firstVisibleItemScrollOffset
-                                        recordCrossedIndices(readerScrollSession.observe(currentPosition.first))
-                                        stableSamples = if (currentPosition == lastPosition) {
-                                            stableSamples + 1
-                                        } else {
-                                            0
-                                        }
-                                        lastPosition = currentPosition
-                                    }
-                                    latestFinishScrollSession.value(gestureGeneration)
-                                }
-                            }
+                                },
+                                onScrollStarted = progressCoordinator::noteScrollStarted,
+                                recordCrossedIndices = ::recordCrossedIndices,
+                                finishSession = { latestFinishScrollSession.value(it) },
+                            )
                         }
                         .pointerInput(isSinglePageMode, threadReaderMode, singlePageEntries, singlePageTurnAnimating) {
                             if (!isSinglePageMode) return@pointerInput
@@ -5128,7 +4167,7 @@ internal fun ThreadReaderScreen(
                                 drawerState.open()
                             }
                         },
-                        onFavorite = { launchFavoriteTask("toggle") { toggleFavoriteQuickWithFeedback() } },
+                        onFavorite = { launchFavoriteTask("toggle") { favoriteActions.toggle(favoriteTarget()) } },
                         onFavoriteLongPress = {
                             scope.launch {
                                 val target = favoriteTarget()
@@ -5506,120 +4545,15 @@ internal fun ThreadReaderScreen(
             },
             onConfirm = { selectedCategories, selectedCollections ->
                 scope.launch {
-                    val existing = favoriteRepository.findFavoriteItem(target)
-                    if (existing == null) {
-                        val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(
-                            target,
-                            categoryIds = selectedCategories.toList(),
-                            collectionIds = selectedCollections.toList()
-                        )
+                    favoriteActions.applySelection(target, selectedCategories, selectedCollections) {
                         showFavoriteDialog = false
-                        favoriteRefreshToken += 1
-                        pendingFavoriteDownloadAfterSync = creationOutcome == FavoriteCreationOutcome.Created
-                        if (target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncPromptEnabled.getValue()) {
-                            showFavoriteAddSyncConfirm = true
-                        } else {
-                            completeSavedFavoriteSync(
-                                syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncDefault.getValue(),
-                            )
-                        }
-                    } else if (selectedCategories.isEmpty() && selectedCollections.isEmpty()) {
-                        showFavoriteDialog = false
-                        pendingFavoriteRemovalSelection = favoriteRepository.getFavoriteLocationSelection(target)
-                        pendingFavoriteRemovalSuccessMessage = i18n("已取消所有收藏")
-                        if (appSettingsRepository.skipFavoriteRemovalConfirm.getValue()) {
-                            if ((pendingFavoriteRemovalSelection?.paths?.size ?: 0) > 1) {
-                                showFavoriteMultiPathDialog = true
-                            } else {
-                                maybePromptRemoteRemoval()
-                            }
-                        } else {
-                            showFavoriteRemovalConfirm = true
-                        }
-                    } else {
-                        favoriteRepository.setItemLocations(existing.id, selectedCategories, selectedCollections)
-                        showFavoriteDialog = false
-                        favoriteRefreshToken += 1
-                        feedbackController.post(i18n("已更新收藏路徑"))
-                    }
-                }
-            }
-        )
-    }
-
-    if (showFavoriteRemovalConfirm) {
-        FavoriteRemovalConfirmDialog(
-            onDismiss = {
-                showFavoriteRemovalConfirm = false
-                pendingFavoriteRemovalSelection = null
-            },
-            onConfirm = { skipNextTime ->
-                appSettingsRepository.skipFavoriteRemovalConfirm.setValue(skipNextTime)
-                showFavoriteRemovalConfirm = false
-                scope.launch {
-                    val selection = pendingFavoriteRemovalSelection
-                    if ((selection?.paths?.size ?: 0) > 1) {
-                        showFavoriteMultiPathDialog = true
-                    } else {
-                        pendingFavoriteRemovalSuccessMessage = i18n("已取消收藏")
-                        maybePromptRemoteRemoval()
                     }
                 }
             },
         )
     }
 
-    if (showFavoriteAddSyncConfirm) {
-        FavoriteAddSyncConfirmDialog(
-            onDismiss = {
-                showFavoriteAddSyncConfirm = false
-                launchFavoriteTask("sync") { completeSavedFavoriteSync(syncToRemote = false) }
-            },
-            onConfirm = { rememberChoice, syncRemote ->
-                showFavoriteAddSyncConfirm = false
-                if (rememberChoice) {
-                    appSettingsRepository.favoriteAddSyncPromptEnabled.setValue(false)
-                    appSettingsRepository.favoriteAddSyncDefault.setValue(syncRemote)
-                }
-                launchFavoriteTask("sync") { completeSavedFavoriteSync(syncRemote) }
-            },
-        )
-    }
-
-    if (showFavoriteRemoveSyncConfirm) {
-        FavoriteRemoveSyncConfirmDialog(
-            onDismiss = {
-                showFavoriteRemoveSyncConfirm = false
-                pendingFavoriteRemovalSelection = null
-            },
-            onConfirm = { rememberChoice, syncRemote ->
-                showFavoriteRemoveSyncConfirm = false
-                if (rememberChoice) {
-                    appSettingsRepository.favoriteRemoveSyncPromptEnabled.setValue(false)
-                    appSettingsRepository.favoriteRemoveSyncDefault.setValue(syncRemote)
-                }
-                launchFavoriteTask("remove") { completeFavoriteRemoval(syncRemote) }
-            },
-        )
-    }
-
-    if (showFavoriteMultiPathDialog) {
-        FavoriteMultiPathRemoveDialog(
-            paths = pendingFavoriteRemovalSelection?.paths.orEmpty(),
-            tip = i18n("tip：長按可詳細編輯收藏路徑"),
-            onDismiss = {
-                showFavoriteMultiPathDialog = false
-                pendingFavoriteRemovalSelection = null
-            },
-            onRemoveAll = {
-                showFavoriteMultiPathDialog = false
-                pendingFavoriteRemovalSuccessMessage = i18n("已取消所有收藏")
-                scope.launch {
-                    maybePromptRemoteRemoval()
-                }
-            },
-        )
-    }
+    favoriteActions.ConfirmationDialogs()
 
     catalogActionPost?.let { post ->
         val bookmarkEntry = postBookMarkEntries[post.pid.value.toLong()]
@@ -5678,20 +4612,31 @@ internal fun ThreadReaderScreen(
             onClearHistory = {
                 catalogActionPost = null
                 scope.launch {
-                    progressCoordinator.clearAll {
-                        when (threadHistoryOrigin) {
-                            ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog -> {
-                                catalogTagId?.let { readHistoryRepo.deleteTagCatalogThreadHistory(it) }
-                            }
+                    val wasPreserved = preserveRestoredProgress
+                    preserveRestoredProgress = true
+                    try {
+                        persistenceCoordinator.reset {
+                            snapshotWriter.reset()
+                            lastReadingSnapshot = null
+                            progressCoordinator.clearAll {
+                                when (threadHistoryOrigin) {
+                                    ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog -> {
+                                        catalogTagId?.let { readHistoryRepo.deleteTagCatalogThreadHistory(it) }
+                                    }
 
-                            ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog -> {
-                                catalogRssSubscriptionId?.let { readHistoryRepo.deleteRssCatalogThreadHistory(it) }
-                            }
+                                    ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog -> {
+                                        catalogRssSubscriptionId?.let { readHistoryRepo.deleteRssCatalogThreadHistory(it) }
+                                    }
 
-                            ReadHistoryRepository.ThreadHistoryOrigin.Direct -> {
-                                readHistoryRepo.deleteHistory(tid, threadType, authorId)
+                                    ReadHistoryRepository.ThreadHistoryOrigin.Direct -> {
+                                        readHistoryRepo.deleteHistory(tid, threadType, authorId)
+                                    }
+                                }
                             }
                         }
+                    } catch (error: Exception) {
+                        preserveRestoredProgress = wasPreserved
+                        throw error
                     }
                     feedbackController.post(
                         i18n("已清除全部閱讀紀錄"),
@@ -5759,34 +4704,6 @@ private fun ReaderCatalogPanelWithPosition(
         drawerOpen = drawerOpen,
         onLoadPage = onLoadPage,
     )
-}
-
-/** Prefer a scroll anchor, keeping the first item on equal distances. */
-private fun centeredReaderEntryIndex(
-    layoutInfo: LazyListLayoutInfo,
-    entries: List<ReaderListEntry>,
-): Int? {
-    val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-    var best: LazyListItemInfo? = null
-    var bestDistance = 0
-    var hasAnchor = false
-    for (item in layoutInfo.visibleItemsInfo) {
-        val entry = entries.getOrNull(item.index) ?: continue
-        val anchor = entry.isScrollAnchor
-        if (hasAnchor && !anchor) continue
-        val distance = when {
-            center < item.offset -> item.offset - center
-            center > item.offset + item.size -> center - (item.offset + item.size)
-            else -> 0
-        }
-        if (best == null || anchor != hasAnchor || distance < bestDistance) {
-            best = item
-            bestDistance = distance
-            hasAnchor = anchor
-            if (anchor && distance == 0) break
-        }
-    }
-    return best?.index
 }
 
 private fun calculateReaderCatalogCurrentPosition(
@@ -5879,78 +4796,89 @@ private fun ThreadReaderMeasureHost(
     }
 }
 
-@Composable
-private fun ThreadReaderProgressOverlay(
-    visible: Boolean,
-    showHint: Boolean,
+/** Observe without consuming. A tap must not replace a restored position or mark a chapter read. */
+private suspend fun PointerInputScope.observeReaderScroll(
     listState: LazyListState,
-    readerEntries: List<ReaderListEntry>,
-    pageByPid: Map<Long, Int>,
-    totalPages: Int,
-    initialPage: Int,
-    onSeek: suspend (Float) -> Unit,
-    @Suppress("ModifierParameter") slideBarModifier: Modifier,
-    hintModifier: Modifier,
+    readerScrollSession: ReaderScrollSession,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDown: () -> Unit,
+    onMoved: (dragging: Boolean) -> Unit,
+    onScrollStarted: () -> Unit,
+    recordCrossedIndices: (IntRange?) -> Unit,
+    finishSession: suspend (Int) -> Unit,
 ) {
-    if (!visible) return
-    val slots = remember(readerEntries, pageByPid, initialPage) {
-        buildReaderPageProgressSlots(
-            readerEntries.map { entry ->
-                ReaderPageProgressEntryRef(
-                    key = entry.key,
-                    forumPage = pageByPid[entry.post.pid.value.toLong()] ?: initialPage,
-                )
-            }
+    awaitEachGesture {
+        val down = awaitFirstDown(
+            requireUnconsumed = false,
+            pass = PointerEventPass.Initial,
         )
-    }
-    val stabilizer = remember { ReaderPageProgressStabilizer() }
-    var thumbFraction by remember { mutableFloatStateOf(0f) }
-    var hintProgress by remember { mutableStateOf<ReaderPageProgress?>(null) }
-    LaunchedEffect(listState, slots, totalPages) {
-        snapshotFlow {
-            val layoutInfo = listState.layoutInfo
-            val direction = when {
-                listState.isScrollInProgress && listState.lastScrolledBackward ->
-                    ReaderPageProgressDirection.Backward
-
-                listState.isScrollInProgress && listState.lastScrolledForward ->
-                    ReaderPageProgressDirection.Forward
-
-                else -> ReaderPageProgressDirection.Idle
-            }
-            calculateReaderPageProgressSample(
-                slots = slots,
-                visibleItems = layoutInfo.visibleItemsInfo,
-                viewportStart = layoutInfo.viewportStartOffset,
-                viewportEnd = layoutInfo.viewportEndOffset,
-                totalPages = totalPages,
-                firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-            ) to direction
-        }.collect { (sample, direction) ->
-            val progress = stabilizer.update(sample, direction)
-            // Preserve the exact drag start and thumb offset. The label only shows whole percents.
-            thumbFraction = progress?.fraction ?: 0f
-            val old = hintProgress
-            if (progress == null || old == null || progress.page != old.page ||
-                progress.totalPages != old.totalPages || progress.hintPercent != old.hintPercent
+        onDown()
+        val gestureStartPosition =
+            listState.firstVisibleItemIndex to
+                listState.firstVisibleItemScrollOffset
+        val hadActiveSession = readerScrollSession.activeGeneration() != null
+        val gestureGeneration =
+            readerScrollSession.start(gestureStartPosition.first)
+        var exceededTouchSlop = false
+        var pointerEvent = awaitPointerEvent(PointerEventPass.Initial)
+        while (pointerEvent.changes.any { it.pressed }) {
+            val trackedChange = pointerEvent.changes.firstOrNull { it.id == down.id }
+            if (
+                trackedChange != null &&
+                (trackedChange.position - down.position).getDistance() > viewConfiguration.touchSlop
             ) {
-                hintProgress = progress
+                exceededTouchSlop = true
+                onMoved(true)
             }
+            pointerEvent = awaitPointerEvent(PointerEventPass.Initial)
+        }
+        val finalChange = pointerEvent.changes.firstOrNull { it.id == down.id }
+        if (
+            finalChange != null &&
+            (finalChange.position - down.position).getDistance() > viewConfiguration.touchSlop
+        ) {
+            exceededTouchSlop = true
+            onMoved(false)
+        }
+        readerScrollSession.scheduleIdle(scope) {
+            if (!exceededTouchSlop) {
+                delay(100.milliseconds)
+                val delayedPosition =
+                    listState.firstVisibleItemIndex to
+                        listState.firstVisibleItemScrollOffset
+                if (delayedPosition == gestureStartPosition && !hadActiveSession) {
+                    readerScrollSession.cancel(gestureGeneration)
+                    return@scheduleIdle
+                }
+                if (delayedPosition != gestureStartPosition) {
+                    onScrollStarted()
+                }
+            } else {
+                onScrollStarted()
+            }
+
+            var stableSamples = 0
+            var sampleCount = 0
+            var lastPosition: Pair<Int, Int>? = null
+            while (
+                readerScrollSession.isActive(gestureGeneration) &&
+                stableSamples < 3 &&
+                sampleCount < 40
+            ) {
+                delay(50.milliseconds)
+                sampleCount += 1
+                val currentPosition =
+                    listState.firstVisibleItemIndex to
+                        listState.firstVisibleItemScrollOffset
+                recordCrossedIndices(readerScrollSession.observe(currentPosition.first))
+                stableSamples = if (currentPosition == lastPosition) {
+                    stableSamples + 1
+                } else {
+                    0
+                }
+                lastPosition = currentPosition
+            }
+            finishSession(gestureGeneration)
         }
     }
-    val hasProgress by remember { derivedStateOf { hintProgress != null } }
-    if (!hasProgress) return
-
-    ReaderPageProgressSlideBar(
-        fraction = { thumbFraction },
-        readerScrollState = listState,
-        modifier = slideBarModifier,
-        onSeek = onSeek,
-    )
-    ReaderPageProgressHint(
-        progress = { hintProgress },
-        visible = showHint,
-        modifier = hintModifier,
-    )
 }

@@ -1,6 +1,11 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.overlay
 
 import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.thread.matchesReaderImageSource
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlBlock
+import me.thenano.yamibo.yamibo_app.thread.reader.components.thread.*
 
 internal data class ReaderPageProgressEntryRef(
     val key: String,
@@ -195,4 +200,164 @@ internal class ReaderPageProgressStabilizer {
     fun clear() {
         previous = null
     }
+}
+
+/** Prefer a scroll anchor, keeping the first item on equal distances. */
+private fun centeredReaderItem(
+    layoutInfo: LazyListLayoutInfo,
+    entries: List<ReaderListEntry>,
+    requireMatchingKey: Boolean,
+): LazyListItemInfo? {
+    val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+    var best: LazyListItemInfo? = null
+    var bestDistance = 0
+    var hasAnchor = false
+    for (item in layoutInfo.visibleItemsInfo) {
+        val entry = entries.getOrNull(item.index) ?: continue
+        if (requireMatchingKey && entry.key != item.key) continue
+        val anchor = entry.isScrollAnchor
+        if (hasAnchor && !anchor) continue
+        val distance = when {
+            center < item.offset -> item.offset - center
+            center > item.offset + item.size -> center - (item.offset + item.size)
+            else -> 0
+        }
+        if (best == null || anchor != hasAnchor || distance < bestDistance) {
+            best = item
+            bestDistance = distance
+            hasAnchor = anchor
+            if (anchor && distance == 0) break
+        }
+    }
+    return best
+}
+
+internal fun centeredReaderEntryIndex(layout: LazyListLayoutInfo, entries: List<ReaderListEntry>): Int? =
+    centeredReaderItem(layout, entries, requireMatchingKey = false)?.index
+
+internal data class ReaderHistoryPosition(
+    val entry: ReaderListEntry,
+    val firstIndex: Int,
+    val offset: Int,
+    val postRatio: Float?,
+    val blockRatio: Float?,
+    val blockId: String? = entry.anchorBlockId,
+    val viewportHeight: Int? = null,
+    val forumPage: Int? = null,
+)
+
+internal fun scrollHistoryPosition(
+    entries: List<ReaderListEntry>,
+    layout: LazyListLayoutInfo,
+    firstIndex: Int,
+    offset: Int,
+): ReaderHistoryPosition? {
+    // A reflow may leave the previous frame's keys at the same indices until the next layout.
+    val item = centeredReaderItem(layout, entries, requireMatchingKey = true) ?: return null
+    val entry = entries[item.index]
+    val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+    val ratio = ((center - item.offset).toFloat() / item.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+    return ReaderHistoryPosition(
+        entry, firstIndex, offset,
+        postRatio = ratio.takeIf { entry.kind == ReaderEntryKind.WholePost && !entry.separateHeavyFooter },
+        blockRatio = ratio.takeIf { entry.kind.isSegmentedBodyLike() || entry.separateHeavyFooter },
+        viewportHeight = layout.viewportEndOffset - layout.viewportStartOffset,
+    )
+}
+
+internal fun singlePageHistoryPosition(
+    pageEntry: ThreadReaderSinglePageEntry,
+    singlePageEntries: List<ThreadReaderSinglePageEntry>,
+    pageState: ThreadReaderPageProgressState?,
+    pageAnchor: ThreadReaderReadingAnchor,
+): ReaderHistoryPosition {
+    val blockEndOffset = pageAnchor.blockId?.let { blockId ->
+        singlePageEntries.asSequence()
+            .filter { it.page.postId == pageEntry.page.postId }
+            .flatMap { it.page.slices.asSequence() }
+            .filterIsInstance<ThreadReaderPageSlice.Text>()
+            .filter { it.blockId == blockId }.maxOfOrNull { it.endOffset }
+    }
+    val blockRatio = if (pageAnchor.textOffset != null && blockEndOffset != null && blockEndOffset > 0) {
+        (pageAnchor.textOffset.toFloat() / blockEndOffset.toFloat()).coerceIn(0f, 1f)
+    } else {
+        pageAnchor.blockRatio
+    }
+    val postRatio = pageState?.let { current ->
+        if (current.currentPostPageCount <= 1) 0f
+        else current.currentPostPageIndex.toFloat() / (current.currentPostPageCount - 1).toFloat()
+    }
+    return ReaderHistoryPosition(
+        pageEntry.renderEntry, pageEntry.sourceEntryIndex, 0, postRatio, blockRatio,
+        blockId = pageAnchor.blockId ?: pageEntry.renderEntry.anchorBlockId,
+        forumPage = pageState?.forumPage,
+    )
+}
+
+internal sealed interface ReaderRestoreTarget {
+    data class Page(val index: Int) : ReaderRestoreTarget
+    data class Offset(val index: Int, val offset: Int) : ReaderRestoreTarget
+    data class Entry(val index: Int, val ratio: Float?) : ReaderRestoreTarget
+    data object Nearest : ReaderRestoreTarget
+}
+
+/** Resolve identity and geometry first. Only the screen scrolls or commits a page. */
+internal fun readerRestoreTarget(
+    savedPosition: ThreadReadingHistory,
+    readerEntries: List<ReaderListEntry>,
+    entryIndexByPid: Map<Long, Int>,
+    singlePageEntries: List<ThreadReaderSinglePageEntry>?,
+): ReaderRestoreTarget? {
+    if (savedPosition.imageSource != null) {
+        val index = readerEntries.indexOfFirst { entry ->
+            entry.post.pid == savedPosition.postId && entry.imageOccurrence == savedPosition.imageOccurrence &&
+                matchesReaderImageSource((entry.bodyBlocks.singleOrNull() as? HtmlBlock.Image)?.url,
+                    entry.imageSource, savedPosition.imageSource)
+        }
+        if (index >= 0) {
+            return ReaderRestoreTarget.Entry(index, null)
+        }
+    }
+    if (singlePageEntries != null) {
+        val restoredPageIndex = resolvePageIndexForPersistedAnchor(
+            pages = singlePageEntries.map { it.page },
+            postId = savedPosition.anchorPostId,
+            blockId = savedPosition.anchorBlockId,
+            blockRatio = savedPosition.anchorBlockRatio,
+            postRatio = savedPosition.anchorPostRatio,
+        )
+        if (restoredPageIndex != null) {
+            return ReaderRestoreTarget.Page(restoredPageIndex)
+        }
+    }
+    val savedIndex = savedPosition.firstVisibleItemIndex
+    val savedOffset = savedPosition.firstVisibleItemOffset
+    if (savedIndex != null && savedIndex in readerEntries.indices &&
+        savedPosition.anchorBlockRatio == null && savedPosition.anchorPostRatio == null) {
+        val entryAtSavedIndex = readerEntries[savedIndex]
+        if (
+            entryAtSavedIndex.post.pid.value.toLong() == savedPosition.anchorPostId &&
+            (savedPosition.anchorBlockId == null || entryAtSavedIndex.anchorBlockId == savedPosition.anchorBlockId)
+        ) {
+            return ReaderRestoreTarget.Offset(savedIndex, savedOffset ?: 0)
+        }
+    }
+
+    if (!savedPosition.anchorBlockId.isNullOrEmpty()) {
+        val blockIndex = readerEntries.indexOfFirst { it.post.pid == savedPosition.postId && it.anchorBlockId == savedPosition.anchorBlockId }.takeIf { it >= 0 }
+        if (blockIndex != null) {
+            return ReaderRestoreTarget.Entry(blockIndex, savedPosition.anchorBlockRatio)
+        }
+    }
+
+    if (savedPosition.anchorPostId > 0) {
+        val postIndex = entryIndexByPid[savedPosition.anchorPostId] ?: -1
+        if (postIndex >= 0) {
+            val ratio = savedPosition.anchorPostRatio.takeIf { readerEntries[postIndex].kind == ReaderEntryKind.WholePost }
+            return ReaderRestoreTarget.Entry(postIndex, ratio)
+        } else {
+            return ReaderRestoreTarget.Nearest
+        }
+    }
+    return null
 }

@@ -2,18 +2,24 @@ package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.thread.reader.components.thread.ReaderWriteReceipts
 import me.thenano.yamibo.yamibo_app.repository.download.RssMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.thread.ReaderImage
+import me.thenano.yamibo.yamibo_app.repository.thread.positionOf
 import me.thenano.yamibo.yamibo_app.repository.thread.getDownloadedReaderPage
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImages
@@ -101,4 +107,98 @@ internal suspend fun loadMangaSegment(
         if (page !in 1..last) return null
         awaitFurtherPages()
     }
+}
+
+/** Catalog indices include the former leading card. Preserve the scroll offset across anchor moves. */
+internal data class MangaRestorePosition(val page: Int, val firstIndex: Int, val offset: Int)
+
+internal fun ReadHistoryRepository.AnyReadingHistory.mangaRestorePosition(
+    floors: List<ReaderImage>,
+    count: Int,
+    catalog: Boolean,
+    archiveIndex: Int? = null,
+): MangaRestorePosition? {
+    val rawPage: Int
+    val first: Int?
+    val offset: Int?
+    when (this) {
+        is ReadHistoryRepository.TagMangaReadingHistory -> {
+            rawPage = threadImagePageIndex
+            first = firstVisibleItemIndex
+            offset = firstVisibleItemOffset
+        }
+        is ReadHistoryRepository.RssSearchReadingHistory -> {
+            rawPage = threadImagePageIndex
+            first = firstVisibleItemIndex
+            offset = firstVisibleItemOffset
+        }
+        is ReadHistoryRepository.ImageReadingHistory -> {
+            rawPage = archiveIndex ?: anchor?.let(floors::positionOf) ?: pageIndex
+            first = firstVisibleItemIndex
+            offset = firstVisibleItemOffset
+        }
+        else -> return null
+    }
+    val last = (count - 1).coerceAtLeast(0)
+    val page = rawPage.coerceIn(0, last)
+    val shift = if (this is ReadHistoryRepository.ImageReadingHistory && anchor != null) page - pageIndex else 0
+    val index = first?.minus(if (catalog) 1 else 0)?.plus(shift) ?: page
+    return MangaRestorePosition(page, if (archiveIndex == null) index else index.coerceIn(0, last), offset ?: 0)
+}
+
+/** The last captured position is available immediately to a mode switch, before it becomes durable. */
+internal class MangaHistoryWrites {
+    private val receipts = ReaderWriteReceipts<Long>()
+    private var newestAttempt = Long.MIN_VALUE
+    @Volatile private var completed = Long.MIN_VALUE
+
+    fun saved(observedAt: Long) = completed == observedAt
+
+    /** Called under the shared manga history mutex. Never replay a late job over a newer observation. */
+    suspend fun commit(observedAt: Long, write: suspend ReaderWriteReceipts.Attempt.() -> Unit) {
+        if (observedAt < newestAttempt || saved(observedAt)) return
+        newestAttempt = observedAt
+        receipts.write(observedAt, write)
+        completed = observedAt
+    }
+}
+
+internal sealed interface MangaPageLoad {
+    data class Page(val body: ThreadPage?, val author: UserId?) : MangaPageLoad
+    data class RetryOffline(val key: ThreadPageDownloadKey) : MangaPageLoad
+}
+
+/** Keep findpost's full-thread numbering separate from author-only and offline pagination. */
+internal suspend fun loadOpeningMangaPage(
+    threads: ThreadRepository,
+    downloads: DownloadRepository,
+    tid: ThreadId,
+    author: UserId?,
+    page: Int,
+    linkedPost: PostId?,
+    allowFullView: Boolean,
+    offlineOnly: Boolean,
+    fallback: ThreadPageDownloadKey?,
+    forceNetwork: Boolean,
+): MangaPageLoad {
+    if (linkedPost != null) {
+        val cached = withContext(Dispatchers.Default) { threads.getCachedThread(tid, null, page) }
+        val body = cached ?: (threads.fetchThread(tid, page = page) as? YamiboResult.Success)?.value
+        return MangaPageLoad.Page(body, author)
+    }
+    if (!forceNetwork) {
+        val local = downloads.getDownloadedReaderPage(tid, author, page, allowFullView)
+        if (local != null) return MangaPageLoad.Page(local.page, local.author)
+    }
+    if (offlineOnly) {
+        if (fallback != null && fallback.tid == tid.value && (page != fallback.page || author?.value != fallback.authorId)) {
+            return MangaPageLoad.RetryOffline(fallback)
+        }
+        return MangaPageLoad.Page(null, author)
+    }
+    val cached = if (forceNetwork) null else withContext(Dispatchers.Default) {
+        threads.getCachedThread(tid, author, page)
+    }
+    val body = cached ?: (threads.fetchThread(tid, author, page) as? YamiboResult.Success)?.value
+    return MangaPageLoad.Page(body, author)
 }

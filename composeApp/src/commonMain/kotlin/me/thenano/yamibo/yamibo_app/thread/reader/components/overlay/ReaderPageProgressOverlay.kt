@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.overlay
 
+import androidx.compose.foundation.lazy.LazyListState
+import me.thenano.yamibo.yamibo_app.thread.reader.components.thread.ReaderListEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,5 +172,81 @@ fun ReaderPageProgressHint(
         modifier = modifier
             .background(colors.creamBackground.copy(alpha = 0.62f))
             .padding(start = 3.dp, top = 1.dp, bottom = 1.dp),
+    )
+}
+
+@Composable
+internal fun ThreadReaderProgressOverlay(
+    visible: Boolean,
+    showHint: Boolean,
+    listState: LazyListState,
+    readerEntries: List<ReaderListEntry>,
+    pageByPid: Map<Long, Int>,
+    totalPages: Int,
+    initialPage: Int,
+    onSeek: suspend (Float) -> Unit,
+    @Suppress("ModifierParameter") slideBarModifier: Modifier,
+    hintModifier: Modifier,
+) {
+    if (!visible) return
+    val slots = remember(readerEntries, pageByPid, initialPage) {
+        buildReaderPageProgressSlots(
+            readerEntries.map { entry ->
+                ReaderPageProgressEntryRef(
+                    key = entry.key,
+                    forumPage = pageByPid[entry.post.pid.value.toLong()] ?: initialPage,
+                )
+            }
+        )
+    }
+    val stabilizer = remember { ReaderPageProgressStabilizer() }
+    var thumbFraction by remember { mutableFloatStateOf(0f) }
+    var hintProgress by remember { mutableStateOf<ReaderPageProgress?>(null) }
+    LaunchedEffect(listState, slots, totalPages) {
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val direction = when {
+                listState.isScrollInProgress && listState.lastScrolledBackward ->
+                    ReaderPageProgressDirection.Backward
+
+                listState.isScrollInProgress && listState.lastScrolledForward ->
+                    ReaderPageProgressDirection.Forward
+
+                else -> ReaderPageProgressDirection.Idle
+            }
+            calculateReaderPageProgressSample(
+                slots = slots,
+                visibleItems = layoutInfo.visibleItemsInfo,
+                viewportStart = layoutInfo.viewportStartOffset,
+                viewportEnd = layoutInfo.viewportEndOffset,
+                totalPages = totalPages,
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+            ) to direction
+        }.collect { (sample, direction) ->
+            val progress = stabilizer.update(sample, direction)
+            // Preserve the exact drag start and thumb offset. The label only shows whole percents.
+            thumbFraction = progress?.fraction ?: 0f
+            val old = hintProgress
+            if (progress == null || old == null || progress.page != old.page ||
+                progress.totalPages != old.totalPages || progress.hintPercent != old.hintPercent
+            ) {
+                hintProgress = progress
+            }
+        }
+    }
+    val hasProgress by remember { derivedStateOf { hintProgress != null } }
+    if (!hasProgress) return
+
+    ReaderPageProgressSlideBar(
+        fraction = { thumbFraction },
+        readerScrollState = listState,
+        modifier = slideBarModifier,
+        onSeek = onSeek,
+    )
+    ReaderPageProgressHint(
+        progress = { hintProgress },
+        visible = showHint,
+        modifier = hintModifier,
     )
 }

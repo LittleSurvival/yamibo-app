@@ -31,11 +31,20 @@ import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.LocalAppConfirmationController
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
+import me.thenano.yamibo.yamibo_app.LocalFavoriteRepository
+import me.thenano.yamibo.yamibo_app.LocalFavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
 import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationEvent
 import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationResult
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.favorite.components.collectionColor
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
@@ -43,6 +52,7 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSy
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncDeleteResult
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.AppTaskManager
@@ -105,6 +115,221 @@ internal data class FavoriteAddResult(
     val syncResult: FavoriteSyncActionResult?,
 )
 
+internal enum class FavoriteActionSurface { Reader, Detail, History }
+
+@Composable
+internal fun rememberFavoriteActions(
+    scope: CoroutineScope,
+    surface: FavoriteActionSurface,
+    currentThread: (() -> FavoriteTargetPayload.Thread)? = null,
+    onCreated: (FavoriteTargetPayload) -> Unit,
+): FavoriteActions {
+    val repository = LocalFavoriteRepository.current
+    val sync = LocalFavoriteSyncRepository.current
+    val settings = LocalAppSettingsRepository.current
+    val feedback = LocalAppFeedbackController.current
+    val confirmation = LocalAppConfirmationController.current
+    val tasks = LocalAppTaskManager.current
+    val latestThread by rememberUpdatedState(currentThread)
+    val latestOnCreated by rememberUpdatedState(onCreated)
+    return remember(scope, surface, repository, sync, settings, feedback, confirmation, tasks) {
+        FavoriteActions(
+            scope, surface, repository, sync, settings, feedback, confirmation, tasks,
+            currentThread = { latestThread?.invoke() },
+            onCreated = { target -> latestOnCreated(target) },
+        )
+    }
+}
+
+/** Shared decisions for the reader, novel details and history. The caller owns the picker and download sheet. */
+internal class FavoriteActions(
+    private val scope: CoroutineScope,
+    private val surface: FavoriteActionSurface,
+    private val repository: FavoriteStoreRepository,
+    private val sync: FavoriteSyncRepository,
+    private val settings: AppSettingsRepository,
+    private val feedback: AppFeedbackController,
+    private val confirmation: AppConfirmationController,
+    private val tasks: AppTaskManager,
+    private val currentThread: () -> FavoriteTargetPayload.Thread?,
+    private val onCreated: (FavoriteTargetPayload) -> Unit,
+) {
+    private data class Addition(val target: FavoriteTargetPayload, val outcome: FavoriteCreationOutcome)
+    private data class Removal(val target: FavoriteTargetPayload, val paths: List<String>, val message: String)
+
+    var refreshToken by mutableIntStateOf(0)
+        private set
+    private var addSyncPrompt by mutableStateOf<Addition?>(null)
+    private var removalPrompt by mutableStateOf<Removal?>(null)
+    private var multiPathPrompt by mutableStateOf<Removal?>(null)
+    private var removeSyncPrompt by mutableStateOf<Removal?>(null)
+
+    /** Refresh metadata without redirecting an in-flight action to a different thread or author. */
+    private fun resolveTarget(target: FavoriteTargetPayload): FavoriteTargetPayload {
+        if (target !is FavoriteTargetPayload.Thread) return target
+        val current = currentThread() ?: return target
+        return current.takeIf {
+            it.tid == target.tid && it.threadType == target.threadType && it.authorId == target.authorId
+        } ?: target
+    }
+
+    private fun removalMessage(all: Boolean): String = when (surface) {
+        FavoriteActionSurface.Reader -> if (all) i18n("已取消所有收藏") else i18n("已取消收藏")
+        else -> if (all) i18n("已從所有位置移除收藏") else i18n("已移除收藏")
+    }
+
+    private fun shouldAskToSync(target: FavoriteTargetPayload) =
+        target.supportsRemoteWebsiteSync() && settings.favoriteAddSyncPromptEnabled.getValue()
+
+    private fun syncByDefault(target: FavoriteTargetPayload) =
+        target.supportsRemoteWebsiteSync() && settings.favoriteAddSyncDefault.getValue()
+
+    suspend fun toggle(target: FavoriteTargetPayload) {
+        val selection = repository.getFavoriteLocationSelection(target)
+        when {
+            selection.item != null -> beginRemoval(target, selection.paths, all = false)
+            shouldAskToSync(target) -> {
+                val outcome = repository.saveFavoriteWithOutcome(target)
+                refreshToken++
+                addSyncPrompt = Addition(target, outcome)
+            }
+            else -> {
+                val syncRemote = syncByDefault(target)
+                val current = resolveTarget(target)
+                val result = completeFavoriteAddWithFeedback(repository, sync, current, syncRemote, feedback, surface)
+                if (result.creationOutcome == FavoriteCreationOutcome.Created) onCreated(current)
+            }
+        }
+    }
+
+    suspend fun applySelection(
+        target: FavoriteTargetPayload,
+        categoryIds: Set<Long>,
+        collectionIds: Set<Long>,
+        dismissPicker: () -> Unit,
+    ) {
+        val existing = repository.findFavoriteItem(target)
+        when {
+            existing == null -> {
+                val outcome = repository.saveFavoriteWithOutcome(target, categoryIds.toList(), collectionIds.toList())
+                dismissPicker()
+                refreshToken++
+                val addition = Addition(target, outcome)
+                if (shouldAskToSync(target)) addSyncPrompt = addition
+                else finishAddition(addition, syncByDefault(target))
+            }
+            categoryIds.isEmpty() && collectionIds.isEmpty() -> {
+                dismissPicker()
+                beginRemoval(target, repository.getFavoriteLocationSelection(target).paths, all = true)
+            }
+            else -> {
+                repository.setItemLocations(existing.id, categoryIds, collectionIds)
+                dismissPicker()
+                refreshToken++
+                feedback.post(if (surface == FavoriteActionSurface.Reader) i18n("已更新收藏路徑") else i18n("收藏位置已更新"))
+            }
+        }
+    }
+
+    private suspend fun finishAddition(addition: Addition, syncRemote: Boolean) {
+        completeSavedFavoriteSyncWithFeedback(repository, sync, resolveTarget(addition.target), syncRemote, feedback, surface)
+        if (addition.outcome == FavoriteCreationOutcome.Created) onCreated(resolveTarget(addition.target))
+    }
+
+    private suspend fun beginRemoval(target: FavoriteTargetPayload, paths: List<String>, all: Boolean) {
+        val removal = Removal(target, paths, removalMessage(all))
+        if (settings.skipFavoriteRemovalConfirm.getValue()) checkPaths(removal)
+        else removalPrompt = removal
+    }
+
+    private suspend fun checkPaths(removal: Removal) {
+        if (removal.paths.size > 1) multiPathPrompt = removal
+        else checkRemoteRemoval(removal)
+    }
+
+    private suspend fun checkRemoteRemoval(removal: Removal) {
+        val target = resolveTarget(removal.target)
+        val hasRemote = target.supportsRemoteWebsiteSync() && hasRemoteFavoriteForTarget(repository, sync, target)
+        if (hasRemote && settings.favoriteRemoveSyncPromptEnabled.getValue()) {
+            removeSyncPrompt = removal
+        } else {
+            finishRemoval(removal, hasRemote && settings.favoriteRemoveSyncDefault.getValue())
+        }
+    }
+
+    private suspend fun finishRemoval(removal: Removal, removeRemote: Boolean) {
+        completeFavoriteRemovalWithFeedback(
+            favoriteRepository = repository,
+            favoriteSyncRepository = sync,
+            target = resolveTarget(removal.target),
+            removeRemote = removeRemote,
+            feedbackController = feedback,
+            confirmationController = confirmation,
+            appTaskManager = tasks,
+            successMessage = removal.message,
+            failureMessage = if (surface == FavoriteActionSurface.Reader) i18n("取消收藏失敗") else i18n("移除收藏失敗"),
+        )
+    }
+
+    @Composable
+    fun ConfirmationDialogs() {
+        removalPrompt?.let { removal ->
+            FavoriteRemovalConfirmDialog(
+                onDismiss = { removalPrompt = null },
+                onConfirm = { skipNextTime ->
+                    settings.skipFavoriteRemovalConfirm.setValue(skipNextTime)
+                    removalPrompt = null
+                    scope.launch { checkPaths(removal.copy(message = removalMessage(all = false))) }
+                },
+            )
+        }
+        addSyncPrompt?.let { addition ->
+            // The local save precedes this prompt. Dismissal keeps it and skips website sync.
+            fun finish(rememberChoice: Boolean, syncRemote: Boolean) {
+                addSyncPrompt = null
+                if (rememberChoice) {
+                    settings.favoriteAddSyncPromptEnabled.setValue(false)
+                    settings.favoriteAddSyncDefault.setValue(syncRemote)
+                }
+                tasks.launch(AppTaskKey("favorite:sync:${addition.target.taskIdentity()}")) {
+                    finishAddition(addition, syncRemote)
+                }
+            }
+            FavoriteAddSyncConfirmDialog(
+                onDismiss = { finish(false, false) },
+                onConfirm = ::finish,
+            )
+        }
+        removeSyncPrompt?.let { removal ->
+            FavoriteRemoveSyncConfirmDialog(
+                onDismiss = { removeSyncPrompt = null },
+                onConfirm = { rememberChoice, syncRemote ->
+                    removeSyncPrompt = null
+                    if (rememberChoice) {
+                        settings.favoriteRemoveSyncPromptEnabled.setValue(false)
+                        settings.favoriteRemoveSyncDefault.setValue(syncRemote)
+                    }
+                    tasks.launch(AppTaskKey("favorite:remove:${removal.target.taskIdentity()}")) {
+                        finishRemoval(removal, syncRemote)
+                    }
+                },
+            )
+        }
+        multiPathPrompt?.let { removal ->
+            FavoriteMultiPathRemoveDialog(
+                paths = removal.paths,
+                tip = i18n("tip：長按可詳細編輯收藏路徑"),
+                onDismiss = { multiPathPrompt = null },
+                onRemoveAll = {
+                    multiPathPrompt = null
+                    val all = removal.copy(message = removalMessage(all = true))
+                    scope.launch { checkRemoteRemoval(all) }
+                },
+            )
+        }
+    }
+}
+
 internal suspend fun FavoriteStoreRepository.saveFavoriteWithOutcome(
     target: FavoriteTargetPayload,
     categoryIds: List<Long> = emptyList(),
@@ -157,16 +382,17 @@ internal suspend fun completeFavoriteAddWithFeedback(
     favoriteSyncRepository: FavoriteSyncRepository,
     target: FavoriteTargetPayload,
     syncToRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
+    surface: FavoriteActionSurface,
 ): FavoriteAddResult {
-    val feedbackGroup = "favorite-add:${target.taskIdentity()}"
-    if (syncToRemote) {
+    val feedbackGroup = if (surface == FavoriteActionSurface.History) null else "favorite-add:${target.taskIdentity()}"
+    if (syncToRemote && feedbackGroup != null) {
         feedbackController.post(i18n("正在同步到百合會..."), groupKey = feedbackGroup)
     }
     val result = withContext(Dispatchers.Default) {
         addFavoriteAndMaybeSync(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
     }
-    val message = favoriteSyncFeedbackMessage(result.syncResult, i18n("已加入收藏"))
+    val message = favoriteSyncFeedbackMessage(result.syncResult, surface, alreadySaved = false)
     feedbackController.post(message, groupKey = feedbackGroup)
     return result
 }
@@ -176,7 +402,8 @@ internal suspend fun completeSavedFavoriteSyncWithFeedback(
     favoriteSyncRepository: FavoriteSyncRepository,
     target: FavoriteTargetPayload,
     syncToRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
+    surface: FavoriteActionSurface,
 ) {
     val feedbackGroup = "favorite-sync:${target.taskIdentity()}"
     if (syncToRemote) {
@@ -185,7 +412,7 @@ internal suspend fun completeSavedFavoriteSyncWithFeedback(
     val syncResult = withContext(Dispatchers.Default) {
         syncExistingFavoriteIfRequested(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
     }
-    val message = favoriteSyncFeedbackMessage(syncResult, i18n("已加入本地收藏"))
+    val message = favoriteSyncFeedbackMessage(syncResult, surface, alreadySaved = true)
     feedbackController.post(message, groupKey = feedbackGroup)
 }
 
@@ -194,7 +421,7 @@ internal suspend fun completeFavoriteRemovalWithFeedback(
     favoriteSyncRepository: FavoriteSyncRepository,
     target: FavoriteTargetPayload,
     removeRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
     confirmationController: AppConfirmationController,
     appTaskManager: AppTaskManager,
     successMessage: String,
@@ -236,7 +463,7 @@ internal suspend fun completeFavoriteRemovalByItemIdWithFeedback(
     itemId: Long,
     removeRemote: Boolean,
     favoriteSyncRepository: FavoriteSyncRepository,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
     confirmationController: AppConfirmationController,
     appTaskManager: AppTaskManager,
     remoteSuccessMessage: String,
@@ -293,15 +520,31 @@ internal suspend fun completeFavoriteRemovalByItemIdWithFeedback(
 }
 
 private fun favoriteSyncFeedbackMessage(
-    result: FavoriteSyncRepository.FavoriteSyncActionResult?,
-    localOnlyMessage: String,
-): String = when {
-    result == null -> localOnlyMessage
-    result.success -> result.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("已同步至百合會")
-    else -> i18n(
-        "同步至百合會失敗：{}",
-        result.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("請稍後再試"),
-    )
+    result: FavoriteSyncActionResult?,
+    surface: FavoriteActionSurface,
+    alreadySaved: Boolean,
+): String {
+    val history = surface == FavoriteActionSurface.History
+    if (result == null) {
+        return when {
+            history && alreadySaved -> i18n("已加入本地收藏，預設存入未分類")
+            history -> i18n("已加入收藏，預設存入未分類")
+            alreadySaved -> i18n("已加入本地收藏")
+            else -> i18n("已加入收藏")
+        }
+    }
+    val message = result.message?.let { i18n(it) }?.takeIf { it.isNotBlank() }
+    if (result.success) {
+        if (!history) return message ?: i18n("已同步至百合會")
+        val success = message ?: i18n("已同步到百合會。")
+        return if (alreadySaved) i18n("已加入本地收藏，{}", success) else i18n("已加入收藏，{}", success)
+    }
+    val reason = message ?: i18n("請稍後再試")
+    return when {
+        !history -> i18n("同步至百合會失敗：{}", reason)
+        alreadySaved -> i18n("已加入本地收藏，但同步到百合會失敗：{}", reason)
+        else -> i18n("已加入收藏，但同步失敗：{}", reason)
+    }
 }
 
 suspend fun FavoriteStoreRepository.saveFavorite(
