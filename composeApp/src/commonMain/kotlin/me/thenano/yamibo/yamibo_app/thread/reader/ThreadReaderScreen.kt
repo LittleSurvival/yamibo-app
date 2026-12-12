@@ -3423,11 +3423,13 @@ internal fun ThreadReaderScreen(
     val latestPersistCurrentReadingState = remember(tid) {
         mutableStateOf<suspend () -> Unit>({})
     }
-    latestPersistCurrentReadingState.value = { persistCurrentReadingState() }
+    latestPersistCurrentReadingState.value = @DontMemoize { persistCurrentReadingState() }
     val latestCaptureReadingSnapshot = remember(tid) {
         mutableStateOf<() -> ReaderPersistenceSnapshot?>({ null })
     }
-    latestCaptureReadingSnapshot.value = { captureCurrentReadingSnapshot() }
+    // The local function closes over layout values that are unavailable on first composition.
+    // Reusing its first lambda at pause/disposal overwrites the current page with a stale anchor.
+    latestCaptureReadingSnapshot.value = @DontMemoize { captureCurrentReadingSnapshot() }
     val latestUntitledLabel = rememberUpdatedState(i18n("（無標題）"))
     val readerScrollSession = remember(listState) { ReaderScrollSession() }
     fun recordCrossedIndices(indices: IntRange?) {
