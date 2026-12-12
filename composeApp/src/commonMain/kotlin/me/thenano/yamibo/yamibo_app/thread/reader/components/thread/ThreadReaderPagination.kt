@@ -1130,6 +1130,7 @@ private fun planFixedHeightReaderPagesCore(
                     val measuredBreak = breakMap.furthestFittingBreak(
                         start = start,
                         availableHeightPx = availableHeight,
+                        allowFallback = current.isEmpty(),
                         input = input,
                         block = block,
                         strategy = strategy,
@@ -1257,6 +1258,7 @@ private data class FittingTextBreak(
 private fun SafeBreakMap.furthestFittingBreak(
     start: Int,
     availableHeightPx: Int,
+    allowFallback: Boolean,
     input: ThreadReaderPaginationInput,
     block: HtmlBlock.Text,
     strategy: ThreadReaderPaginationStrategy,
@@ -1337,6 +1339,8 @@ private fun SafeBreakMap.furthestFittingBreak(
         ThreadReaderPaginationStrategy.Optimized -> furthestFittingOptimized(semanticMeasuredBreaks)
     }
     if (semantic != null) return FittingTextBreak(semantic, isSemanticBoundary = true)
+    // A partially filled page retries on an empty page before accepting any non-semantic break.
+    if (!allowFallback && strategy == ThreadReaderPaginationStrategy.Optimized) return null
     val fallback = when (strategy) {
         ThreadReaderPaginationStrategy.Reference ->
             furthestFittingReference(lineBreaks.asSequence() + graphemeBreaks.asSequence())

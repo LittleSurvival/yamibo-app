@@ -21,6 +21,10 @@ class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserI
         val number = page.pageNav?.currentPage ?: 1
         totalPages = maxOf(totalPages, number, page.pageNav?.totalPages ?: number)
         pages[number] = page.posts.map { post ->
+            // Author posts are reference targets. Their outgoing links are never followed.
+            if (post.author.uid == authorId || '<' !in post.contentHtml) {
+                return@map Entry(post, emptySet(), false)
+            }
             val references = explicitChapterReferences(post.contentHtml, tid)
             Entry(post, references.posts, references.ambiguous)
         }

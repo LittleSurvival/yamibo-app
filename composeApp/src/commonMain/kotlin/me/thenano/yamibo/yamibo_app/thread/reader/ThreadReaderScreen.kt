@@ -1645,9 +1645,11 @@ internal fun ThreadReaderScreen(
                 if (!packedPostIds.add(postId)) return@forEachIndexed
 
                 val convertedContent = preparedBodies.getValue(postId).displayHtml
+                val remainingPosts = posts.lastIndex - entry.postIndex
                 val normalizedBody = singlePagePlanningCache.normalizedBody(
                     key = SinglePageNormalizedBlocksKey(postId, convertedContent),
                     metrics = singlePagePlanningMetrics,
+                    remainingPosts = remainingPosts,
                 ) {
                     normalizeHtmlBlocks(HtmlParser.parseHtml(convertedContent))
                 }
@@ -1666,6 +1668,7 @@ internal fun ThreadReaderScreen(
                     ),
                     blocks = renderBlocks,
                     metrics = singlePagePlanningMetrics,
+                    remainingPosts = remainingPosts,
                 ) {
                     if (renderBlocks.isEmpty()) {
                         listOf(
@@ -2364,42 +2367,7 @@ internal fun ThreadReaderScreen(
         )
     }
 
-    fun visibleAnchorEntryIndex(): Int? {
-        if (readerEntries.isEmpty()) return null
-        val layoutInfo = listState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        if (visibleItems.isEmpty()) return null
-
-        val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-        val anchorIndex = visibleItems
-            .mapNotNull { item ->
-                readerEntries.getOrNull(item.index)
-                    ?.takeIf { it.isScrollAnchor }
-                    ?.let { item.index to item }
-            }
-            .minByOrNull { (_, item) ->
-                when {
-                    viewportCenter < item.offset -> item.offset - viewportCenter
-                    viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                    else -> 0
-                }
-            }
-            ?.first
-        if (anchorIndex != null) return anchorIndex
-
-        return visibleItems
-            .mapNotNull { item ->
-                readerEntries.getOrNull(item.index)?.let { item.index to item }
-            }
-            .minByOrNull { (_, item) ->
-                when {
-                    viewportCenter < item.offset -> item.offset - viewportCenter
-                    viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                    else -> 0
-                }
-            }
-            ?.first
-    }
+    fun visibleAnchorEntryIndex(): Int? = centeredReaderEntryIndex(listState.layoutInfo, readerEntries)
 
     fun canWriteReadingState(): Boolean {
         return canPersistReadingState && !preserveRestoredProgress && !isRestoringSavedPosition
@@ -3144,22 +3112,28 @@ internal fun ThreadReaderScreen(
         )
     }
 
-    val latestSeekPages by rememberUpdatedState(pageByPid)
+    // Each page occupies a contiguous run of posts, including their banners and separators.
+    val seekRanges = remember(pageIndexBounds, posts, entryIndexByPid, readerEntries.size) {
+        pageIndexBounds.mapValues { (_, bounds) ->
+            val first = entryIndexByPid.getValue(posts[bounds.first].pid.value.toLong())
+            val nextPost = posts.getOrNull(bounds.last + 1)
+            val end = nextPost?.let { entryIndexByPid.getValue(it.pid.value.toLong()) } ?: readerEntries.size
+            first until end
+        }
+    }
+    val latestSeekRanges by rememberUpdatedState(seekRanges)
     suspend fun seekReader(fraction: Float) {
         centeredEntry = null
         preserveRestoredProgress = false
         val position = fraction.coerceIn(0f, 1f) * totalPages.coerceAtLeast(1)
         val page = (position.toInt() + 1).coerceIn(1, totalPages.coerceAtLeast(1))
         if (!loadPage(page)) return
-        val entries = kotlinx.coroutines.withTimeoutOrNull(5_000) {
-            snapshotFlow {
-                currentReaderEntries.indices.filter {
-                    latestSeekPages[currentReaderEntries[it].post.pid.value.toLong()] == page
-                }
-            }.first { it.isNotEmpty() }
+        val range = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+            snapshotFlow { latestSeekRanges[page] }.first { it != null && !it.isEmpty() }
         } ?: return
         val withinPage = if (fraction >= 1f) 1f else position % 1f
-        val index = entries[(withinPage * entries.size).toInt().coerceIn(entries.indices)]
+        val count = range.last - range.first + 1
+        val index = range.first + (withinPage * count).toInt().coerceIn(0, count - 1)
         if (isSinglePageMode) setSinglePageEntryIndex(index)
         listState.scrollToItem(if (isSinglePageMode) 0 else index)
     }
@@ -5798,38 +5772,41 @@ private fun ReaderCatalogPanelWithPosition(
     )
 }
 
+/** Prefer a scroll anchor, keeping the first item on equal distances. */
+private fun centeredReaderEntryIndex(
+    layoutInfo: LazyListLayoutInfo,
+    entries: List<ReaderListEntry>,
+): Int? {
+    val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+    var best: LazyListItemInfo? = null
+    var bestDistance = 0
+    var hasAnchor = false
+    for (item in layoutInfo.visibleItemsInfo) {
+        val entry = entries.getOrNull(item.index) ?: continue
+        val anchor = entry.isScrollAnchor
+        if (hasAnchor && !anchor) continue
+        val distance = when {
+            center < item.offset -> item.offset - center
+            center > item.offset + item.size -> center - (item.offset + item.size)
+            else -> 0
+        }
+        if (best == null || anchor != hasAnchor || distance < bestDistance) {
+            best = item
+            bestDistance = distance
+            hasAnchor = anchor
+            if (anchor && distance == 0) break
+        }
+    }
+    return best?.index
+}
+
 private fun calculateReaderCatalogCurrentPosition(
     listState: LazyListState,
     readerEntries: List<ReaderListEntry>,
     pageByPid: Map<Long, Int>,
     initialPage: Int,
 ): ReaderCatalogCurrentPosition {
-    val layoutInfo = listState.layoutInfo
-    val visibleItems = layoutInfo.visibleItemsInfo
-    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-    val centeredEntry = visibleItems
-        .mapNotNull { item ->
-            readerEntries.getOrNull(item.index)
-                ?.takeIf { it.isScrollAnchor }
-                ?.let { item to it }
-        }
-        .minByOrNull { (item, _) ->
-            when {
-                viewportCenter < item.offset -> item.offset - viewportCenter
-                viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                else -> 0
-            }
-        }
-        ?: visibleItems
-            .mapNotNull { item -> readerEntries.getOrNull(item.index)?.let { item to it } }
-            .minByOrNull { (item, _) ->
-                when {
-                    viewportCenter < item.offset -> item.offset - viewportCenter
-                    viewportCenter > item.offset + item.size -> viewportCenter - (item.offset + item.size)
-                    else -> 0
-                }
-            }
-    val entry = centeredEntry?.second
+    val entry = centeredReaderEntryIndex(listState.layoutInfo, readerEntries)?.let { readerEntries[it] }
     return ReaderCatalogCurrentPosition(
         page = entry?.let { pageByPid[it.post.pid.value.toLong()] } ?: initialPage,
         pid = entry?.post?.pid,

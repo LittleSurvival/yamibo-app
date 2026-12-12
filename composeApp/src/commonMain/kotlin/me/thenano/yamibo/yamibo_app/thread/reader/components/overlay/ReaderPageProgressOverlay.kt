@@ -60,8 +60,9 @@ fun ReaderPageProgressSlideBar(
     val latestSeek by rememberUpdatedState(onSeek)
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val latestFraction by rememberUpdatedState(fraction)
+    val dragging by remember { derivedStateOf { dragFraction != null } }
     val glowAlpha by animateFloatAsState(
-        targetValue = if (dragFraction != null) 1f else 0f,
+        targetValue = if (dragging) 1f else 0f,
         animationSpec = tween(180),
         label = "readerSideSliderGlow",
     )

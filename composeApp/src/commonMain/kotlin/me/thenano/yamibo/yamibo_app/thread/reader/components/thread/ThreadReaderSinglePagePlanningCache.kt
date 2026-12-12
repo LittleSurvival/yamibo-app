@@ -77,7 +77,7 @@ private class CachedPostPlan(
 )
 
 internal class BoundedLruCache<K, V>(
-    private val maxEntries: Int,
+    val maxEntries: Int,
 ) {
     private val values = mutableMapOf<K, V>()
     private val accessOrder = ArrayDeque<K>()
@@ -145,6 +145,7 @@ internal class ThreadReaderSinglePagePlanningCache(
     fun normalizedBody(
         key: SinglePageNormalizedBlocksKey,
         metrics: ThreadReaderPlanningMetrics? = null,
+        remainingPosts: Int = 0,
         build: () -> List<HtmlBlock>,
     ): SinglePageNormalizedBody {
         normalizedBlocks.get(key)?.let { cached ->
@@ -152,13 +153,18 @@ internal class ThreadReaderSinglePagePlanningCache(
             return cached
         }
         metrics?.let { it.normalizedBlockBuilds++ }
-        return SinglePageNormalizedBody(build()).also { normalizedBlocks.put(key, it) }
+        // An ordered pass visits each post once. Earlier misses would evict the
+        // reusable tail and then be evicted themselves before the pass ends.
+        return SinglePageNormalizedBody(build()).also {
+            if (remainingPosts < normalizedBlocks.maxEntries) normalizedBlocks.put(key, it)
+        }
     }
 
     fun postPlan(
         key: SinglePagePostPlanKey,
         blocks: List<HtmlBlock>,
         metrics: ThreadReaderPlanningMetrics? = null,
+        remainingPosts: Int = 0,
         build: () -> List<ThreadReaderPlannedPage>,
     ): List<SinglePagePlannedBody> {
         val cached = postPlans.get(key)
@@ -172,7 +178,7 @@ internal class ThreadReaderSinglePagePlanningCache(
         val rendered = pages.map { page ->
             SinglePagePlannedBody(page, page.semanticStableId(), slicer.slice(page.slices))
         }
-        if (cached == null) {
+        if (cached == null && remainingPosts < postPlans.maxEntries) {
             // Keep the original compact plan for long posts. Their rendered text
             // lives in the current layout and need not outlive it in the LRU.
             val cacheSlices = key.convertedContent.length <= MAX_CACHED_SLICED_HTML_CHARS &&

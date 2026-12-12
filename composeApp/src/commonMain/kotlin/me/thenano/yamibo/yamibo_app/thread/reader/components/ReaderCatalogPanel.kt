@@ -119,15 +119,19 @@ internal fun ReaderCatalogPanel(
             posts.filter { catalogTitle(it).contains(textQuery, ignoreCase = true) }
         }
     }
-    val visiblePages = (1..totalPages).filter { textQuery.isEmpty() || visiblePosts[it].orEmpty().isNotEmpty() }
-    val keys = buildList {
-        if ((message != null && messagePage == null) || (textQuery.isNotEmpty() && visiblePages.isEmpty())) add("catalog_message")
-        for (page in visiblePages) {
-            add("page_header_$page")
-            if (message != null && messagePage == page) add("catalog_message")
-            if (textQuery.isNotEmpty() || page in expandedPages) {
-                if (page !in loadedPostsByPage) add("page_loading_$page")
-                else visiblePosts[page].orEmpty().forEach { add("post_${page}_${it.pid.value}") }
+    val visiblePages = remember(totalPages, textQuery, visiblePosts) {
+        (1..totalPages).filter { textQuery.isEmpty() || visiblePosts[it].orEmpty().isNotEmpty() }
+    }
+    val keys = remember(visiblePages, visiblePosts, textQuery, expandedPages, message, messagePage) {
+        buildList {
+            if ((message != null && messagePage == null) || (textQuery.isNotEmpty() && visiblePages.isEmpty())) add("catalog_message")
+            for (page in visiblePages) {
+                add("page_header_$page")
+                if (message != null && messagePage == page) add("catalog_message")
+                if (textQuery.isNotEmpty() || page in expandedPages) {
+                    if (page !in visiblePosts) add("page_loading_$page")
+                    else visiblePosts[page].orEmpty().forEach { add("post_${page}_${it.pid.value}") }
+                }
             }
         }
     }
