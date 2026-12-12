@@ -91,8 +91,6 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         mutableStateOf<List<FavoriteStoreRepository.FavoriteCollectionOption>>(emptyList())
     }
     var isFavorited by remember { mutableStateOf(false) }
-    var favoritePaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    val favoriteRepositoryRevision by favoriteRepository.favoriteItemRevision.collectAsState()
     var favoritePostAddDownloadTarget by remember { mutableStateOf<FavoriteTargetPayload?>(null) }
     var detailNote by remember { mutableStateOf<DetailNoteRepository.DetailNote?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
@@ -180,14 +178,6 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         )
     }
 
-    suspend fun refreshFavoriteState() {
-        val target = favoriteTarget()
-        favoriteRepository.syncFavoriteMetadata(target)
-        val selection = favoriteRepository.getFavoriteLocationSelection(target)
-        isFavorited = selection.item != null
-        favoritePaths = selection.paths
-    }
-
     fun launchFavoriteTask(action: String, operation: suspend () -> Unit) {
         appTaskManager.launch(
             key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("favorite:$action:thread:${tid.value}"),
@@ -203,15 +193,14 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         if (favoriteAddDownloadPromptEnabled) favoritePostAddDownloadTarget = it
     }
 
-    LaunchedEffect(
-        tid,
-        authorId,
-        favoriteActions.refreshToken,
-        favoriteRepositoryRevision,
-        canonicalCover?.resolvedUrl,
-        (state as? ThreadState.Success)?.page?.thread?.title,
-    ) {
-        refreshFavoriteState()
+    // A metadata write emits a revision even if the item was already up to date.
+    // Only resubmit complete metadata when it changes, never in response to that revision.
+    val favoriteMetadata = if (isFavorited && state is ThreadState.Success) favoriteTarget() else null
+    LaunchedEffect(favoriteRepository, favoriteMetadata, favoriteActions.refreshToken) {
+        if (favoriteMetadata != null) favoriteRepository.syncFavoriteMetadata(favoriteMetadata)
+    }
+    ThreadFavoriteEffect(tid, ReadHistoryRepository.ThreadEntryType.Novel, authorId, favoriteActions.refreshToken) {
+        isFavorited = it
     }
 
     suspend fun loadThread(page: Int = 1, useLocal: Boolean = true, notifyUpdate: Boolean = false) {
@@ -424,18 +413,7 @@ favoritePostAddDownloadTarget?.let { target ->
 }
 
 if (showFavoriteDialog) {
-    val target = FavoriteTargetPayload.Thread(
-        tid = tid,
-        title = (state as? ThreadState.Success)?.page?.thread?.title ?: title,
-        threadType = ReadHistoryRepository.ThreadEntryType.Novel,
-        authorId = authorId,
-        coverUrl = readHistory?.threadCover,
-        lastUpdatedTime = (state as? ThreadState.Success)?.page?.posts?.firstOrNull { it.floor == 1 }?.let {
-            it.lastEditedTime?.epochMillisOrNull() ?: it.timeCreate.epochMillisOrNull()
-        },
-        forumId = (state as? ThreadState.Success)?.page?.thread?.forum?.fid,
-        forumName = (state as? ThreadState.Success)?.page?.thread?.forum?.name
-    )
+    val target = favoriteTarget()
     FavoriteCollectionPickerDialog(
         categories = favoriteDialogCategories,
         options = favoriteDialogOptions,

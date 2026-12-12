@@ -94,6 +94,7 @@ import me.thenano.yamibo.yamibo_app.util.time.currentLocalDateKey
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 
 internal val showSignWebViewTrigger = mutableStateOf(false)
+internal val LocalScreenVisibility = staticCompositionLocalOf<MutableTransitionState<Boolean>?> { null }
 private const val APP_FEEDBACK_Z_INDEX = Float.MAX_VALUE
 
 @Composable
@@ -327,8 +328,10 @@ fun App() {
                                     .blockPointerPassthrough(isTop || isPopping)
                                     .zIndex(index.toFloat())
                             ) {
-                                SystemBarsScope(active = active) {
-                                    navigatable.Content()
+                                CompositionLocalProvider(LocalScreenVisibility provides visibleState) {
+                                    SystemBarsScope(active = active) {
+                                        navigatable.Content()
+                                    }
                                 }
                             }
                         }

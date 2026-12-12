@@ -301,6 +301,15 @@ internal sealed interface ReaderRestoreTarget {
     data object Nearest : ReaderRestoreTarget
 }
 
+/** Pages of the same post can share a source entry. Find the resolved image in its slices. */
+internal fun List<ThreadReaderSinglePageEntry>.pageContainingImage(image: ReaderListEntry): Int {
+    val blockId = image.anchorBlockId
+    if (blockId.isNullOrBlank()) return -1
+    return indexOfFirst { entry ->
+        entry.page.postId == image.post.pid.value.toLong() && entry.page.slices.any { it.blockId == blockId }
+    }
+}
+
 /** Resolve identity and geometry first. Only the screen scrolls or commits a page. */
 internal fun readerRestoreTarget(
     savedPosition: ThreadReadingHistory,
@@ -315,7 +324,17 @@ internal fun readerRestoreTarget(
                     entry.imageSource, savedPosition.imageSource)
         }
         if (index >= 0) {
-            return ReaderRestoreTarget.Entry(index, null)
+            singlePageEntries?.let { pages ->
+                val pageIndex = pages.pageContainingImage(readerEntries[index])
+                if (pageIndex >= 0) return ReaderRestoreTarget.Page(pageIndex)
+            }
+            // Continuous reading records the point inside the image. Image-viewer
+            // handoffs carry only its identity and still open at the top.
+            val ratio = savedPosition.anchorBlockRatio?.takeIf {
+                singlePageEntries == null && savedPosition.anchorBlockType == "Image" &&
+                    savedPosition.viewportHeight != null && it.isFinite()
+            }
+            return ReaderRestoreTarget.Entry(index, ratio)
         }
     }
     if (singlePageEntries != null) {

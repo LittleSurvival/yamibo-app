@@ -53,6 +53,7 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSy
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
+import me.thenano.yamibo.yamibo_app.components.systembars.LocalSystemBarsActive
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.AppTaskManager
@@ -116,6 +117,26 @@ internal data class FavoriteAddResult(
 )
 
 internal enum class FavoriteActionSurface { Reader, Detail, History }
+
+/** Recheck on return without invalidating the whole screen during navigation. */
+@Composable
+internal fun ThreadFavoriteEffect(
+    tid: ThreadId,
+    threadType: ReadHistoryRepository.ThreadEntryType,
+    authorId: UserId?,
+    refreshToken: Int,
+    onChange: (Boolean) -> Unit,
+) {
+    if (!LocalSystemBarsActive.current) return
+    val repository = LocalFavoriteRepository.current
+    val latestOnChange by rememberUpdatedState(onChange)
+    LaunchedEffect(repository, tid, threadType, authorId, refreshToken) {
+        // Metadata synchronization also emits revisions. Keep this observation read-only.
+        repository.favoriteItemRevision.collect {
+            latestOnChange(repository.isThreadFavorited(tid, threadType, authorId))
+        }
+    }
+}
 
 @Composable
 internal fun rememberFavoriteActions(

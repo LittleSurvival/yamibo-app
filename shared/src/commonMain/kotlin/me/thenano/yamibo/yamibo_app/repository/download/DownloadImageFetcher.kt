@@ -72,7 +72,7 @@ open class DownloadImageFetcher(
 ) {
     constructor(cookieProvider: suspend () -> String) : this(cookieProvider, null)
 
-    private val client = HttpClientFactory.create()
+    private val client by lazy { HttpClientFactory.create() }
 
     suspend fun fetchForDownload(url: String): ByteArray = fetchForDownload(url, null)
 

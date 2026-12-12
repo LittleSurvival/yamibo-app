@@ -258,7 +258,8 @@ internal class ThreadReaderSinglePagePlanningCache(
             generation.paginationStrategy != ThreadReaderPaginationStrategy.Optimized
         ) return
         val textPosts = bodies.entries.filter { (_, blocks) ->
-            blocks.isNotEmpty() && blocks.all { it is HtmlBlock.Text }
+            // Quotes and dividers also have fixed geometry. A nested image still needs preflight.
+            blocks.isNotEmpty() && blocks.none { it.singlePageImageUrls().any() }
         }
         if (textPosts.isEmpty()) return
         val plans = try {
