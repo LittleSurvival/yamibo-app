@@ -124,6 +124,8 @@ internal class ReaderProgressCoordinator(
     private val pendingReadPosts = LinkedHashMap<Long, String>()
     private val submittedStates = HashMap<Long, Pair<Int, Boolean>>()
     private var writesBlockedUntilScroll = false
+    var crossedRevision = 0L
+        private set
 
     fun updateItemHeight(key: String, heightPx: Int) {
         if (heightPx > 0) itemHeights[key] = heightPx
@@ -135,8 +137,12 @@ internal class ReaderProgressCoordinator(
         submittedStates[postId]?.second ?: (chapterStates.value[postId]?.read == true)
 
     fun recordCrossedPost(postId: Long, title: String) {
-        if (!writesBlockedUntilScroll) pendingReadPosts[postId] = title
+        if (!writesBlockedUntilScroll && pendingReadPosts.put(postId, title) != title) {
+            crossedRevision++
+        }
     }
+
+    fun hasPendingCrossings(): Boolean = pendingReadPosts.isNotEmpty()
 
     fun noteScrollStarted() {
         writesBlockedUntilScroll = false
@@ -176,7 +182,7 @@ internal class ReaderProgressCoordinator(
                 merged[candidate.targetId] = if (existing?.read == true) existing else candidate
             }
             if (merged.isEmpty()) {
-                pendingReadPosts.keys.removeAll { chapterStates.value[it]?.read == true }
+                pendingReadPosts.keys.removeAll { isRead(it) }
                 debugPerfLog { "progress_write_skipped|updates=${updates.size}" }
                 return
             }
@@ -185,7 +191,8 @@ internal class ReaderProgressCoordinator(
             merged.forEach { (postId, update) ->
                 submittedStates[postId] = update.progressPercent to update.read
             }
-            pendingReadPosts.keys.removeAll(merged.keys)
+            // A crossing can arrive while a partial-progress transaction is suspended.
+            pendingReadPosts.keys.removeAll { merged[it]?.read == true }
         }
     }
 

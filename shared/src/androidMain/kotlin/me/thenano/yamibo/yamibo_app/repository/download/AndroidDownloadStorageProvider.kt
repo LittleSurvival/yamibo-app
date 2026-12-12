@@ -24,12 +24,15 @@ import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 
 class AndroidDownloadStorageProvider(
     context: Context,
-    private val appSettingsRepository: AppSettingsRepository,
+    private val folderUri: () -> String,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : DownloadStorageProvider {
+    constructor(context: Context, appSettingsRepository: AppSettingsRepository, json: Json = Json { ignoreUnknownKeys = true }) :
+        this(context, appSettingsRepository.backupFolderUri::getValue, json)
+
     private val resolver = context.applicationContext.contentResolver
 
-    override val mayHaveDownloads: Boolean get() = appSettingsRepository.backupFolderUri.getValue().isNotBlank()
+    override val mayHaveDownloads: Boolean get() = folderUri().isNotBlank()
 
     override suspend fun getSelectedFolderLabel(): String? =
         selectedTreeUri()?.let { queryDisplayName(rootDocumentUri(it)) }
@@ -421,7 +424,7 @@ class AndroidDownloadStorageProvider(
     }
 
     private fun selectedTreeUri(): Uri? =
-        appSettingsRepository.backupFolderUri.getValue().takeIf { it.isNotBlank() }?.let(Uri::parse)
+        folderUri().takeIf { it.isNotBlank() }?.let(Uri::parse)
 
     private fun rootDocumentUri(treeUri: Uri): Uri =
         DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))

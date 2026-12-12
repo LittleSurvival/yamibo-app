@@ -1,8 +1,14 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.thread
 
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import coil3.PlatformContext
 import me.thenano.yamibo.yamibo_app.Logger
 import java.text.BreakIterator
 import java.util.Locale
+
+internal actual fun createReaderWorkerFontResolver(context: PlatformContext): FontFamily.Resolver? =
+    createFontFamilyResolver(context)
 
 internal actual fun createPlatformTextBoundarySegmenter(
     fallback: TextBoundarySegmenter,

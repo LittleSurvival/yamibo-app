@@ -426,14 +426,13 @@ fun HtmlRenderer(
     maxImageHeight: Dp? = null,
     onImageHeightChanged: ((String, Int) -> Unit)? = null,
     onImageAspectRatioChanged: ((String, Float) -> Unit)? = null,
-    blocksForHtml: ((String) -> List<HtmlBlock>)? = null,
 ) {
     if (isThreadReaderPerfDebugEnabled()) {
         DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
     }
     val convertedHtml = rememberConvertedText(html)
-    val blocks = remember(convertedHtml, blocksForHtml) {
-        blocksForHtml?.invoke(convertedHtml) ?: normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml))
+    val blocks = remember(convertedHtml) {
+        normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml))
     }
     HtmlBlocksRenderer(
         blocks = blocks,
@@ -999,6 +998,15 @@ private fun HtmlBlockRenderer(
                     contentScale = ContentScale.Fit,
                 )
             } else {
+                val cachedHeight = imageCachedHeightFor?.invoke(url)
+                val retryKey = imageRetryKeyFor?.invoke(url) ?: 0
+                // A faster neighbour can change the post average while this image loads.
+                // Keep its initial estimate until its own measured height is available.
+                val placeholderRatio = when {
+                    cachedHeight != null || imagePlaceholderAspectRatioFor == null -> null
+                    maxImageHeight != null -> imagePlaceholderAspectRatioFor(url)
+                    else -> remember(url, retryKey) { imagePlaceholderAspectRatioFor(url) }
+                }
                 ImageViewer(
                     url = url,
                     contentDescription = block.alt,
@@ -1012,10 +1020,10 @@ private fun HtmlBlockRenderer(
                     onSuccess = onImageSuccess,
                     onError = onImageError,
                     blockedErrorMessage = imageErrorMessageFor?.invoke(url),
-                    externalRetryKey = imageRetryKeyFor?.invoke(url) ?: 0,
+                    externalRetryKey = retryKey,
                     onReload = { onImageReload?.invoke(url) },
-                    cachedHeightPx = imageCachedHeightFor?.invoke(url),
-                    placeholderAspectRatio = imagePlaceholderAspectRatioFor?.invoke(url),
+                    cachedHeightPx = cachedHeight,
+                    placeholderAspectRatio = placeholderRatio,
                     maxRenderedHeight = maxImageHeight,
                     suppressLoadingPlaceholderWhenCached = imageHasLoadedFor?.invoke(url) == true,
                     onRenderedHeightChanged = { heightPx -> onImageHeightChanged?.invoke(url, heightPx) },

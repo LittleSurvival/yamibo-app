@@ -1,6 +1,14 @@
 ﻿package me.thenano.yamibo.yamibo_app
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
@@ -44,6 +52,17 @@ import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
 import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.BackupScheduler
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.SignReminderScheduler
+import me.thenano.yamibo.yamibo_app.repository.appsync.bookMarkRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.detailNoteRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteStoreRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteUpdateRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.rssSearchSubscriptionRepository
+import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.contentcover.ContentCoverRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteShareRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.settings.SettingsImageReaderModeOverrideRepository
+import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 
 val LocalAppCoroutineScope =
     compositionLocalOf<CoroutineScope> { error("LocalAppCoroutineScope not provided") }
@@ -173,3 +192,109 @@ val LocalImageReaderModeOverrideRepository =
 
 val LocalDiskCacheFactory =
     compositionLocalOf<DiskCacheFactory> { error("LocalDiskCacheFactory not provided") }
+
+/** Screen-independent resources owned by a single app window. */
+internal class AppWindowServices {
+    val appCoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val appFeedbackController = AppFeedbackController()
+    val appConfirmationController = AppConfirmationController(appCoroutineScope)
+    val appTaskManager = AppTaskManager(appCoroutineScope, appFeedbackController)
+
+    fun close() {
+        appConfirmationController.close()
+        appFeedbackController.close()
+        appCoroutineScope.cancel()
+    }
+}
+
+@Composable
+internal fun rememberAppWindowServices(): AppWindowServices {
+    val window = remember { AppWindowServices() }
+    DisposableEffect(window) { onDispose { window.close() } }
+    return window
+}
+
+internal class ReaderSettings(store: SettingsStore) {
+    val appSettingsRepository = AppSettingsRepository(store)
+    val novelReaderSettingsRepository = NovelReaderSettingsRepository(store)
+    val mangaReaderSettingsRepository = MangaReaderSettingsRepository(store)
+    val imageReaderModeOverrideRepository = SettingsImageReaderModeOverrideRepository(store)
+    val registries = listOf(appSettingsRepository, novelReaderSettingsRepository, mangaReaderSettingsRepository)
+}
+
+/** Construct the same local repositories, including the operation-recording decorators, on both platforms. */
+internal class AppRepositories(
+    appDatabase: Database,
+    val appSyncService: AppSyncService?,
+    val authRepository: AuthRepository,
+    val forumRepository: ForumRepository,
+    val threadRepository: ThreadRepository,
+    val tagRepository: TagRepository,
+    val remoteFavoriteRepository: FavoriteRepository,
+) {
+    val favoriteRepository = appSyncService.favoriteStoreRepository(appDatabase)
+    val detailNoteRepository = appSyncService.detailNoteRepository(appDatabase)
+    val bookMarkRepository = appSyncService.bookMarkRepository(appDatabase)
+    val chapterStateRepository = ChapterStateRepositoryImpl(appDatabase)
+    val favoriteSyncRepository = FavoriteSyncRepositoryImpl(
+        db = appDatabase,
+        authRepository = authRepository,
+        favoriteRepository = remoteFavoriteRepository,
+        localFavoriteRepository = favoriteRepository,
+        threadRepository = threadRepository,
+    )
+    val rssSearchSubscriptionRepository = appSyncService.rssSearchSubscriptionRepository(
+        db = appDatabase,
+        authRepository = authRepository,
+        forumRepository = forumRepository,
+    )
+    val favoriteShareRepository = FavoriteShareRepositoryImpl(
+        favoriteRepository = favoriteRepository,
+        rssRepository = rssSearchSubscriptionRepository,
+    )
+    val favoriteUpdateRepository = appSyncService.favoriteUpdateRepository(
+        db = appDatabase,
+        localFavoriteRepository = favoriteRepository,
+        threadRepository = threadRepository,
+        tagRepository = tagRepository,
+        rssSearchSubscriptionRepository = rssSearchSubscriptionRepository,
+    )
+    val contentCoverRepository = ContentCoverRepositoryImpl(appDatabase)
+}
+
+@Composable
+internal fun ProvideAppRepositories(
+    window: AppWindowServices,
+    settings: ReaderSettings,
+    repositories: AppRepositories,
+    vararg platform: ProvidedValue<*>,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalAppCoroutineScope provides window.appCoroutineScope,
+        LocalAppFeedbackController provides window.appFeedbackController,
+        LocalAppConfirmationController provides window.appConfirmationController,
+        LocalAppTaskManager provides window.appTaskManager,
+        LocalAuthRepository provides repositories.authRepository,
+        LocalAppSyncService provides repositories.appSyncService,
+        LocalForumRepository provides repositories.forumRepository,
+        LocalThreadRepository provides repositories.threadRepository,
+        LocalDetailNoteRepository provides repositories.detailNoteRepository,
+        LocalBookMarkRepository provides repositories.bookMarkRepository,
+        LocalChapterStateRepository provides repositories.chapterStateRepository,
+        LocalFavoriteRepository provides repositories.favoriteRepository,
+        LocalFavoriteShareRepository provides repositories.favoriteShareRepository,
+        LocalRemoteFavoriteRepository provides repositories.remoteFavoriteRepository,
+        LocalFavoriteSyncRepository provides repositories.favoriteSyncRepository,
+        LocalFavoriteUpdateRepository provides repositories.favoriteUpdateRepository,
+        LocalRssSearchSubscriptionRepository provides repositories.rssSearchSubscriptionRepository,
+        LocalContentCoverRepository provides repositories.contentCoverRepository,
+        LocalTagRepository provides repositories.tagRepository,
+        LocalAppSettingsRepository provides settings.appSettingsRepository,
+        LocalNovelReaderSettingsRepository provides settings.novelReaderSettingsRepository,
+        LocalMangaReaderSettingsRepository provides settings.mangaReaderSettingsRepository,
+        LocalImageReaderModeOverrideRepository provides settings.imageReaderModeOverrideRepository,
+        *platform,
+        content = content,
+    )
+}

@@ -63,7 +63,6 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         }.toMap()
     }
     val favoriteRepository = LocalFavoriteRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val detailNoteRepository = LocalDetailNoteRepository.current
     val bookMarkRepository = LocalBookMarkRepository.current
     val chapterStateRepository = LocalChapterStateRepository.current
@@ -72,7 +71,6 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
-    val confirmationController = LocalAppConfirmationController.current
     val appTaskManager = LocalAppTaskManager.current
     val platformContext = LocalPlatformContext.current
 
@@ -93,17 +91,7 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         mutableStateOf<List<FavoriteStoreRepository.FavoriteCollectionOption>>(emptyList())
     }
     var isFavorited by remember { mutableStateOf(false) }
-    var favoritePaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    var favoriteRefreshToken by remember { mutableStateOf(0) }
-    val favoriteRepositoryRevision by favoriteRepository.favoriteItemRevision.collectAsState()
-    var pendingFavoriteRemovalSelection by remember { mutableStateOf<FavoriteLocationSelection?>(null) }
-    var pendingFavoriteRemovalSuccessMessage by remember { mutableStateOf(i18n("已移除收藏")) }
-    var showFavoriteRemovalConfirm by remember { mutableStateOf(false) }
-    var showFavoriteMultiPathDialog by remember { mutableStateOf(false) }
-    var showFavoriteAddSyncConfirm by remember { mutableStateOf(false) }
-    var pendingFavoriteDownloadAfterSync by remember { mutableStateOf(false) }
     var favoritePostAddDownloadTarget by remember { mutableStateOf<FavoriteTargetPayload?>(null) }
-    var showFavoriteRemoveSyncConfirm by remember { mutableStateOf(false) }
     var detailNote by remember { mutableStateOf<DetailNoteRepository.DetailNote?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var postBookMarkEntries by remember { mutableStateOf<Map<Long, BookMarkRepository.Entry>>(emptyMap()) }
@@ -113,7 +101,9 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
     val coverKey = remember(tid) {
         ContentCoverRepository.Key(ContentCoverRepository.TargetType.ThreadNovel, tid.value.toLong())
     }
-    val canonicalCover by contentCoverRepository.observeCover(coverKey).collectAsState(null)
+    val canonicalCover by remember(contentCoverRepository, coverKey) {
+        contentCoverRepository.observeCover(coverKey)
+    }.collectAsState(null)
     val favoriteAddDownloadPromptEnabled = appSettingsRepo.favoriteAddDownloadPromptEnabled.state()
 
     suspend fun reloadReadingHistory() {
@@ -188,14 +178,6 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         )
     }
 
-    suspend fun refreshFavoriteState() {
-        val target = favoriteTarget()
-        favoriteRepository.syncFavoriteMetadata(target)
-        val selection = favoriteRepository.getFavoriteLocationSelection(target)
-        isFavorited = selection.item != null
-        favoritePaths = selection.paths
-    }
-
     fun launchFavoriteTask(action: String, operation: suspend () -> Unit) {
         appTaskManager.launch(
             key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("favorite:$action:thread:${tid.value}"),
@@ -203,103 +185,22 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         )
     }
 
-    suspend fun completeFavoriteAdd(syncToRemote: Boolean) {
-        val target = favoriteTarget()
-        val result = completeFavoriteAddWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = target,
-            syncToRemote = syncToRemote,
-            feedbackController = feedbackController,
-        )
-        if (result.creationOutcome == FavoriteCreationOutcome.Created && favoriteAddDownloadPromptEnabled) {
-            favoritePostAddDownloadTarget = target
-        }
-    }
-
-    suspend fun completeSavedFavoriteSync(syncToRemote: Boolean) {
-        completeSavedFavoriteSyncWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = favoriteTarget(),
-            syncToRemote = syncToRemote,
-            feedbackController = feedbackController,
-        )
-        if (pendingFavoriteDownloadAfterSync && favoriteAddDownloadPromptEnabled) {
-            favoritePostAddDownloadTarget = favoriteTarget()
-        }
-        pendingFavoriteDownloadAfterSync = false
-    }
-
-    suspend fun completeFavoriteRemoval(removeRemote: Boolean) {
-        completeFavoriteRemovalWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = favoriteTarget(),
-            removeRemote = removeRemote,
-            feedbackController = feedbackController,
-            confirmationController = confirmationController,
-            appTaskManager = appTaskManager,
-            successMessage = pendingFavoriteRemovalSuccessMessage,
-            failureMessage = i18n("移除收藏失敗"),
-        )
-    }
-
-    suspend fun maybePromptRemoteRemoval() {
-        val target = favoriteTarget()
-        val shouldPromptRemote = target.supportsRemoteWebsiteSync() &&
-            hasRemoteFavoriteForTarget(favoriteRepository, favoriteSyncRepository, target)
-        when {
-            shouldPromptRemote && appSettingsRepo.favoriteRemoveSyncPromptEnabled.getValue() -> {
-                showFavoriteRemoveSyncConfirm = true
-            }
-            else -> {
-                completeFavoriteRemoval(
-                    removeRemote = shouldPromptRemote && appSettingsRepo.favoriteRemoveSyncDefault.getValue(),
-                )
-            }
-        }
-    }
-
-    suspend fun toggleFavorite() {
-        val target = favoriteTarget()
-        val selection = favoriteRepository.getFavoriteLocationSelection(target)
-        if (selection.item != null) {
-            pendingFavoriteRemovalSelection = selection
-            pendingFavoriteRemovalSuccessMessage = i18n("已移除收藏")
-            if (appSettingsRepo.skipFavoriteRemovalConfirm.getValue()) {
-                if (selection.paths.size > 1) {
-                    showFavoriteMultiPathDialog = true
-                } else {
-                    maybePromptRemoteRemoval()
-                }
-            } else {
-                showFavoriteRemovalConfirm = true
-            }
-            return
-        }
-
-        if (target.supportsRemoteWebsiteSync() && appSettingsRepo.favoriteAddSyncPromptEnabled.getValue()) {
-            val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(target)
-            favoriteRefreshToken += 1
-            pendingFavoriteDownloadAfterSync = creationOutcome == FavoriteCreationOutcome.Created
-            showFavoriteAddSyncConfirm = true
-        } else {
-            completeFavoriteAdd(
-                syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepo.favoriteAddSyncDefault.getValue(),
-            )
-        }
-    }
-
-    LaunchedEffect(
-        tid,
-        authorId,
-        favoriteRefreshToken,
-        favoriteRepositoryRevision,
-        canonicalCover?.resolvedUrl,
-        (state as? ThreadState.Success)?.page?.thread?.title,
+    val favoriteActions = rememberFavoriteActions(
+        scope = scope,
+        surface = FavoriteActionSurface.Detail,
+        currentThread = { favoriteTarget() },
     ) {
-        refreshFavoriteState()
+        if (favoriteAddDownloadPromptEnabled) favoritePostAddDownloadTarget = it
+    }
+
+    // A metadata write emits a revision even if the item was already up to date.
+    // Only resubmit complete metadata when it changes, never in response to that revision.
+    val favoriteMetadata = if (isFavorited && state is ThreadState.Success) favoriteTarget() else null
+    LaunchedEffect(favoriteRepository, favoriteMetadata, favoriteActions.refreshToken) {
+        if (favoriteMetadata != null) favoriteRepository.syncFavoriteMetadata(favoriteMetadata)
+    }
+    ThreadFavoriteEffect(tid, ReadHistoryRepository.ThreadEntryType.Novel, authorId, favoriteActions.refreshToken) {
+        isFavorited = it
     }
 
     suspend fun loadThread(page: Int = 1, useLocal: Boolean = true, notifyUpdate: Boolean = false) {
@@ -435,7 +336,7 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
                                 )
                             },
                             onPostLongPress = { actionPost = it },
-                            onFavorite = { launchFavoriteTask("toggle") { toggleFavorite() } },
+                            onFavorite = { launchFavoriteTask("toggle") { favoriteActions.toggle(favoriteTarget()) } },
                             onFavoriteLongPress = {
                                 scope.launch {
                                     val selection = favoriteRepository.getFavoriteLocationSelection(favoriteTarget())
@@ -512,18 +413,7 @@ favoritePostAddDownloadTarget?.let { target ->
 }
 
 if (showFavoriteDialog) {
-    val target = FavoriteTargetPayload.Thread(
-        tid = tid,
-        title = (state as? ThreadState.Success)?.page?.thread?.title ?: title,
-        threadType = ReadHistoryRepository.ThreadEntryType.Novel,
-        authorId = authorId,
-        coverUrl = readHistory?.threadCover,
-        lastUpdatedTime = (state as? ThreadState.Success)?.page?.posts?.firstOrNull { it.floor == 1 }?.let {
-            it.lastEditedTime?.epochMillisOrNull() ?: it.timeCreate.epochMillisOrNull()
-        },
-        forumId = (state as? ThreadState.Success)?.page?.thread?.forum?.fid,
-        forumName = (state as? ThreadState.Success)?.page?.thread?.forum?.name
-    )
+    val target = favoriteTarget()
     FavoriteCollectionPickerDialog(
         categories = favoriteDialogCategories,
         options = favoriteDialogOptions,
@@ -536,120 +426,15 @@ if (showFavoriteDialog) {
         },
         onConfirm = { selectedCategories, selectedCollections ->
             scope.launch {
-                val existing = favoriteRepository.findFavoriteItem(target)
-                if (existing == null) {
-                    val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(
-                        target,
-                        categoryIds = selectedCategories.toList(),
-                        collectionIds = selectedCollections.toList()
-                    )
+                favoriteActions.applySelection(target, selectedCategories, selectedCollections) {
                     showFavoriteDialog = false
-                    favoriteRefreshToken += 1
-                    pendingFavoriteDownloadAfterSync = creationOutcome == FavoriteCreationOutcome.Created
-                    if (target.supportsRemoteWebsiteSync() && appSettingsRepo.favoriteAddSyncPromptEnabled.getValue()) {
-                        showFavoriteAddSyncConfirm = true
-                    } else {
-                        completeSavedFavoriteSync(
-                            syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepo.favoriteAddSyncDefault.getValue(),
-                        )
-                    }
-                } else if (selectedCategories.isEmpty() && selectedCollections.isEmpty()) {
-                    showFavoriteDialog = false
-                    pendingFavoriteRemovalSelection = favoriteRepository.getFavoriteLocationSelection(target)
-                    pendingFavoriteRemovalSuccessMessage = i18n("已從所有位置移除收藏")
-                    if (appSettingsRepo.skipFavoriteRemovalConfirm.getValue()) {
-                        if ((pendingFavoriteRemovalSelection?.paths?.size ?: 0) > 1) {
-                            showFavoriteMultiPathDialog = true
-                        } else {
-                            maybePromptRemoteRemoval()
-                        }
-                    } else {
-                        showFavoriteRemovalConfirm = true
-                    }
-                } else {
-                    favoriteRepository.setItemLocations(existing.id, selectedCategories, selectedCollections)
-                    showFavoriteDialog = false
-                    favoriteRefreshToken += 1
-                    feedbackController.post(i18n("收藏位置已更新"))
-                }
-            }
-        }
-    )
-}
-
-if (showFavoriteRemovalConfirm) {
-    FavoriteRemovalConfirmDialog(
-        onDismiss = {
-            showFavoriteRemovalConfirm = false
-            pendingFavoriteRemovalSelection = null
-        },
-        onConfirm = { skipNextTime ->
-            appSettingsRepo.skipFavoriteRemovalConfirm.setValue(skipNextTime)
-            showFavoriteRemovalConfirm = false
-            scope.launch {
-                val selection = pendingFavoriteRemovalSelection
-                if ((selection?.paths?.size ?: 0) > 1) {
-                    showFavoriteMultiPathDialog = true
-                } else {
-                    pendingFavoriteRemovalSuccessMessage = i18n("已移除收藏")
-                    maybePromptRemoteRemoval()
                 }
             }
         },
     )
 }
 
-if (showFavoriteAddSyncConfirm) {
-    FavoriteAddSyncConfirmDialog(
-        onDismiss = {
-            showFavoriteAddSyncConfirm = false
-            launchFavoriteTask("sync") { completeSavedFavoriteSync(syncToRemote = false) }
-        },
-        onConfirm = { rememberChoice, syncRemote ->
-            showFavoriteAddSyncConfirm = false
-            if (rememberChoice) {
-                appSettingsRepo.favoriteAddSyncPromptEnabled.setValue(false)
-                appSettingsRepo.favoriteAddSyncDefault.setValue(syncRemote)
-            }
-            launchFavoriteTask("sync") { completeSavedFavoriteSync(syncRemote) }
-        },
-    )
-}
-
-if (showFavoriteRemoveSyncConfirm) {
-    FavoriteRemoveSyncConfirmDialog(
-        onDismiss = {
-            showFavoriteRemoveSyncConfirm = false
-            pendingFavoriteRemovalSelection = null
-        },
-        onConfirm = { rememberChoice, syncRemote ->
-            showFavoriteRemoveSyncConfirm = false
-            if (rememberChoice) {
-                appSettingsRepo.favoriteRemoveSyncPromptEnabled.setValue(false)
-                appSettingsRepo.favoriteRemoveSyncDefault.setValue(syncRemote)
-            }
-            launchFavoriteTask("remove") { completeFavoriteRemoval(syncRemote) }
-        },
-    )
-}
-
-if (showFavoriteMultiPathDialog) {
-    FavoriteMultiPathRemoveDialog(
-        paths = pendingFavoriteRemovalSelection?.paths.orEmpty(),
-        tip = i18n("tip：長按可詳細編輯收藏路徑"),
-        onDismiss = {
-            showFavoriteMultiPathDialog = false
-            pendingFavoriteRemovalSelection = null
-        },
-        onRemoveAll = {
-            showFavoriteMultiPathDialog = false
-            pendingFavoriteRemovalSuccessMessage = i18n("已從所有位置移除收藏")
-            scope.launch {
-                maybePromptRemoteRemoval()
-            }
-        },
-    )
-}
+favoriteActions.ConfirmationDialogs()
 
 if (showNoteDialog) {
     DetailNoteEditorDialog(

@@ -33,9 +33,10 @@ class AppSyncWorker(
             return Result.success()
         }
         if (runAttemptCount >= MAX_RETRY_ATTEMPTS) return Result.failure()
-        val client = AndroidYamiboClientProvider.get(applicationContext)
+        val cookieStore = AndroidCookieStore(applicationContext)
+        val client = AndroidYamiboClientProvider.get(cookieStore)
         val auth = AndroidAuthRepository(
-            AndroidCookieStore(applicationContext),
+            cookieStore,
             AndroidUserStore(applicationContext),
             client,
         )

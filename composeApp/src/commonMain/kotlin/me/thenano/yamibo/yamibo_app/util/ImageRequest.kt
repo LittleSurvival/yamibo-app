@@ -162,13 +162,11 @@ fun rememberImageRequest(url: String, retryKey: Int = 0, enableCrossfade: Boolea
     }
 }
 
-internal object ArchivedImageFetcher : Fetcher.Factory<Uri> {
-    val downloads = kotlinx.coroutines.flow.MutableStateFlow<DownloadRepository?>(null)
-
+internal class ArchivedImageFetcher(private val downloads: DownloadRepository) : Fetcher.Factory<Uri> {
     override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
         if (data.scheme != "yamibo-image") return null
         return Fetcher {
-            val source = checkNotNull(downloads.value).openArchivedImage(data.toString())
+            val source = downloads.openArchivedImage(data.toString())
             SourceFetchResult(ImageSource(source.buffer(), options.fileSystem), null, DataSource.DISK)
         }
     }

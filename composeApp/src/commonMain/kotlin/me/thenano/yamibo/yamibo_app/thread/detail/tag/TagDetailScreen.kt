@@ -99,7 +99,9 @@ internal fun TagDetailScreen(
     val imageReaderModeOverrideRepository = LocalImageReaderModeOverrideRepository.current
     val isMangaMode = appSettingsRepo.isMangaMode.state()
     val favoriteAddDownloadPromptEnabled = appSettingsRepo.favoriteAddDownloadPromptEnabled.state()
-    val longStripModeEnabled by imageReaderModeOverrideRepository.observeTagLongStrip(tagId).collectAsState(false)
+    val longStripModeEnabled by remember(imageReaderModeOverrideRepository, tagId) {
+        imageReaderModeOverrideRepository.observeTagLongStrip(tagId)
+    }.collectAsState(false)
     val stackSize = navigator.stack.size
 
     fun tagMangaKey(thread: ThreadSummary): TagMangaChapterDownloadKey {
@@ -174,7 +176,9 @@ internal fun TagDetailScreen(
             tagId.value.toLong(),
         )
     }
-    val canonicalCover by contentCoverRepository.observeCover(coverKey).collectAsState(null)
+    val canonicalCover by remember(contentCoverRepository, coverKey) {
+        contentCoverRepository.observeCover(coverKey)
+    }.collectAsState(null)
     val coverUrl: () -> String? = { canonicalCover?.resolvedUrl ?: mangaTagHistory?.coverUrl ?: tagCatalogHistory?.coverUrl }
 
     suspend fun loadPage(page: Int) {

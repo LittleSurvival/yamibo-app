@@ -21,7 +21,7 @@ internal object AndroidFavoriteSyncSupport {
         val appContext = context.applicationContext
         val cookieStore = AndroidCookieStore(appContext)
         val userStore = AndroidUserStore(appContext)
-        val yamiboClient = AndroidYamiboClientProvider.get(appContext)
+        val yamiboClient = AndroidYamiboClientProvider.get(cookieStore)
         val authRepository = AndroidAuthRepository(cookieStore, userStore, yamiboClient)
         val dbFactory = DatabaseFactory(appContext)
         val diskCacheFactory = DiskCacheFactory(

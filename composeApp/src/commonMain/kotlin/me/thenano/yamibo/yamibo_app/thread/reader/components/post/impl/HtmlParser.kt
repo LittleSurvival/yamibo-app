@@ -20,6 +20,7 @@ import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
 
 object HtmlParser {
+    private val fontSizePattern = Regex("^([\\d.]+)\\s*(px|pt|em)$")
 
     private data class ParsedAttachment(
         val url: String,
@@ -43,7 +44,8 @@ object HtmlParser {
     /** Parses raw HTML string into a list of HtmlBlock for Compose to render */
     fun parseHtml(html: String): List<HtmlBlock> {
         val blocks = mutableListOf<HtmlBlock>()
-        val globalBuilder = AnnotatedString.Builder()
+        var globalBuilder = AnnotatedString.Builder()
+        var rubyCounter = 0
         var lastCommitIndex = 0
         var currentLinkHref: String? = null
         var blockCounter = 0
@@ -305,7 +307,7 @@ object HtmlParser {
                             rubyTextBuffer = outerBuffer
                             val baseText = buffer.substring(bufferStart).trim()
                             if (start < end && baseText.isNotBlank() && rubyText.isNotBlank()) {
-                                val id = hashId("ruby", "$baseText|$rubyText", pendingRubies.size)
+                                val id = hashId("ruby", "$baseText|$rubyText", rubyCounter++)
                                 pendingRubies += PendingRuby(
                                     start = start,
                                     ruby = HtmlBlock.RubyText(
@@ -393,7 +395,23 @@ object HtmlParser {
             }
         } else {
             // Ksoup handles character references, visibility rules, and all other markup.
-            visibleReaderHtml(html).body().childNodes().forEach { parseNode(it) }
+            visibleReaderHtml(html).body().childNodes().forEach { node ->
+                val previousCommit = lastCommitIndex
+                parseNode(node)
+                // Only closed top-level nodes can release the committed prefix. Nested
+                // styles, ruby and links may still refer to earlier builder offsets.
+                if (lastCommitIndex != previousCommit && lastCommitIndex >= 1024 &&
+                    lastCommitIndex == globalBuilder.length &&
+                    globalBuilder.toAnnotatedString().spanStyles.none { it.start == lastCommitIndex }
+                ) {
+                    // Retain one consumed character so subSequence still clips empty
+                    // trailing spans, even when the next block has no whitespace.
+                    globalBuilder = AnnotatedString.Builder().apply { append(lastChar) }
+                    lastCommitIndex = 1
+                    lastNonWhitespace = -1
+                    pendingRubies.clear()
+                }
+            }
         }
         commitText()
 
@@ -557,7 +575,7 @@ object HtmlParser {
         }
 
         // Support font-size: Npx / Npt / Nem
-        val fontSizeMatch = declarations["font-size"]?.let { Regex("^([\\d.]+)\\s*(px|pt|em)$").find(it) }
+        val fontSizeMatch = declarations["font-size"]?.let(fontSizePattern::find)
         fontSizeMatch?.let { match ->
             val value = match.groupValues[1].toFloatOrNull()
             val unit = match.groupValues[2]

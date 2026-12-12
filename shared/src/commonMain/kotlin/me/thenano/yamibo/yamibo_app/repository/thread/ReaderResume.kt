@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.thread
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
+import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
@@ -17,7 +18,10 @@ data class TextReaderStart(
     val history: ThreadReadingHistory?,
     val snapshot: ThreadPage? = null,
     val preserveUntilMoved: Boolean = false,
-)
+) {
+    fun pageNumber(initialPage: Int): Int =
+        snapshot?.let { it.pageNav?.currentPage ?: 1 } ?: history?.page ?: initialPage
+}
 
 suspend fun ReadHistoryRepository.textReaderStart(
     tid: ThreadId,
@@ -115,4 +119,177 @@ private suspend fun DownloadRepository.floorOnPage(key: ThreadPageDownloadKey, t
     val page = getDownloadedReaderPage(tid, key.authorId?.let(::UserId), key.page)?.page ?: return null
     if (page.posts.none { it.pid == pid && (author == null || it.author.uid == author) }) return null
     return if (author == null || key.authorId == author.value) page else page.copy(posts = page.posts.filter { it.author.uid == author })
+}
+
+/** Resolves a reader request without observing Compose state or committing any UI changes. */
+class TextReaderPageLoader(
+    private val tid: ThreadId,
+    private val threadType: ThreadEntryType,
+    private val authorId: UserId?,
+    private val initialPage: Int,
+    private val targetPid: PostId?,
+    private val offlineOnly: Boolean,
+    private val offlinePage: ThreadPageDownloadKey?,
+    private val fromModeSwitch: Boolean,
+    private val catalogTagId: TagId?,
+    private val catalogRssSubscriptionId: Long?,
+    private val openingImage: ReadHistoryRepository.ImageReadingHistory?,
+    private val threadHistoryOrigin: ReadHistoryRepository.ThreadHistoryOrigin,
+    private val readHistoryRepo: ReadHistoryRepository,
+    private val downloadRepository: DownloadRepository,
+    private val threadRepository: ThreadRepository,
+) {
+    suspend fun downloadedPage(page: Int): ThreadPage? {
+        suspend fun local(key: ThreadPageDownloadKey) = if (key.tid == tid.value) {
+            downloadRepository.getDownloadedReaderPage(tid, key.authorId?.let(::UserId), page)?.page
+        } else null
+        val preferred = ThreadPageDownloadKey(tid.value, page, authorId?.value)
+        val original = offlinePage?.copy(page = page)
+        val downloaded = if (fromModeSwitch) {
+            local(preferred) ?: original?.takeIf { it != preferred }?.let { local(it) }
+        } else local(original ?: preferred)
+        if (downloaded == null) return null
+        if (authorId == null) return downloaded.takeIf { it.posts.isNotEmpty() }
+        val visible = downloaded.posts.filter { it.author.uid == authorId }
+        return downloaded.copy(posts = visible).takeIf { visible.isNotEmpty() }
+    }
+
+    fun cachedPage(page: Int) = threadRepository.getCachedThread(tid, authorId, page)
+        ?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
+
+    suspend fun readPage(page: Int, snapshot: ThreadPage? = null): YamiboResult<ThreadPage> {
+        val local = snapshot?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
+            ?: downloadedPage(page)
+        if (local != null) return YamiboResult.Success(local)
+        if (offlineOnly) return YamiboResult.Failure("這一頁尚未下載")
+        cachedPage(page)?.let { return YamiboResult.Success(it) }
+        return threadRepository.fetchThread(tid, authorId, page)
+            .validatedThreadPage(tid, page = page, authorId = authorId)
+    }
+
+    suspend fun readOpeningPage(
+        visiblePages: Map<Int, ThreadPage>,
+        pageByPid: Map<Long, Int>,
+    ): Pair<TextReaderStart, YamiboResult<ThreadPage>> {
+        val start = if (targetPid == null) {
+            val direct = readHistoryRepo.textReaderStart(tid, threadType, authorId, threadRepository, downloadRepository,
+                offlineOnly, openingImage, fallbackPage = offlinePage, stayOnSelectedPage = !fromModeSwitch,
+                loadedPageForPost = { pid -> visiblePages[pageByPid[pid.value.toLong()]] })
+            if (fromModeSwitch || offlinePage == null || direct.history?.page == offlinePage.page) direct
+            else direct.copy(history = null)
+        } else {
+            val history = when (threadHistoryOrigin) {
+                ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog -> catalogTagId
+                    ?.let { readHistoryRepo.getTagCatalogThreadHistoryPosition(it) }
+                    ?.takeIf { it.threadId == tid && it.postId == targetPid }?.toThreadReadingHistory()
+                ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog -> catalogRssSubscriptionId
+                    ?.let { readHistoryRepo.getRssCatalogThreadHistoryPosition(it) }
+                    ?.takeIf { it.threadId == tid && it.postId == targetPid }?.toThreadReadingHistory()
+                ReadHistoryRepository.ThreadHistoryOrigin.Direct -> null
+            }?.takeIf { fromModeSwitch || offlinePage == null || offlinePage.page == it.page }
+            val hint = history?.page ?: initialPage
+            val snapshot = if (offlineOnly) {
+                val number = downloadRepository.downloadedPageForPost(tid, authorId, targetPid) ?: hint
+                downloadRepository.getDownloadedPage(ThreadPageDownloadKey(tid.value, number, authorId?.value))
+            } else {
+                val result = threadRepository.fetchReaderStartPage(tid, targetPid, authorId, hint, downloadRepository)
+                // An author's lookup already requests the actual reader page. Preserve its failure for Retry.
+                if (authorId != null && result !is YamiboResult.Success) return TextReaderStart(history) to result
+                (result as? YamiboResult.Success)?.value
+            }
+            TextReaderStart(history, snapshot)
+        }
+        val number = start.pageNumber(initialPage)
+        return start to readPage(number, start.snapshot ?: visiblePages[number])
+    }
+
+    private fun ReadHistoryRepository.TagCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
+        return ThreadReadingHistory(
+            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
+            threadName = threadTitle,
+            threadId = threadId,
+            threadCover = coverUrl,
+            lastUpdatedTime = null,
+            forumName = null,
+            forumId = null,
+            authorId = authorId,
+            page = threadPage,
+            postId = postId,
+            postTitle = postTitle,
+            anchorPostId = anchorPostId,
+            anchorPostRatio = anchorPostRatio,
+            anchorBlockId = anchorBlockId,
+            anchorBlockType = anchorBlockType,
+            anchorBlockRatio = anchorBlockRatio,
+            globalScrollY = null,
+            viewportHeight = viewportHeight,
+            firstVisibleItemIndex = firstVisibleItemIndex,
+            firstVisibleItemOffset = firstVisibleItemOffset,
+            historyOrigin = ReadHistoryRepository.ThreadHistoryOrigin.TagCatalog,
+            lastVisitTime = lastVisitTime,
+        )
+    }
+
+    private fun ReadHistoryRepository.RssCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
+        return ThreadReadingHistory(
+            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
+            threadName = threadTitle,
+            threadId = threadId,
+            threadCover = coverUrl,
+            lastUpdatedTime = null,
+            forumName = null,
+            forumId = null,
+            authorId = authorId,
+            page = threadPage,
+            postId = postId,
+            postTitle = postTitle,
+            anchorPostId = anchorPostId,
+            anchorPostRatio = anchorPostRatio,
+            anchorBlockId = anchorBlockId,
+            anchorBlockType = anchorBlockType,
+            anchorBlockRatio = anchorBlockRatio,
+            globalScrollY = null,
+            viewportHeight = viewportHeight,
+            firstVisibleItemIndex = firstVisibleItemIndex,
+            firstVisibleItemOffset = firstVisibleItemOffset,
+            historyOrigin = ReadHistoryRepository.ThreadHistoryOrigin.RssCatalog,
+            lastVisitTime = lastVisitTime,
+        )
+    }
+}
+
+/** A catalog row and its matching image anchor must belong to the same visit and author. */
+data class CatalogImageStart(
+    val catalog: ReadHistoryRepository.AnyReadingHistory? = null,
+    val image: ReadHistoryRepository.ImageReadingHistory? = null,
+    val resetAt: Long? = null,
+)
+
+suspend fun ReadHistoryRepository.catalogImageStart(
+    tid: ThreadId,
+    author: UserId?,
+    tagId: TagId?,
+    rssSubscriptionId: Long?,
+    unreadRequestedAt: Long?,
+    readResetTime: suspend () -> Long?,
+): CatalogImageStart {
+    val catalog = when {
+        tagId != null -> getTagMangaReaderModeHistoryPosition(tagId)?.takeIf { it.threadId == tid }
+        rssSubscriptionId != null -> getRssSearchReaderModeHistoryPosition(rssSubscriptionId)?.takeIf { it.threadId == tid }
+        else -> null
+    }
+    fun compatible(position: ReadHistoryRepository.ImageReadingHistory): Boolean {
+        val scope = position.anchor?.scopeAuthor
+        return position.anchor != null && (scope == null || author == null || scope == author)
+    }
+    val exact = catalog?.let { getImagePositionAt(tid, it.lastVisitTime) }?.takeIf(::compatible)
+    val image = exact ?: getLatestImagePosition(tid)?.takeIf {
+        catalog == null || it.lastVisitTime >= catalog.lastVisitTime && compatible(it)
+    }
+    val cutoff = listOfNotNull(unreadRequestedAt, readResetTime()).maxOrNull()
+    return CatalogImageStart(
+        catalog?.takeIf { cutoff == null || it.lastVisitTime > cutoff },
+        image?.takeIf { cutoff == null || it.lastVisitTime > cutoff },
+        cutoff,
+    )
 }

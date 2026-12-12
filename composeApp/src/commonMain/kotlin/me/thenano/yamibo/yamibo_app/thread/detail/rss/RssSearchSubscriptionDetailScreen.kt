@@ -95,13 +95,15 @@ fun RssSearchSubscriptionDetailScreen(
 
     val isMangaMode = appSettingsRepo.isMangaMode.state()
     val favoriteAddDownloadPromptEnabled = appSettingsRepo.favoriteAddDownloadPromptEnabled.state()
-    val longStripModeEnabled by imageReaderModeOverrideRepository
-        .observeRssLongStrip(subscriptionId)
-        .collectAsState(false)
+    val longStripModeEnabled by remember(imageReaderModeOverrideRepository, subscriptionId) {
+        imageReaderModeOverrideRepository.observeRssLongStrip(subscriptionId)
+    }.collectAsState(false)
     val coverKey = remember(subscriptionId) {
         ContentCoverRepository.Key(ContentCoverRepository.TargetType.RssSearch, subscriptionId)
     }
-    val canonicalCover by contentCoverRepository.observeCover(coverKey).collectAsState(null)
+    val canonicalCover by remember(contentCoverRepository, coverKey) {
+        contentCoverRepository.observeCover(coverKey)
+    }.collectAsState(null)
 
     fun rssMangaKey(thread: ThreadSummary): RssMangaChapterDownloadKey =
         RssMangaChapterDownloadKey(subscriptionId, thread.tid.value, thread.author?.uid?.value)

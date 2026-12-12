@@ -15,7 +15,7 @@ internal object AndroidMessageNotificationRuntime {
         val rawSettings = AndroidSettingsStore(appContext)
         val cookieStore = AndroidCookieStore(appContext)
         val userStore = AndroidUserStore(appContext)
-        val client = AndroidYamiboClientProvider.get(appContext)
+        val client = AndroidYamiboClientProvider.get(cookieStore)
         return MessageNotificationChecker(
             settings = AppSettingsRepository(rawSettings),
             deliveryStateStore = MessageNotificationDeliveryStateStore(rawSettings),
