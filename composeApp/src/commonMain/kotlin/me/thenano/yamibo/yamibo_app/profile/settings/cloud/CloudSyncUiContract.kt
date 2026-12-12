@@ -3,6 +3,8 @@ package me.thenano.yamibo.yamibo_app.profile.settings.cloud
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -299,7 +301,11 @@ internal class AppSyncCloudUiController(
     }
 
     override fun refresh() {
-        scope.launch { service.refresh(forceDiscovery = false) }
+        scope.launch {
+            withContext(Dispatchers.Default) {
+                service.refresh(forceDiscovery = false)
+            }
+        }
     }
 
     override fun clearCloudLinkCache() {
