@@ -1,5 +1,35 @@
 # macOS and Apple Simulator validation
 
+## Check local execution first on Windows
+
+Evaluate [Reims-Go](https://github.com/Nwflower/Reims-Go) before scheduling
+Apple validation. When a compatible local macOS guest is available, run the
+scenario there and skip the Actions dispatch.
+
+1. Check the [macOS license for the guest version](https://www.apple.com/legal/sla/).
+   For example, [Tahoe §2B(iii)](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf)
+   limits virtualization to qualifying Apple-branded computers already running
+   macOS. A typical Windows PC does not meet those terms. Stop here unless the
+   host and use are covered.
+2. On an eligible setup, check the [Windows prerequisites](https://github.com/Nwflower/Reims-Go#quick-start)
+   with `reims-go doctor`. Check virtualization, GPU, RAM and free space for
+   the guest, Xcode and Simulator. The ordinary x86_64 macOS guest cannot run
+   this project's ARM64-only Simulator framework. The experimental
+   [Stambha runtime](https://github.com/Nwflower/Reims-Go/blob/main/CHANGELOG.md)
+   requires compatible ARM media. Guest boot alone does not establish that
+   CoreSimulator or graphics acceleration works.
+3. In the guest, check `uname -m` for `arm64`, run the local Mac preflight below,
+   and verify an available iPhone boots with `xcrun simctl bootstatus <udid> -b`.
+   Both Gradle modules target `iosSimulatorArm64` and `iosArm64`. Do not change
+   production targets to make the preflight pass.
+4. Follow [Run on a local Mac](#run-on-a-local-mac) inside the guest. Record
+   host, guest, runtime, GPU mode, Xcode, UDID and revision with the evidence.
+   Keep VM timings separate from physical-device and native Mac results.
+
+If a check fails, record the reason and mark unexecuted cases unverified.
+Use an eligible Mac or the manual workflow below when remote validation is
+requested. Do not automatically dispatch a second run.
+
 ## One workflow, branch-owned scripts
 
 Use **Apple validation** (`.github/workflows/apple-validate.yml`) as the permanent
@@ -69,9 +99,8 @@ requests for the same scenario wait rather than cancel an active evidence run.
 
 ## Run on a local Mac
 
-Use an Apple Silicon Mac with full Xcode, an installed iPhone Simulator runtime,
-JDK 17, and the repository's Gradle wrapper. Windows cannot run Apple's iPhone
-Simulator locally; a macOS Actions runner provides remote execution and artifacts.
+Use an Apple Silicon Mac or a compatible macOS guest with full Xcode, an
+installed iPhone Simulator runtime, JDK 17, and the repository's Gradle wrapper.
 
 ```bash
 xcode-select -p
