@@ -15,10 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.notification.AndroidNotificationMetadata
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadRuntime
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 
@@ -32,33 +34,28 @@ class DownloadForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground(buildNotification(0, 1, "準備下載"))
+        val repository = DownloadRuntime.repository
+        val initial = notificationState(repository?.queue?.value.orEmpty())
+        // A deferred initial notification can replace a later notify(). Always promote
+        // every start request with the current task before acknowledging a pending stop.
+        startAsForeground(buildNotification(initial))
+        if (!AndroidDownloadBackgroundController.foregroundStarted(this, startId)) return START_NOT_STICKY
+        if (repository == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (observer?.isActive != true) {
-            val repository = AndroidDownloadRuntime.repository
-            if (repository == null) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
             observer = scope.launch {
-                repository.queue.collectLatest { entries ->
-                    val active = entries.filter {
-                        it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading
+                var displayed = initial
+                repository.queue
+                    .map(::notificationState)
+                    .distinctUntilChanged()
+                    .collect { state ->
+                        if (state != null && state != displayed) {
+                            notificationManager().notify(NOTIFICATION_ID, buildNotification(state))
+                            displayed = state
+                        }
                     }
-                    if (active.isEmpty()) {
-                        stopSelf()
-                        return@collectLatest
-                    }
-                    val current = active.firstOrNull { it.status == DownloadStatus.Downloading }
-                        ?: active.first()
-                    notificationManager().notify(
-                        NOTIFICATION_ID,
-                        buildNotification(
-                            completed = 0,
-                            total = active.size,
-                            text = current.notificationText(),
-                        ),
-                    )
-                }
             }
         }
         return START_NOT_STICKY
@@ -66,6 +63,11 @@ class DownloadForegroundService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        // A posted update can race the system's removal of the foreground notification.
+        if (DownloadRuntime.repository?.queue?.value.orEmpty().none { it.isActiveDownload }) {
+            notificationManager().cancel(NOTIFICATION_ID)
+        }
         super.onDestroy()
     }
 
@@ -79,14 +81,22 @@ class DownloadForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(completed: Int, total: Int, text: String): Notification =
+    private data class NotificationState(val total: Int, val text: String)
+
+    private fun notificationState(entries: List<DownloadQueueEntry>): NotificationState? {
+        val current = entries.firstOrNull { it.status == DownloadStatus.Downloading }
+            ?: entries.firstOrNull { it.isActiveDownload } ?: return null
+        return NotificationState(entries.count { it.isActiveDownload }, current.notificationText())
+    }
+
+    private fun buildNotification(state: NotificationState?): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(AndroidNotificationMetadata.SMALL_ICON_RES_ID)
             .setContentTitle("Yamibo 下載")
-            .setContentText(text)
+            .setContentText(state?.text ?: "準備下載")
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .setProgress(total.coerceAtLeast(1), completed.coerceAtMost(total), total <= 0)
+            .setProgress(state?.total ?: 1, 0, false)
             .build()
 
     private fun createChannel() {

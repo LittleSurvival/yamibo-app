@@ -30,6 +30,7 @@ interface DownloadStorageProvider {
 
     /** False only when the provider can rule out local downloads without doing I/O. */
     val mayHaveDownloads: Boolean get() = true
+    fun hasOfflineLibrary(): Boolean = mayHaveDownloads
 
     suspend fun getSelectedFolderLabel(): String?
     suspend fun getStorageKey(): String? = getSelectedFolderLabel()

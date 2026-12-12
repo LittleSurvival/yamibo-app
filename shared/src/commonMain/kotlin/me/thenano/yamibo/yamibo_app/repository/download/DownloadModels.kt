@@ -233,7 +233,9 @@ data class DownloadQueueEntry(
     val owner: Int? = null,
     val refreshSource: Boolean = false,
     val accountTag: Long? = null,
-)
+) {
+    val isActiveDownload: Boolean get() = status == DownloadStatus.Queued || status == DownloadStatus.Downloading
+}
 
 class DownloadLibraryExport(val location: String?, val recoveryCode: String)
 

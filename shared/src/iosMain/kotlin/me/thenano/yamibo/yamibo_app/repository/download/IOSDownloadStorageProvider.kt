@@ -36,9 +36,12 @@ fun retainLibraryTransferFolder(url: NSURL): String =
     NSUUID().UUIDString.also { selectedTransfer.value = it to url }
 
 class IOSDownloadStorageProvider(
-    private val appSettingsRepository: AppSettingsRepository,
+    private val folderUri: () -> String,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : DownloadStorageProvider {
+    constructor(appSettingsRepository: AppSettingsRepository, json: Json = Json { ignoreUnknownKeys = true }) :
+        this(appSettingsRepository.backupFolderUri::getValue, json)
+
     private val fileSystem = FileSystem.SYSTEM
 
     override suspend fun getSelectedFolderLabel(): String? =
@@ -48,7 +51,7 @@ class IOSDownloadStorageProvider(
 
     override val libraryKeys: LibraryKeys = IOSLibraryKeys
 
-    fun hasOfflineLibrary(): Boolean = fileSystem.metadataOrNull(rootDir() / "library")?.isDirectory == true
+    override fun hasOfflineLibrary(): Boolean = fileSystem.metadataOrNull(rootDir() / "library")?.isDirectory == true
 
     override suspend fun <T> withTransferFolder(folder: String, exporting: Boolean, block: suspend (OfflineFiles) -> T): T {
         val url = checkNotNull(selectedTransfer.value?.takeIf { it.first == folder }?.second)
@@ -295,7 +298,7 @@ class IOSDownloadStorageProvider(
 
     private fun rootDir(): Path = selectedFolder() / "YamiboDownloads"
 
-    private fun selectedFolder(): Path = resolveIosStorageFolder(appSettingsRepository.backupFolderUri.getValue())
+    private fun selectedFolder(): Path = resolveIosStorageFolder(folderUri())
 
     private companion object {
         const val TAG = "IOSDownloadStorageProvider"

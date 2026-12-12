@@ -141,11 +141,7 @@ fun HomeScreenContent(
 fun App() {
     val errorMessages = LocalForumErrorMessageResolver.current
     val downloads = LocalDownloadRepository.current
-    DisposableEffect(downloads) {
-        ArchivedImageFetcher.downloads.value = downloads
-        onDispose { ArchivedImageFetcher.downloads.compareAndSet(downloads, null) }
-    }
-    val imageLoaderFactory = remember {
+    val imageLoaderFactory = remember(downloads) {
         { context: PlatformContext ->
             ImageLoader.Builder(context)
                 .memoryCache {
@@ -160,7 +156,7 @@ fun App() {
                         httpClient = { HttpClientFactory.create() },
                         concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() },
                     ))
-                    add(ArchivedImageFetcher)
+                    add(ArchivedImageFetcher(downloads))
                     add(SvgDecoder.Factory())
                 }
                 .build()
