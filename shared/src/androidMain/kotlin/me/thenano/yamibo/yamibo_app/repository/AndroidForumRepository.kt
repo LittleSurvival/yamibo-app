@@ -14,6 +14,15 @@ import io.github.littlesurvival.dto.page.SearchPage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.repository.forum.ForumFavoriteSynchronizer
 import me.thenano.yamibo.yamibo_app.repository.forum.HomePageLoader
@@ -43,7 +52,7 @@ class AndroidForumRepository(
     override suspend fun fetchHomePage(): YamiboResult<HomePage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return homeLoader.fetch(
-            request = { yamiboClient.fetchHomePage() },
+            request = { awaitHomeRequest { yamiboClient.fetchHomePage() } },
             onValidated = favoriteSynchronizer::applyHomePage,
         )
     }
@@ -117,4 +126,21 @@ class AndroidForumRepository(
         orderFilter = orderType?.filter,
         orderBy = orderType?.orderBy,
     ).toCacheKey()
+}
+
+// Ktor Android closes a partially read response synchronously on the cancelling thread.
+// Keep header setup in the caller, but never let Activity disposal close a socket on Main.
+// Only the SDK call is isolated. Validation and cache writes stay in the caller's job.
+private suspend fun <T> awaitHomeRequest(fetch: suspend () -> T): T {
+    currentCoroutineContext().ensureActive()
+    val request = CoroutineScope(Dispatchers.IO).async(start = CoroutineStart.UNDISPATCHED) { fetch() }
+    try {
+        val result = request.await()
+        currentCoroutineContext().ensureActive()
+        return result
+    } finally {
+        if (!request.isCompleted) {
+            withContext(NonCancellable + Dispatchers.IO) { request.cancelAndJoin() }
+        }
+    }
 }
