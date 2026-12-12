@@ -75,16 +75,18 @@ internal fun parseRatingRemaining(html: String): Int? {
 }
 
 internal fun parseMessageTabUnread(html: String): MessageTabUnread {
-    val doc = Ksoup.parse(html)
+    val anchors = Ksoup.parse(html).select("a[href]")
+    val countPattern = Regex("[（(]\\s*(\\d+)\\s*[）)]")
     fun unread(action: String): Boolean? {
-        val links = doc.select("a[href]").filter {
-            Regex("(?:[?&])do=$action(?:&|$)").containsMatchIn(it.attr("href")) &&
+        val actionPattern = Regex("(?:[?&])do=$action(?:&|$)")
+        val links = anchors.filter {
+            actionPattern.containsMatchIn(it.attr("href")) &&
                 (it.closest(".dhnv") != null || it.text().startsWith("我的消息") || it.text().startsWith("我的提醒"))
         }
         if (links.isEmpty()) return null
         // Counts and explicit 'new' markers are evidence; an unadorned link is not.
         val states = links.mapNotNull { link ->
-            val count = Regex("[（(]\\s*(\\d+)\\s*[）)]").find(link.text())?.groupValues?.get(1)?.toIntOrNull()
+            val count = countPattern.find(link.text())?.groupValues?.get(1)?.toIntOrNull()
                 ?: link.selectFirst(".num, .count, .badge, .unread")?.text()?.trim()?.toIntOrNull()
             when {
                 count != null -> count > 0

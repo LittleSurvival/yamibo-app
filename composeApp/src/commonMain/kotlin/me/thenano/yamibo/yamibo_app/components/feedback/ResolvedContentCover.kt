@@ -24,7 +24,7 @@ fun resolvedContentCoverUrl(
             targetId = targetId,
         )
     }
-    val cover by repository.observeCover(key).collectAsState(null)
+    val cover by remember(repository, key) { repository.observeCover(key) }.collectAsState(null)
     return cover?.resolvedUrl ?: fallback
 }
 

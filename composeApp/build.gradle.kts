@@ -99,6 +99,7 @@ kotlin {
             implementation(libs.coil3.network.ktor3)
             implementation(libs.coil3.svg)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.atomicfu)
             implementation(libs.yamibo.api)
             implementation(libs.ksoup)
             implementation(projects.shared)

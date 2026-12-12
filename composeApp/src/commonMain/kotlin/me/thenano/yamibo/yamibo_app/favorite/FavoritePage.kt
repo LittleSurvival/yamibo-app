@@ -572,52 +572,54 @@ fun FavoritePage() {
             buildFavoriteBatchDownloadScope(content, selectedItemIds, selectedCollectionIds)
         }
     }
-    val knownForumKeys = favoriteForumCounts.mapNotNullTo(mutableSetOf()) { it.forumKey }
-    val normalizedFavoriteForumFilterKeys = selectedFavoriteForumFilterKeys
-        .filterTo(mutableSetOf()) { key -> knownForumKeys.isEmpty() || key in knownForumKeys }
+    val normalizedFavoriteForumFilterKeys = remember(favoriteForumCounts, selectedFavoriteForumFilterKeys) {
+        val knownForumKeys = favoriteForumCounts.mapNotNullTo(mutableSetOf()) { it.forumKey }
+        selectedFavoriteForumFilterKeys.filterTo(mutableSetOf()) { key -> knownForumKeys.isEmpty() || key in knownForumKeys }
+    }
     val categoryBadgeCounts = when {
         searchEnabled -> searchCategoryMatchCounts
         showFavoriteCounts -> favoriteCategoryCounts
         else -> emptyMap()
     }
-    fun matchesForumFilter(item: FavoriteItem): Boolean {
-        return normalizedFavoriteForumFilterKeys.isEmpty() ||
-            favoriteForumKey(item) in normalizedFavoriteForumFilterKeys
-    }
     val resolvedLastReadMap = ready?.lastReadMap.orEmpty()
     val resolvedRemoteFavoriteOrderMap = ready?.remoteFavoriteOrderMap.orEmpty()
     val loadedSortMode = ready?.loadedSortMode ?: sortMode
     val loadedSortDescending = ready?.loadedSortDescending ?: sortDescending
-    val collections = sortCollections(
-        ready?.content?.collections.orEmpty()
-            .map { collection ->
-                if (normalizedFavoriteForumFilterKeys.isEmpty()) {
-                    collection
-                } else {
-                    collection.copy(items = collection.items.filter(::matchesForumFilter))
+    val activeQuery = trimmedSearchQuery.takeIf { searchEnabled }
+    val gridEntries = remember(
+        ready?.content,
+        openedCollectionId,
+        normalizedFavoriteForumFilterKeys,
+        activeQuery,
+        loadedSortMode,
+        loadedSortDescending,
+        resolvedLastReadMap,
+        resolvedRemoteFavoriteOrderMap,
+    ) {
+        val filtering = normalizedFavoriteForumFilterKeys.isNotEmpty()
+        fun matchesForum(item: FavoriteItem) = !filtering || favoriteForumKey(item) in normalizedFavoriteForumFilterKeys
+
+        buildList<FavoriteGridEntry> {
+            if (openedCollection == null) {
+                val collections = ready?.content?.collections.orEmpty().mapNotNull { collection ->
+                    val visible = if (filtering) {
+                        collection.copy(items = collection.items.filter(::matchesForum))
+                    } else collection
+                    visible.takeIf {
+                        (!filtering || it.items.isNotEmpty()) && (activeQuery == null || collectionMatchesQuery(it, activeQuery))
+                    }
                 }
+                sortCollections(
+                    collections, loadedSortMode, loadedSortDescending, resolvedLastReadMap, resolvedRemoteFavoriteOrderMap,
+                ).mapTo(this, FavoriteGridEntry::Collection)
             }
-            .filter { collection ->
-                (normalizedFavoriteForumFilterKeys.isEmpty() || collection.items.isNotEmpty()) &&
-                    (!searchEnabled || collectionMatchesQuery(collection, trimmedSearchQuery))
-            },
-        loadedSortMode,
-        loadedSortDescending,
-        resolvedLastReadMap,
-        resolvedRemoteFavoriteOrderMap,
-    )
-    val items = sortItems(
-        visibleItems.filter {
-            matchesForumFilter(it) && (!searchEnabled || favoriteItemMatchesQuery(it, trimmedSearchQuery))
-        },
-        loadedSortMode,
-        loadedSortDescending,
-        resolvedLastReadMap,
-        resolvedRemoteFavoriteOrderMap,
-    )
-    val gridEntries = buildList {
-        if (openedCollection == null) addAll(collections.map(FavoriteGridEntry::Collection))
-        addAll(items.map(FavoriteGridEntry::Item))
+            val items = visibleItems.filter {
+                matchesForum(it) && (activeQuery == null || favoriteItemMatchesQuery(it, activeQuery))
+            }
+            sortItems(
+                items, loadedSortMode, loadedSortDescending, resolvedLastReadMap, resolvedRemoteFavoriteOrderMap,
+            ).mapTo(this, FavoriteGridEntry::Item)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(colors.creamBackground)) {
@@ -1356,36 +1358,34 @@ internal fun sortCollections(
     lastReadMap: Map<Long, Long>,
     remoteFavoriteOrderMap: Map<Long, Long>,
 ): List<FavoriteCollectionWithItems> {
+    if (items.size < 2) return items
     val sorted = when (mode) {
         FavoriteSortMode.DEFAULT -> items.sortedWith(compareBy<FavoriteCollectionWithItems> { it.collection.sortOrder }.thenByDescending { it.collection.createdAt })
-        FavoriteSortMode.UPDATED_AT -> items.sortedByDescending {
-            maxOf(it.collection.updatedAt, it.items.maxOfOrNull(::favoriteItemEffectiveUpdatedAt) ?: 0L)
-        }
+        FavoriteSortMode.UPDATED_AT -> items.map {
+            it to maxOf(it.collection.updatedAt, it.items.maxOfOrNull(::favoriteItemEffectiveUpdatedAt) ?: 0L)
+        }.sortedByDescending { it.second }.map { it.first }
         FavoriteSortMode.FAVORITED_ORDER -> {
             val itemComparator = compareFavoriteItemsByOrder(descending, remoteFavoriteOrderMap)
-            items.sortedWith { left, right ->
-                val leftLead = left.items.sortedWith(itemComparator).firstOrNull()
-                val rightLead = right.items.sortedWith(itemComparator).firstOrNull()
+            items.map { it to it.items.minWithOrNull(itemComparator) }.sortedWith { (left, leftLead), (right, rightLead) ->
                 when {
                     leftLead == null && rightLead == null -> left.collection.name.lowercase().compareTo(right.collection.name.lowercase())
                     leftLead == null -> 1
                     rightLead == null -> -1
                     else -> itemComparator.compare(leftLead, rightLead)
                 }
-            }
+            }.map { it.first }
         }
         FavoriteSortMode.NAME -> items.sortedBy { it.collection.name.lowercase() }
-        FavoriteSortMode.FORUM_NAME -> items.sortedWith(
-            compareBy<FavoriteCollectionWithItems> {
-                it.items
-                    .groupingBy { item -> item.forumName?.lowercase().orEmpty() }
-                    .eachCount()
-                    .maxByOrNull { entry -> entry.value }
-                    ?.key
-                    .orEmpty()
-            }.thenBy { it.collection.name.lowercase() }
-        )
-        FavoriteSortMode.LAST_READ -> items.sortedByDescending { it.items.maxOfOrNull { item -> lastReadMap[item.id] ?: 0L } ?: 0L }
+        FavoriteSortMode.FORUM_NAME -> items.map { group ->
+            val forum = group.items.groupingBy { it.forumName?.lowercase().orEmpty() }
+                .eachCount().maxByOrNull { it.value }?.key.orEmpty()
+            group to forum
+        }.sortedWith(
+            compareBy<Pair<FavoriteCollectionWithItems, String>> { it.second }.thenBy { it.first.collection.name.lowercase() }
+        ).map { it.first }
+        FavoriteSortMode.LAST_READ -> items.map { group ->
+            group to (group.items.maxOfOrNull { lastReadMap[it.id] ?: 0L } ?: 0L)
+        }.sortedByDescending { it.second }.map { it.first }
     }
     return if (mode == FavoriteSortMode.FAVORITED_ORDER || descending) sorted else sorted.reversed()
 }

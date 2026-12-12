@@ -45,9 +45,10 @@ class SignReminderWorker(
         val dbFactory = DatabaseFactory(applicationContext)
         val settingsStore = AndroidSettingsStore(applicationContext)
         val appSettingsRepository = AppSettingsRepository(settingsStore)
-        val yamiboClient = AndroidYamiboClientProvider.get(applicationContext)
+        val cookieStore = AndroidCookieStore(applicationContext)
+        val yamiboClient = AndroidYamiboClientProvider.get(cookieStore)
         val authRepository = AndroidAuthRepository(
-            AndroidCookieStore(applicationContext),
+            cookieStore,
             AndroidUserStore(applicationContext),
             yamiboClient
         )

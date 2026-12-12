@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
             }
 
             /** Repository Logic */
-            val yamiboClient = remember { AndroidYamiboClientProvider.get(context) }
+            val yamiboClient = remember { AndroidYamiboClientProvider.get(cookieStore) }
             val authRepository = remember {
                 AndroidAuthRepository(cookieStore, userStore, yamiboClient, forumFavoriteStore)
             }

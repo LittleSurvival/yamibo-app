@@ -22,7 +22,7 @@ internal object AndroidFavoriteUpdateSupport {
         val cookieStore = AndroidCookieStore(appContext)
         val userStore = AndroidUserStore(appContext)
         val forumFavoriteStore = AndroidForumFavoriteStore(appContext)
-        val yamiboClient = AndroidYamiboClientProvider.get(appContext)
+        val yamiboClient = AndroidYamiboClientProvider.get(cookieStore)
         val diskCacheFactory = DiskCacheFactory(
             dbFactory = dbFactory,
             cacheDirPath = appContext.cacheDir.absolutePath,

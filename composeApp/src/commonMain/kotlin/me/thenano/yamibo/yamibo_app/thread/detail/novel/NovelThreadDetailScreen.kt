@@ -113,7 +113,9 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
     val coverKey = remember(tid) {
         ContentCoverRepository.Key(ContentCoverRepository.TargetType.ThreadNovel, tid.value.toLong())
     }
-    val canonicalCover by contentCoverRepository.observeCover(coverKey).collectAsState(null)
+    val canonicalCover by remember(contentCoverRepository, coverKey) {
+        contentCoverRepository.observeCover(coverKey)
+    }.collectAsState(null)
     val favoriteAddDownloadPromptEnabled = appSettingsRepo.favoriteAddDownloadPromptEnabled.state()
 
     suspend fun reloadReadingHistory() {
