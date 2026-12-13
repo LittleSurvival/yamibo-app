@@ -1,96 +1,34 @@
-# Repository Instructions
+# Yamibo app
 
-## Data access
+The current user request takes precedence over skill defaults. Apply the sections relevant to the task. Keep the user's existing changes and distinguish local evidence from CI, device and external acceptance.
 
-- Keep raw persistence in stores such as `UserStore` and `CookieStore`. Put business logic in repositories, where cached data and API responses are combined and mapped to the models the UI needs. Expose operation results through `YamiboResult`.
-- Use `io.github.littlesurvival.YamiboClient` and its domain routes and DTOs for Yamibo API calls. To confirm a request or response type, check the matching SDK version under `library/src/commonMain/kotlin` in the `yamibo-api` checkout.
-- Provide repositories at the app level with `CompositionLocalProvider`. Screens can access them through locals such as `LocalAuthRepository` and `LocalForumRepository`.
+## Data and UI
 
-## Kotlin formatting and organization
+- Put repositories, stores and platform persistence in `shared`. Keep raw persistence in stores such as `UserStore` and `CookieStore`. Repositories combine cached and network data, map it for the UI and expose `YamiboResult`. Provide them at app level with `CompositionLocalProvider`, e.g. `LocalAuthRepository` and `LocalForumRepository`. Keep UI adapters in `composeApp`.
+- Use `io.github.littlesurvival.YamiboClient` routes and DTOs. When changing an API call, match `yamiboApi` in [the version catalog](gradle/libs.versions.toml) to the SDK source under `library/src/commonMain/kotlin` in the `yamibo-api` checkout. Treat that checkout as read-only for app work.
+- Use four-space Kotlin indentation, spaces after commas and the surrounding bracket style. Infer obvious types, remove unused imports and unambiguous qualifiers, and use explicit `Duration` values such as `500.milliseconds` where supported. Group related declarations with short `/** Description */` headings when helpful. For screens over roughly 300 lines, extract cohesive UI into `components/`.
+- Prefer shared controls (`YamiboPrimaryButton`, `YamiboActionChip`, themed snackbar hosts), rounded cards and chips, and fade/scale `AnimatedContent` transitions. Use `YamiboTheme.colors`. Direct Material usage must cover surface, content and action colors across applicable states, including selected and disabled. Add standalone control SVGs to the configured icon source for `generateYamiboIcons`.
+- For changed UI flows, exercise affected dialogs, feedback, failures and retries in the default and a contrasting built-in theme. Report states and themes actually checked. When reuse is requested, trigger the existing entry point before changes, reuse its renderer and controls, then compare screenshots in the same reader, theme and layout. Check recovery separately.
 
-- Indent with four spaces, add a space after commas, and follow the surrounding bracket layout. Let Kotlin infer straightforward types and specify types where required or ambiguous.
-- Remove unused imports before submitting Kotlin changes.
-- Remove redundant name qualifiers when the shorter reference is unambiguous.
-- When an API offers a `Duration` overload, pass an explicit duration such as `500.milliseconds` or `2.seconds` instead of a raw `Long`.
-- Group related declarations together. When a group needs a heading, use a short `/** Description */` comment.
-- Keep screen composables focused. When a screen file grows past roughly 300 lines, extract cohesive UI components into the screen's `components/` directory.
+## Delivery and Git
 
-## App UI theming
+- Implementation and test requests cover local edits, builds and tests. Use existing authorization without prompting again. Validation branches retain standing permission for in-scope commits and pushes, including candidate and test fixes. For other branches and manual Actions dispatches, follow the current delivery request, including requested reruns. Ask before an uncovered publication or dispatch.
+- Update a PR on its existing head branch in the source repository, including forks. For new branches follow [branch naming](dev-docs/branch-naming.md) without a `codex/` prefix.
+- Before **each commit**, run `python .github/scripts/checks/validate_git_name.py` from the root and require success. Respect its repository-local choice without a second identity prompt.
+- Deliver root `AGENTS.md` changes separately, directly on `main` in a commit containing only that file. When delivering that policy update, push it separately from product work. Release preparation may also go directly to `main` when limited to Gradle app version fields, release/update metadata (including `update/manifest.json` and generated `update/stable.json`), and `.changelog` files. This excludes behavior, build logic and release workflows.
+- Integrate other work into `main` by PR unless the user explicitly authorizes a specific exception. Record the problem, root cause, design decisions, behavior, verification, risks, limitations and rollback notes as applicable. Require passing checks and prefer a merge commit unless requested otherwise.
+- Group work by independently reviewable outcome, including validation changes. Consolidate local fixups before delivery without rewriting unrelated work. Keep routine status in PRs and Actions artifacts and rerun transient failures on the same commit.
 
-- Use shared Yamibo controls and `YamiboTheme.colors` for user-facing UI. When using Material components directly, set the surface, matching content colors, and action colors for the states the component supports, including selected and disabled states.
-- Use `YamiboPrimaryButton` and `YamiboActionChip` where applicable so press and hover feedback stay consistent. Prefer rounded cards and chips (for example, 16 or 24 dp) and use fade or scale transitions with `AnimatedContent` when switching content states.
-- When changing a flow, open its affected dialogs and feedback states, including failure details and retry when applicable. Check the rendered controls in the default theme and a contrasting built-in theme, and record which states and themes were verified.
+## OpenSpec and test isolation
 
-- When the user asks to reuse an existing UI, identify its actual entry point and trigger the reference state on the pre-change version. Compare screenshots of the reference and the new case in the same reader, theme and layout. Reuse the renderer and its existing controls. Verify any new retry or recovery behavior separately.
+- Before branch switches, ensure `/openspec/` is in the per-clone exclude file reported by `git rev-parse --git-path info/exclude`. For older branches with tracked specifications, preserve local files and untrack the paths on that branch (`git rm --cached`) before integration. Keep all OpenSpec changes out of production history. Before opening or merging a PR to `main`, require empty output from `git diff --name-only main...HEAD -- openspec/`.
+- Follow [test isolation](dev-docs/test-isolation.md). Commit tests, fixtures, QA receivers, adapters, test-only dependencies, simulator scripts and run configurations on separate validation branches/worktrees. Build production PRs from current `main` with only production commits. Deleting test files in a later commit still leaves test history. Never merge `archived-tests` into `main` or refresh the archive by merging `main` into it.
+- The single manual [Apple validation workflow](.github/workflows/apple-validate.yml) and documentation may ship via PR. Use a validation ref with scenario scripts in `.github/scripts/apple-validate/<branch-basename>-<NN>.sh`, replacing each `/` in the branch with `-`. Keep those scripts, experiment workflows, fixtures and support files on validation branches. See [Apple validation](dev-docs/apple-emulator-validation.md).
+- Keep `.tmp/` untracked on every branch. Store generated QA output under `.tmp/qa/`. Use Actions artifacts and PR descriptions for authorized evidence sharing. Include production and validation revisions, commands, outcomes and gaps. Missing tests on `main` prove nothing. Before delivery to `main` run `python .github/scripts/checks/validate_test_isolation.py --base origin/main`.
 
-## Delivery authorization
+## Parallel work and tooling
 
-- When updating an existing pull request, commit and push changes to its existing head branch in its source repository, including when the source is a fork. Do not create a replacement branch or pull request.
-- Agents may commit and push work within the requested scope to a validation branch at their discretion. This standing authorization includes candidate fixes needed for validation and follow-up test fixes.
-- For other branches, match commits and pushes to the current delivery request. Match manual Actions dispatches to the requested validation, including reruns when asked to verify a fix through completion. An instruction to implement or test also authorizes local edits, builds and tests.
-- Use existing delivery authorization for the actions it covers. Ask before the first uncovered publication or dispatch.
-
-## OpenSpec isolation
-
-- Keep `/openspec/` in the repository-local exclude file returned by `git rev-parse --git-path info/exclude`. Unlike `.gitignore`, this rule survives switching to older branches; ensure it is present before switching branches. Local exclude rules are not included in commits and must be set up per clone.
-- Ignore rules do not affect files already tracked by an older branch. Remove such files from that branch's index with `git rm --cached` while preserving the local files before including that branch in any integration.
-- Never merge any file or change under `openspec/` into the `main` branch.
-- Before merging into `main`, run `git diff --name-only main...HEAD -- openspec/` and require empty output.
-- If a feature branch contains both implementation and `openspec/` changes, exclude the `openspec/` changes from the commits or history merged into `main`.
-
-## Branch naming isolation
-
-- Before creating any branch, read [Branch Naming Rule Document](dev-docs/branch-naming.md).
-- Do not prefix repository branch names with `codex/`; branch names must start directly with the version/lineage pattern defined in the branch naming document.
-
-## Main branch integration
-
-- Commit changes to the root `AGENTS.md` directly on `main` and push them separately from product changes. Limit each such commit to `AGENTS.md`.
-- Integrate changes from any other branch into `main` only through a pull request; do not merge locally or push directly to `main` unless the user explicitly authorizes that specific exception.
-- Release-preparation changes limited to Gradle app version fields, release/update metadata (including `update/manifest.json` and its generated `update/stable.json`), and `.changelog` files may be committed and pushed directly on `main` without a pull request. This exception does not cover application behavior, build logic, or release workflow changes.
-- Treat the PR as a checkpoint. Its description must record the problem and root cause, implementation and design decisions, user-visible behavior, verification evidence, and known risks, limits, or rollback notes.
-- Before opening or merging the PR, enforce the OpenSpec isolation guard above. Merge only after required checks pass, and prefer a merge commit to preserve branch lineage unless the user requests another strategy.
-
-## Subagent delegation
-
-- Start subagents with `reasoning_effort="medium"` and `fork_turns="none"` by default. Include the relevant task context in each brief.
-- Prefer subagents when unfinished features and validation can proceed independently. Give each agent a concrete deliverable, owned files or a separate worktree, acceptance criteria, and the evidence to return. Check outstanding planning items when assigning work so implementation and verification both have an owner.
-- Assign one operator per emulator, simulator or other shared mutable resource. The lead integrates the changes, reviews the combined diff and verifies the complete user flow. Delegation carries the same delivery authorization as the parent task.
-
-## Subagent worktree cleanup
-
-- After the entire task is complete, archive or remove worktrees created for its subagents only after commits are pushed, PRs are recorded, and needed QA artifacts are preserved outside those worktrees. Do not remove active or unrelated worktrees, or lose uncommitted work.
-
-## Test isolation
-
-- Never commit or force-add `.tmp/` contents, including on validation branches. Keep reproducible validation scripts under `.github/scripts/`; keep generated reports, screenshots, traces and fixtures untracked, and publish run evidence through Actions artifacts and PR descriptions.
-- Permanent Apple validation infrastructure is an explicit exception: `.github/workflows/apple-validate.yml` and its documentation may be merged through a PR. Validation scripts use `.github/scripts/apple-validate/<branch-basename>-<NN>.sh` (replace each `/` in the full branch name with `-`) and remain on validation branches with their supporting files, test sources, fixtures, QA startup adapters, and one-off workflows. Use the single manual workflow with a validation ref rather than adding a workflow per experiment; see [Apple emulator validation](dev-docs/apple-emulator-validation.md).
-- Keep test sources, fixtures, QA receivers, simulator scripts, test-only dependencies, and test run configurations off `main` and production PR branches.
-- `archived-tests` is the permanent archive name, exempt from version-based branch naming. Never merge it into `main`, and never merge `main` into it merely to update production code; doing so can remove archived tests.
-- Use a separate validation branch/worktree for test commits. Build the production PR branch from current `main` and cherry-pick only production commits. Do not hide test commits by deleting their files in a later PR commit.
-- Keep validation evidence in PR descriptions, including the production commit, validation commit/branch, commands, outcomes, and limitations. Do not treat the absence of tests on `main` as a passing test run.
-- Before delivering to `main`, run `python .github/scripts/checks/validate_test_isolation.py --base origin/main`. See [Test isolation](dev-docs/test-isolation.md) for recovery and archive maintenance.
-
-## Commit granularity
-
-- Prefer a small number of complete, independently reviewable commits, organized by logical outcome (for example, one product fix and one reusable validation-tooling/documentation change).
-- Consolidate implementation adjustments, corrections to earlier edits, naming/path changes, and documentation revisions locally before committing or pushing. Do not create a commit for each small adjustment, investigation attempt, progress note, or intermediate state.
-- Apply the same discipline to validation branches. Batch prepared CI fixes into a coherent change; use a rerun of the existing commit for transient infrastructure failures rather than making an empty or cosmetic commit to trigger CI.
-- Before PR delivery, review the introduced commit history and consolidate temporary/fixup commits into the final logical changes while preserving unrelated work and test/OpenSpec isolation. Keep validation-only history out of the production PR.
-- Do not create a separate commit solely to record this preference or routine validation status. Include policy/documentation updates with the relevant logical change; record run outcomes in PR descriptions and Actions artifacts.
-
-## Script organization
-
-- Keep `.github/scripts/` scripts in purpose-based subfolders; see [Repository scripts](.github/scripts/README.md). Place new scripts in the relevant folder rather than the scripts root.
-- When moving scripts, update all callers and paths derived from the script location, including workflows, documentation, and IDE run configurations.
-
-## Local build troubleshooting
-
-- Remove temporary debug text logs such as `build_log.txt` and `compile_test.txt` after diagnosis. Keep the validation evidence required by the test isolation rules.
-- On Windows, use `handle.exe` to identify the process holding a build artifact such as `R.jar` or `classes.jar`. If a Gradle daemon owns the lock, stop it with `.\gradlew.bat --stop` and retry. If the lock persists, recheck its owner and target only the confirmed build process.
-
-## Git identity guard
-
-- Before every commit, run `python .github/scripts/checks/validate_git_name.py` from the project root.
-- Continue with the commit only when the validator exits successfully. Do not duplicate its identity prompt; its repository-local saved choice is authoritative.
-- The validator script is located at [`.github/scripts/checks/validate_git_name.py`](.github/scripts/checks/validate_git_name.py).
+- When delegating independent implementation or verification, choose effort to suit the work and specify context, file or worktree ownership, acceptance and evidence. Cover outstanding work and assign one operator per mutable device. Delegation inherits the task's authorization. The lead reviews the combined diff and verifies the complete flow.
+- Only clean up this task's inactive worktrees after completion, required pushes, PR records and preservation of QA evidence. Protect unrelated worktrees and uncommitted changes.
+- Place reproducible scripts in [purpose-specific subfolders](.github/scripts/README.md), respecting validation isolation. When moving a script, update callers, derived paths, workflows, docs and IDE configurations.
+- For Windows file locks, identify the process holding the exact artifact with `handle.exe` or equivalent. If a Gradle daemon owns it, use `.\gradlew.bat --stop` and retry. Recheck persistent locks and target only the confirmed build process. Remove temporary debug logs after diagnosis while retaining required evidence.
