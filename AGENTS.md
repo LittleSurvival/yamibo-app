@@ -9,6 +9,9 @@
 ## Kotlin formatting and organization
 
 - Indent with four spaces, add a space after commas, and follow the surrounding bracket layout. Let Kotlin infer straightforward types and specify types where required or ambiguous.
+- Remove unused imports before submitting Kotlin changes.
+- Remove redundant name qualifiers when the shorter reference is unambiguous.
+- When an API offers a `Duration` overload, pass an explicit duration such as `500.milliseconds` or `2.seconds` instead of a raw `Long`.
 - Group related declarations together. When a group needs a heading, use a short `/** Description */` comment.
 - Keep screen composables focused. When a screen file grows past roughly 300 lines, extract cohesive UI components into the screen's `components/` directory.
 
