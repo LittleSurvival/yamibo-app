@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncForceDifference
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncScheduleSettings
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncServicePhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncServiceStatus
@@ -394,8 +396,8 @@ internal class AppSyncCloudUiController(
     }
 
     private fun updateScheduleSettings(
-        transform: (me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncScheduleSettings) ->
-            me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncScheduleSettings,
+        transform: (AppSyncScheduleSettings) ->
+            AppSyncScheduleSettings,
     ) {
         val settings = transform(service.currentStatus().scheduleSettings)
         service.setScheduleSettings(settings)
@@ -443,7 +445,7 @@ private fun CloudSyncForcePreview.toService() = AppSyncForcePreview(
     },
     token = token,
     differences = differences.map {
-        me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncForceDifference(
+        AppSyncForceDifference(
             domainId = it.domainId,
             added = it.added,
             updated = it.updated,

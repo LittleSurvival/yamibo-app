@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackKind
 
 class AppTaskHandle internal constructor(
     val key: AppTaskKey,
-    val submissionId: Long,
     val state: StateFlow<AppTaskState>,
     private val cancelAction: () -> Unit,
 ) {
@@ -82,14 +82,12 @@ class AppTaskManager(
 
         val submissionId = ++nextSubmissionId
         val state = MutableStateFlow<AppTaskState>(AppTaskState.Queued(effectiveKey, submissionId))
-        lateinit var entry: Entry
         val handle = AppTaskHandle(
             key = effectiveKey,
-            submissionId = submissionId,
             state = state.asStateFlow(),
             cancelAction = { cancel(effectiveKey, submissionId) },
         )
-        entry = Entry(state = state, handle = handle)
+        val entry = Entry(state = state, handle = handle)
         entries[effectiveKey] = entry
         publish(state.value)
 
@@ -102,8 +100,8 @@ class AppTaskManager(
                         transition(entry, AppTaskState.Succeeded(effectiveKey, submissionId))
                         result.feedback?.let { feedback ->
                             feedbackController.post(
-                                if (feedback.kind == me.thenano.yamibo.yamibo_app.feedback.AppFeedbackKind.Info) {
-                                    feedback.copy(kind = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackKind.Success)
+                                if (feedback.kind == AppFeedbackKind.Info) {
+                                    feedback.copy(kind = AppFeedbackKind.Success)
                                 } else {
                                     feedback
                                 },
@@ -117,8 +115,8 @@ class AppTaskManager(
                         )
                         result.feedback?.let { feedback ->
                             feedbackController.post(
-                                if (feedback.kind == me.thenano.yamibo.yamibo_app.feedback.AppFeedbackKind.Info) {
-                                    feedback.copy(kind = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackKind.Error)
+                                if (feedback.kind == AppFeedbackKind.Info) {
+                                    feedback.copy(kind = AppFeedbackKind.Error)
                                 } else {
                                     feedback
                                 },

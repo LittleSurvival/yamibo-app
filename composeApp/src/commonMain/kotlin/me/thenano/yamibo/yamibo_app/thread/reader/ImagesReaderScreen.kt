@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.reader
 
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.matchesReaderImageSource
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
@@ -53,6 +54,9 @@ import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +96,7 @@ import me.thenano.yamibo.yamibo_app.util.shareText
 import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // Saves outlive a reader screen and can overlap a newly opened reader for the same catalog.
 private val mangaHistoryWriteMutex = Mutex()
@@ -281,7 +285,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var passiveImageIndex by remember(activeTid) { mutableStateOf<Int?>(null) }
     var suppressedChapterPosition by remember(accountRevision, activeTid) { mutableStateOf<Pair<Int, Int>?>(null) }
     val pendingUnread = remember(accountRevision) { mutableStateMapOf<ThreadId, Long>() }
-    val chapterMarkTimes = remember(accountRevision) { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<ThreadId, Long>()) }
+    val chapterMarkTimes = remember(accountRevision) { MutableStateFlow(emptyMap<ThreadId, Long>()) }
     var startFromLastPage by remember { mutableStateOf(false) }
     var restoreHistoryForActiveThread by remember { mutableStateOf(loadHistory) }
     var pageTurnDirection by remember { mutableIntStateOf(0) }
@@ -332,17 +336,16 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 is YamiboResult.Success -> display(result.value)
                 else -> smartError = errorMessages.resolve(result)
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             smartError = error.message ?: i18n("無法載入閱讀目錄")
         } finally {
             smartLoading = false
         }
     }
 
-    val comicProgress by produceState(emptyMap<Long, SmartComicProgress>(), showCatalog, currentThreads, comicProgressRevision, accountRevision) {
-        if (showCatalog && smartMode && fid != null) {
+    val comicProgress by produceState(emptyMap(), showCatalog, currentThreads, comicProgressRevision, accountRevision) {
+        if (showCatalog && smartMode) {
             val owner = authRepository.currentUser()?.uid
             value = owner?.let { smartCatalog.progress(it, fid, currentThreads.map { chapter -> chapter.tid }) }.orEmpty()
         }
@@ -524,7 +527,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 withMangaHistory {
                     val tid = activeTid
                     historyRepo.catalogImageStart(tid, activeAuthorId, tagId, rssSubscriptionId, unreadRequestedAt) {
-                        if (smartMode && fid != null) authRepository.currentUser()?.uid?.let {
+                        if (smartMode) authRepository.currentUser()?.uid?.let {
                             smartCatalog.chapterProgress(it, fid, tid)?.takeIf { row -> row.imageCount == 0L }?.observedAt
                         } else null
                     }
@@ -702,7 +705,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
 
     var lastImageSnapshot by remember(accountRevision, activeTid) { mutableStateOf<ReadHistoryRepository.ImageReadingHistory?>(null) }
     val historyWrites = remember(accountRevision, activeTid) { MangaHistoryWrites() }
-    val currentHistorySaver by rememberUpdatedState<() -> Unit>(@DontMemoize {
+    val currentHistorySaver by rememberUpdatedState(@DontMemoize {
         if (suppressedChapterPosition != (sourcePage to currentPage) &&
             (isMangaForum || isCatalogMode) && actualImageList.isNotEmpty() && !restoreHistoryForActiveThread && pendingScrollRestore == null && passiveImageIndex != currentPage) {
             val isScroll = readingMode == ReadingMode.SCROLL_CONTINUOUS || readingMode == ReadingMode.SCROLL_GAP
@@ -715,24 +718,23 @@ internal fun IImageReaderScreen.RenderImageReader() {
             val finalOffset = first?.let { scrollListState.layoutInfo.viewportStartOffset - it.offset }
             val snapshotPage = currentPage
             val total = actualImageList.size
-            val titleSnap = activeTitle
-            val displayPage = snapshotPage.coerceIn(0, actualImageList.lastIndex.coerceAtLeast(0))
+            val displayPage = snapshotPage.coerceIn(0, total - 1)
             passiveImageIndex = null
             suppressedChapterPosition = null
             val activeTidSnap = activeTid
             val postIdSnap = actualPostId
             val capturedAt = nextMangaObservation()
-            val imageAnchor = imageFloors.getOrNull(snapshotPage.coerceIn(0, total.coerceAtLeast(1) - 1))?.let {
+            val imageAnchor = imageFloors.getOrNull(displayPage)?.let {
                 ReadHistoryRepository.ImageAnchor(it.postId, it.sourceId, it.occurrence, sourcePage, sourceAuthor)
             }
             val imageSnapshot = if (isCatalogMode && postIdSnap != null && imageAnchor != null) {
-                ReadHistoryRepository.ImageReadingHistory(postIdSnap, activeTidSnap, snapshotPage.coerceIn(0, total - 1),
+                ReadHistoryRepository.ImageReadingHistory(postIdSnap, activeTidSnap, displayPage,
                     total, finalIdx, finalOffset, capturedAt, imageAnchor)
             } else null
             // A partial retry must retain the original timestamp linking image and catalog rows.
             val previous = lastImageSnapshot
             val unchanged = imageSnapshot != null && previous?.copy(lastVisitTime = capturedAt) == imageSnapshot
-            val observedAt = if (unchanged) checkNotNull(previous).lastVisitTime else capturedAt
+            val observedAt = if (unchanged) previous.lastVisitTime else capturedAt
             if (imageSnapshot != null && !unchanged) lastImageSnapshot = imageSnapshot
             val capturedSourcePage = sourcePage
             val capturedSourcePages = sourcePageCount
@@ -741,11 +743,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
             val tagPageSnap = currentTagPage
             val currentCoverSnap = (actualImageList.getOrNull(1) ?: actualImageList.getOrNull(0))
                 ?.takeUnless(MissingThreadImage::isReaderUri)
-            
+
             suspend fun persistSnapshot() {
                 if (authRepository.currentUser()?.uid != capturedOwner || UserStore.accountRevisions.value != capturedRevision) return
                 if ((chapterMarkTimes.value[activeTidSnap] ?: 0L) >= observedAt) return
-                if (smartMode && fid != null && capturedOwner != null &&
+                if (smartMode && capturedOwner != null &&
                     (smartCatalog.chapterProgress(capturedOwner, fid, activeTidSnap)?.observedAt ?: 0L) > observedAt) return
                 val latestCatalog = when {
                     tagId != null -> historyRepo.getTagMangaReaderModeHistoryPosition(tagId)
@@ -756,12 +758,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     val point = imageSnapshot?.copy(lastVisitTime = observedAt)
                     if (point != null) save(Destination.History) { historyRepo.saveImagePosition(point) }
                     if (latestCatalog != null && latestCatalog.lastVisitTime > observedAt) return@commit
-                    val finalCover = currentCoverSnap
                     if (tagId != null && tagName != null) {
-                        if (finalCover != null) save(Destination.Cover) {
+                        if (currentCoverSnap != null) save(Destination.Cover) {
                             contentCoverRepository.setAutomaticCover(
                                 ContentCoverRepository.Key(ContentCoverRepository.TargetType.TagManga, tagId.value.toLong()),
-                                finalCover,
+                                currentCoverSnap,
                             )
                         }
                         save(Destination.Tag) {
@@ -771,21 +772,21 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                     tagName = tagName,
                                     tagPage = tagPageSnap,
                                     threadId = activeTidSnap,
-                                    threadTitle = titleSnap,
+                                    threadTitle = activeTitle,
                                     threadImagePageIndex = displayPage,
                                     threadImageTotalPages = total.coerceAtLeast(1),
                                     firstVisibleItemIndex = finalIdx,
                                     firstVisibleItemOffset = finalOffset,
                                     lastVisitTime = observedAt,
-                                    coverUrl = finalCover,
+                                    coverUrl = currentCoverSnap,
                                 )
                             )
                         }
                     } else if (rssSubscriptionId != null && catalogTitle != null) {
-                        if (finalCover != null) save(Destination.Cover) {
+                        if (currentCoverSnap != null) save(Destination.Cover) {
                             contentCoverRepository.setAutomaticCover(
                                 ContentCoverRepository.Key(ContentCoverRepository.TargetType.RssSearch, rssSubscriptionId),
-                                finalCover,
+                                currentCoverSnap,
                             )
                         }
                         save(Destination.Rss) {
@@ -796,13 +797,13 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                     subscriptionQuery = rssQuery ?: catalogTitle,
                                     subscriptionPage = tagPageSnap,
                                     threadId = activeTidSnap,
-                                    threadTitle = titleSnap,
+                                    threadTitle = activeTitle,
                                     threadImagePageIndex = displayPage,
                                     threadImageTotalPages = total.coerceAtLeast(1),
                                     firstVisibleItemIndex = finalIdx,
                                     firstVisibleItemOffset = finalOffset,
                                     lastVisitTime = observedAt,
-                                    coverUrl = finalCover,
+                                    coverUrl = currentCoverSnap,
                                 )
                             )
                         }
@@ -816,7 +817,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 )
                             }
                             // The smart catalog visit refers to the image row by timestamp.
-                            if (saved(Destination.History) && smartMode && fid != null && capturedOwner != null &&
+                            if (saved(Destination.History) && smartMode && capturedOwner != null &&
                                 authRepository.currentUser()?.uid == capturedOwner) {
                                 save(Destination.Chapters) {
                                     smartCatalog.recordVisit(capturedOwner, fid, activeTidSnap, observedAt, capturedSourcePage,
@@ -828,7 +829,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         return@commit
                     }
                     save(Destination.Chapters) {
-                        syncTagMangaProgress(activeTidSnap, titleSnap, displayPage, total, capturedSourcePage, capturedSourcePages)
+                        syncTagMangaProgress(activeTidSnap, activeTitle, displayPage, total, capturedSourcePage, capturedSourcePages)
                     }
                 }
             }
@@ -861,7 +862,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     }
 
     LaunchedEffect(activeTid, sourcePage, currentPage, currentTagPage) {
-        delay(2000.milliseconds)
+        delay(2.seconds)
         currentHistorySaver()
     }
 
@@ -914,7 +915,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         ).distinct())
         LaunchedEffect(viewport, accountRevision) {
             val imageLoader = SingletonImageLoader.get(platformContext)
-            val jobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+            val jobs = mutableMapOf<String, Job>()
             snapshotFlow { visible to neighbors }.collect { (current, adjacent) ->
                 for (url in jobs.keys.toList()) {
                     if (url != current && (current == null || url !in adjacent)) jobs.remove(url)?.cancel()
@@ -923,7 +924,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     for (url in adjacent) {
                         if (url == current || MissingThreadImage.isReaderUri(url)) continue
                         jobs.getOrPut(url) {
-                            launch {
+                            this@LaunchedEffect.launch {
                                 val cookie = authRepository.cookieStore.load().orEmpty()
                                 val request = buildImageRequest(platformContext, url, cookie = cookie, enableCrossfade = false)
                                     .newBuilder().size(viewport.width, viewport.height).scale(coil3.size.Scale.FIT).build()
@@ -1003,9 +1004,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             emptyChapters = emptyChapters + chapter.tid
                         } else if (forward) nextSegment = segment else previousSegment = segment
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
                 } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     // A swipe joining an in-flight preload is still the same attempt.
                     lastAttempt = if (forward) nextRequest else previousRequest
                     val message = error.message ?: i18n("圖片載入失敗")
@@ -1913,7 +1913,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
             }
         }
 
-        me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop {
+        StatusBarScrollToTop {
             if (actualImageList.isNotEmpty()) {
                 setReaderPage(0)
                 resetZoom()
@@ -2091,11 +2091,10 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     chapterStates = tagThreadChapterStates,
                     smartProgress = comicProgress,
                     onSetSmartChapterRead = if (markOwner == null || fid == null) null else { thread, read ->
-                        val owner = markOwner
                         val at = nextMangaObservation()
                         val markRevision = accountRevision
                         if (read) pendingUnread.remove(thread.tid) else pendingUnread[thread.tid] = at
-                        chapterMarkTimes.value = chapterMarkTimes.value + (thread.tid to at)
+                        chapterMarkTimes.value += thread.tid to at
                         if (!read && thread.tid == activeTid) {
                             suppressedChapterPosition = sourcePage to currentPage
                             lastImageSnapshot = null
@@ -2106,19 +2105,19 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             instanceId = at.toString(),
                         ) {
                             withMangaHistory {
-                                if (authRepository.currentUser()?.uid != owner || UserStore.accountRevisions.value != markRevision ||
+                                if (authRepository.currentUser()?.uid != markOwner || UserStore.accountRevisions.value != markRevision ||
                                     chapterMarkTimes.value[thread.tid] != at) return@withMangaHistory
-                                val old = smartCatalog.chapterProgress(owner, fid, thread.tid)
+                                val old = smartCatalog.chapterProgress(markOwner, fid, thread.tid)
                                 if (old != null && old.observedAt > at) return@withMangaHistory
                                 val cleared = !read && old != null && old.imageCount > 0L &&
-                                    !smartCatalog.hasOtherChapterOwners(owner, fid, thread.tid) && run {
+                                    !smartCatalog.hasOtherChapterOwners(markOwner, fid, thread.tid) && run {
                                         val visit = historyRepo.getImagePositionAt(thread.tid, old.observedAt)?.lastVisitTime
-                                            ?: smartCatalog.legacyImageVisit(owner, fid, thread.tid)
+                                            ?: smartCatalog.legacyImageVisit(markOwner, fid, thread.tid)
                                         visit != null && historyRepo.deleteImagePositionAt(thread.tid, visit) { _, delete ->
-                                            smartCatalog.setRead(owner, fid, thread.tid, false, at, delete)
+                                            smartCatalog.setRead(markOwner, fid, thread.tid, false, at, delete)
                                         }
                                     }
-                                if (!cleared) smartCatalog.setRead(owner, fid, thread.tid, read, at)
+                                if (!cleared) smartCatalog.setRead(markOwner, fid, thread.tid, read, at)
                             }
                             withContext(Dispatchers.Main.immediate) {
                                 if (pendingUnread[thread.tid] == at) pendingUnread.remove(thread.tid)

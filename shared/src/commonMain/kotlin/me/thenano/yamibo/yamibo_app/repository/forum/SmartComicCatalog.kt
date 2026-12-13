@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import kotlin.time.Duration.Companion.hours
 
@@ -73,7 +74,7 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         val ordered = members.distinctBy { it.tid }
         val name = workName(seed)
         works.transactionWithResult {
-            val knownMembers = (ordered + seed).map { it.tid.value.toLong() }.distinct().chunked(400).flatMap {
+            val knownMembers = (ordered + seed).asSequence().map { it.tid.value.toLong() }.distinct().chunked(400).flatMap {
                 works.memberOwners(account, board, it).executeAsList()
             }.associate { it.tid to it.workId }
             val seedWork = knownMembers[seed.tid.value.toLong()]
@@ -242,7 +243,11 @@ internal fun orderedComicChapters(seed: ThreadSummary, board: ForumId?, candidat
                                   saved: List<ThreadSummary> = emptyList()): List<ThreadSummary> {
     val work = smartComicTitle(seed.title)
     val known = saved.mapTo(hashSetOf()) { it.tid }
-    return (listOf(seed) + candidates + saved).asSequence().filter { it.belongsTo(board) }.distinctBy { it.tid }
+    return buildList {
+        addAll(listOf(seed))
+        addAll(candidates)
+        addAll(saved)
+    }.asSequence().filter { it.belongsTo(board) }.distinctBy { it.tid }
         .map { it to smartComicTitle(it.title) }
         .filter { (thread, title) -> thread.tid == seed.tid || thread.tid in known || work.matches(title) &&
             (work.credit != null && title.credit != null || seed.author != null && seed.author?.uid == thread.author?.uid) }

@@ -908,11 +908,11 @@ private fun HtmlBlockRenderer(
                 )
             }
 
-            if (!isBlankText && showLongPressMenu != null) {
+            val menu = showLongPressMenu
+            if (!isBlankText && menu != null) {
                 val uriHandler = LocalUriHandler.current
                 @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
                 DisableSelection {
-                    val menu = showLongPressMenu!!
                     val fullUrl = menu.url
 
                     AlertDialog(

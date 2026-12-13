@@ -18,6 +18,7 @@ import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.serialization.Serializable
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
@@ -97,10 +98,9 @@ private sealed interface InAppLinkResolvingState {
     ) : InAppLinkResolvingState
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InAppLinkResolvingScreen(url: String, context: InAppLinkContext) {
-    val errorMessages = me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver.current
+    val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val cardColors = CardDefaults.elevatedCardColors(containerColor = colors.creamSurface)
     val navigator = LocalNavigator.current

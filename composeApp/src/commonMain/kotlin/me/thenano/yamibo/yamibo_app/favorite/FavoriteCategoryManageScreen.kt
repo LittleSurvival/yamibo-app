@@ -23,15 +23,16 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalFavoriteRepository
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.components.*
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategory
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategoryDeletePreview
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository as FavoriteRepositoryContract
 
 private val ManageRowHeight = 82.dp
 private val ManageRowSpacing = 12.dp
@@ -42,7 +43,7 @@ internal fun FavoriteCategoryManageScreen() {
     val favoriteRepository = LocalFavoriteRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val rowStridePx = with(density) { (ManageRowHeight + ManageRowSpacing).toPx() }
@@ -75,7 +76,7 @@ internal fun FavoriteCategoryManageScreen() {
                 favoriteRepository.getCategoryDeletePreview(categoryId)
             } ?: return@launch
             if (preview.isDefaultCategory) {
-                feedbackController.post(i18n("{}類別不可刪除", FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME))
+                feedbackController.post(i18n("{}類別不可刪除", FavoriteStoreRepository.DEFAULT_CATEGORY_NAME))
                 return@launch
             }
             moveItemsToDefaultOnDelete = true
@@ -226,8 +227,7 @@ internal fun FavoriteCategoryManageScreen() {
         }
     }
 
-    if (deletePreview != null) {
-        val preview = deletePreview!!
+    deletePreview?.let { preview ->
         AlertDialog(
             onDismissRequest = { deletePreview = null },
             confirmButton = {
@@ -299,7 +299,7 @@ internal fun FavoriteCategoryManageScreen() {
                             ),
                         )
                         Text(
-                            text = i18n("將當前所有收藏移動到{}", FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME),
+                            text = i18n("將當前所有收藏移動到{}", FavoriteStoreRepository.DEFAULT_CATEGORY_NAME),
                             color = colors.textDark,
                             fontSize = 14.sp,
                         )
@@ -325,7 +325,7 @@ private fun FavoriteCategoryCard(
     onDrag: (pointerY: Float, dragY: Float) -> Unit,
 ) {
     val colors = YamiboTheme.colors
-    val isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+    val isDefaultCategory = category.name == FavoriteStoreRepository.DEFAULT_CATEGORY_NAME
 
     Surface(
         modifier = modifier.fastReorderDrag(
@@ -364,7 +364,7 @@ private fun FavoriteCategoryCard(
                     border = BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.14f)),
                 ) {
                     Text(
-                        text = FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME,
+                        text = FavoriteStoreRepository.DEFAULT_CATEGORY_NAME,
                         color = colors.brownDeep.copy(alpha = 0.62f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,

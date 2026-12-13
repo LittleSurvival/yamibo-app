@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.navigation
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.components.systembars.LocalSystemBarsActive
 
@@ -254,7 +255,7 @@ internal fun StatusBarScrollToTop(enabled: Boolean = true, onScrollToTop: suspen
     val latestAction by rememberUpdatedState(onScrollToTop)
     val scope = rememberCoroutineScope()
     DisposableEffect(active) {
-        var job: kotlinx.coroutines.Job? = null
+        var job: Job? = null
         val handler: () -> Unit = {
             job?.cancel()
             job = scope.launch { latestAction() }

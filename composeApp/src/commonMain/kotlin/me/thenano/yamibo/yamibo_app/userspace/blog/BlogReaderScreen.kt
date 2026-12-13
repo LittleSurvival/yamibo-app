@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.userspace.blog
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.foundation.background
@@ -41,8 +43,13 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.components.user.UserIdentityRow
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.task.AppTaskKey
+import me.thenano.yamibo.yamibo_app.task.AppTaskResult
+import me.thenano.yamibo.yamibo_app.task.AppTaskState
 import me.thenano.yamibo.yamibo_app.task.isActive
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
@@ -66,11 +73,11 @@ fun BlogReaderScreen(
     val authRepository = LocalAuthRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
-    val appTaskManager = me.thenano.yamibo.yamibo_app.LocalAppTaskManager.current
+    val feedbackController = LocalAppFeedbackController.current
+    val appTaskManager = LocalAppTaskManager.current
     val appTasks by appTaskManager.tasks.collectAsState()
     val commentTaskKey = remember(blogId) {
-        me.thenano.yamibo.yamibo_app.task.AppTaskKey("blog-comment:$blogId")
+        AppTaskKey("blog-comment:$blogId")
     }
     var currentPage by remember(blogId, userId) { mutableIntStateOf(1) }
     var state by remember(blogId, userId) {
@@ -107,7 +114,7 @@ fun BlogReaderScreen(
     val commentTaskState = appTasks[commentTaskKey]
     val submitting = commentTaskState?.isActive == true
     LaunchedEffect(commentTaskState) {
-        val succeeded = commentTaskState as? me.thenano.yamibo.yamibo_app.task.AppTaskState.Succeeded
+        val succeeded = commentTaskState as? AppTaskState.Succeeded
             ?: return@LaunchedEffect
         if (handledCommentSubmissionId == succeeded.submissionId) return@LaunchedEffect
         handledCommentSubmissionId = succeeded.submissionId
@@ -152,7 +159,7 @@ fun BlogReaderScreen(
                                 },
                             )
                         }
-                        item { BlogCommentSectionTitle(page.blogComments.size) }
+                        item { BlogCommentSectionTitle() }
                         if (page.blogComments.isEmpty()) {
                             item { BlogEmptyComments() }
                         } else {
@@ -190,10 +197,10 @@ fun BlogReaderScreen(
                                     val message = commentText.trim()
                                     when {
                                         formHash == null -> {
-                                            feedbackController.post(i18n("請先登入後再評論"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                            feedbackController.post(i18n("請先登入後再評論"), duration = AppFeedbackDuration.Short)
                                         }
                                         message.isBlank() -> {
-                                            feedbackController.post(i18n("請輸入評論內容"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                            feedbackController.post(i18n("請輸入評論內容"), duration = AppFeedbackDuration.Short)
                                         }
                                         else -> appTaskManager.submit(
                                             key = commentTaskKey,
@@ -201,15 +208,15 @@ fun BlogReaderScreen(
                                             when (val result = repository.postBlogComment(blogId, page.rootBlog.author.uid, message, formHash)) {
                                                 is YamiboResult.Success -> {
                                                     repository.clearCachedBlog(blogId)
-                                                    me.thenano.yamibo.yamibo_app.task.AppTaskResult.Success(
-                                                        feedback = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent(result.value),
+                                                    AppTaskResult.Success(
+                                                        feedback = AppFeedbackEvent(result.value),
                                                     )
                                                 }
                                                 else -> {
                                                     val reason = i18n(errorMessages.resolve(result))
-                                                    me.thenano.yamibo.yamibo_app.task.AppTaskResult.Failure(
+                                                    AppTaskResult.Failure(
                                                         message = reason,
-                                                        feedback = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent(reason),
+                                                        feedback = AppFeedbackEvent(reason),
                                                     )
                                                 }
                                             }
@@ -292,12 +299,12 @@ internal fun resolveRootBlogActions(
 }
 
 @Composable
-private fun BlogCommentSectionTitle(count: Int) {
+private fun BlogCommentSectionTitle() {
     val colors = YamiboTheme.colors
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(color = colors.brownLight.copy(alpha = 0.45f))
         Text(
-            text = if (count > 0) i18n("日志評論") else i18n("日志評論"),
+            text = i18n("日志評論"),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
             color = colors.textOnBackground,
             fontSize = 16.sp,

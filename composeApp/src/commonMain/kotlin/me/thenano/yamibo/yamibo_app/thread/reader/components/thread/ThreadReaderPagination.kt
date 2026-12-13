@@ -1622,7 +1622,7 @@ private fun IntArray.normalizedBoundaries(textLength: Int): IntArray {
     if (textLength == 0) return intArrayOf()
     var previous = 0
     for (offset in this) {
-        if (offset <= previous || offset > textLength) {
+        if (offset !in (previous + 1)..textLength) {
             // Custom segmenters may return unordered, repeated or invalid offsets.
             return (asSequence() + sequenceOf(textLength))
                 .filter { it in 1..textLength }

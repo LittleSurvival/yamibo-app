@@ -60,9 +60,8 @@ private fun LibraryTransferDialog(repository: DownloadRepository, onImported: ()
         scope.launch {
             try {
                 block()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 error = transferError(e.message)
             } finally {
                 busy = false

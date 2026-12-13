@@ -70,11 +70,7 @@ open class DownloadImageFetcher(
     private val cookieProvider: suspend () -> String,
     private val readFreshImage: (suspend (url: String, cookie: String) -> ByteArray?)?,
 ) {
-    constructor(cookieProvider: suspend () -> String) : this(cookieProvider, null)
-
     private val client by lazy { HttpClientFactory.create() }
-
-    suspend fun fetchForDownload(url: String): ByteArray = fetchForDownload(url, null)
 
     internal suspend fun fetchForDownload(url: String, quota: DownloadQuotaLedger?, forceNetwork: Boolean = false): ByteArray {
         if (!forceNetwork) cachedImage(url)?.let { return it }
@@ -87,9 +83,8 @@ open class DownloadImageFetcher(
         val cookie = cookieProvider()
         val cached = try {
             readerCache(normalizeDownloadImageUrl(url), cookie)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             null
         }
         return if (cached != null && readerAccessScope(cookie) == readerAccessScope(cookieProvider())) cached

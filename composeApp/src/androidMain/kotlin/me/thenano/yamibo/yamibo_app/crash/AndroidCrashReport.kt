@@ -155,7 +155,7 @@ internal object AndroidCrashReport {
     private val safeExceptionDetails = listOf(
         Regex("""Index -?\d+ out of bounds for length \d+"""),
         Regex("""Index: -?\d+, Size: \d+"""),
-        Regex("""(offset|start|end)\(-?\d+\) (is out of bounds|should be in range) \[?-?\d+(?:, |\.\.)-?\d+\]?\.?"""),
+        Regex("""(offset|start|end)\(-?\d+\) (is out of bounds|should be in range) \[?-?\d+(?:, |\.\.)-?\d+]?\.?"""),
         Regex("""Can't represent a size of \d+ in Constraints"""),
         Regex("""Can't downgrade database from version \d+ to \d+"""),
     )
@@ -181,7 +181,7 @@ internal object AndroidCrashReport {
         val now = System.currentTimeMillis()
         val since = now - minOf(60_000L, SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
         val child = AtomicReference<java.lang.Process?>()
-        val read = FutureTask<String> {
+        val read = FutureTask {
             val process = ProcessBuilder(
                 "/system/bin/logcat", "-b", "main", "-b", "system", "-b", "crash",
                 "-d", "-t", "240", "--pid=$pid", "-v", "threadtime", "-v", "epoch",

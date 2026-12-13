@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupStorageProvider
+import me.thenano.yamibo.yamibo_app.repository.backup.runBackupIo
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 
 class AndroidBackupStorageProvider(
@@ -15,17 +17,13 @@ class AndroidBackupStorageProvider(
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
 
-    private inline fun <T> backupResult(operation: String, block: () -> T): Result<T> =
-        runCatching(block)
-            .onFailure { Logger.e(TAG, "$operation failed", it) }
-
-    override suspend fun getSelectedFolderLabel(): String? {
-        val uri = selectedTreeUri() ?: return null
-        return backupResult("getSelectedFolderLabel") { queryDisplayName(rootDocumentUri(uri)) }.getOrNull()
-    }
+    override suspend fun getSelectedFolderLabel(): String? =
+        runBackupIo(TAG, "getSelectedFolderLabel") {
+            selectedTreeUri()?.let { queryDisplayName(rootDocumentUri(it)) }
+        }.getOrNull()
 
     @SuppressLint("UseKtx")
-    override suspend fun setSelectedFolder(uri: String): Result<Unit> = backupResult("setSelectedFolder") {
+    override suspend fun setSelectedFolder(uri: String): Result<Unit> = runBackupIo(TAG, "setSelectedFolder") {
         val parsed = Uri.parse(uri)
         runCatching {
             resolver.takePersistableUriPermission(
@@ -33,15 +31,16 @@ class AndroidBackupStorageProvider(
                 IntentFlags.READ_WRITE,
             )
         }.onFailure {
+            if (it is CancellationException) throw it
             Logger.d(TAG, "Failed to take persistable URI permission", it)
         }
         appSettingsRepository.selectBackupFolder(uri)
-    }.map { }
+    }
 
     override suspend fun writeBackupFile(
         fileName: String,
         bytes: ByteArray,
-    ): Result<BackupRepository.BackupFileInfo> = backupResult("writeBackupFile fileName=$fileName") {
+    ): Result<BackupRepository.BackupFileInfo> = runBackupIo(TAG, "writeBackupFile fileName=$fileName") {
         val treeUri = selectedTreeUri() ?: error("尚未選擇備份資料夾")
         val fileUri = DocumentsContract.createDocument(
             resolver,
@@ -61,13 +60,13 @@ class AndroidBackupStorageProvider(
     }
 
     @SuppressLint("UseKtx")
-    override suspend fun readBackupFile(sourceUri: String): Result<ByteArray> = backupResult("readBackupFile") {
+    override suspend fun readBackupFile(sourceUri: String): Result<ByteArray> = runBackupIo(TAG, "readBackupFile") {
         resolver.openInputStream(Uri.parse(sourceUri))?.use { it.readBytes() }
             ?: error("無法讀取備份檔案")
     }
 
-    override suspend fun listBackupFiles(): List<BackupRepository.BackupFileInfo> = backupResult("listBackupFiles") {
-        val treeUri = selectedTreeUri() ?: return@backupResult emptyList()
+    override suspend fun listBackupFiles(): List<BackupRepository.BackupFileInfo> = runBackupIo(TAG, "listBackupFiles") {
+        val treeUri = selectedTreeUri() ?: return@runBackupIo emptyList()
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
             treeUri,
             DocumentsContract.getTreeDocumentId(treeUri),
@@ -105,9 +104,10 @@ class AndroidBackupStorageProvider(
         listBackupFiles().sumOf { it.bytes }
 
     @SuppressLint("UseKtx")
-    override suspend fun deleteBackupFile(fileInfo: BackupRepository.BackupFileInfo): Result<Unit> = backupResult("deleteBackupFile name=${fileInfo.name}") {
-        DocumentsContract.deleteDocument(resolver, Uri.parse(fileInfo.uri))
-    }.map { }
+    override suspend fun deleteBackupFile(fileInfo: BackupRepository.BackupFileInfo): Result<Unit> =
+        runBackupIo(TAG, "deleteBackupFile name=${fileInfo.name}") {
+            DocumentsContract.deleteDocument(resolver, Uri.parse(fileInfo.uri))
+        }
 
     private fun selectedTreeUri(): Uri? {
         val stored = appSettingsRepository.backupFolderUri.getValue().takeIf { it.isNotBlank() } ?: return null

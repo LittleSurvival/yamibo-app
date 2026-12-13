@@ -41,9 +41,8 @@ object ForumSupplementalMetadata {
                 header(HttpHeaders.Referrer, YamiboRoute.Home.build())
             }
             if (response.status.isSuccess()) response.bodyAsText() else null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             null
         } finally {
             client.close()
@@ -78,7 +77,7 @@ internal fun parseMessageTabUnread(html: String): MessageTabUnread {
     val anchors = Ksoup.parse(html).select("a[href]")
     val countPattern = Regex("[（(]\\s*(\\d+)\\s*[）)]")
     fun unread(action: String): Boolean? {
-        val actionPattern = Regex("(?:[?&])do=$action(?:&|$)")
+        val actionPattern = Regex("[?&]do=$action(?:&|$)")
         val links = anchors.filter {
             actionPattern.containsMatchIn(it.attr("href")) &&
                 (it.closest(".dhnv") != null || it.text().startsWith("我的消息") || it.text().startsWith("我的提醒"))

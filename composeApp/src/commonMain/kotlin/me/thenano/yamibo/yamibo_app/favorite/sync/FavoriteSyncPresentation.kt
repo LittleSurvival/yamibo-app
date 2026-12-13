@@ -90,9 +90,10 @@ internal fun FavoriteSyncSnapshot.toProgressUi(): SyncProgressUi {
 }
 
 private fun FavoriteSyncSnapshot.snapshotFrozenProgress(): Float {
+    val pages = totalPages ?: 0
     return when {
-        totalPages != null && totalPages!! > 0 && currentPage > 0 ->
-            (0.05f + (0.35f * (currentPage.toFloat() / totalPages!!.toFloat()))).coerceIn(0f, 0.95f)
+        pages > 0 && currentPage > 0 ->
+            (0.05f + (0.35f * (currentPage.toFloat() / pages.toFloat()))).coerceIn(0f, 0.95f)
         scannedCount > 0 -> (0.40f + (0.40f * ((importedCount + failedCount).toFloat() / scannedCount.toFloat()))).coerceIn(0f, 0.95f)
         else -> 0.05f
     }

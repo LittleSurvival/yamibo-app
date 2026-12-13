@@ -13,13 +13,7 @@ interface FavoriteStoreRepository {
         ThreadNormal,
         ThreadNovel,
         TagManga,
-        RssSearch;
-
-        companion object {
-            fun fromStorage(value: String?): FavoriteTargetType {
-                return entries.firstOrNull { it.name == value } ?: ThreadNormal
-            }
-        }
+        RssSearch,
     }
 
     data class FavoriteCategory(

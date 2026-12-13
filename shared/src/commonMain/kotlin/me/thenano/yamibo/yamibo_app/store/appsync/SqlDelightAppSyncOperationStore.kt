@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.store.appsync
 
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPeriodicIntervals
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.OperationReductionResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.ResolvedSyncEntity
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallation
@@ -160,7 +161,7 @@ internal class SqlDelightAppSyncOperationStore(
     }
 
     override fun setScheduleSettings(settings: AppSyncScheduleSettings) {
-        require(settings.periodicInterval in me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPeriodicIntervals) {
+        require(settings.periodicInterval in AppSyncPeriodicIntervals) {
             "Unsupported AppSync periodic interval"
         }
         queries.setScheduleSettings(
@@ -750,7 +751,7 @@ internal class SqlDelightAppSyncOperationStore(
                 observedAtEpochMillis - existing.lastObservedAtEpochMillis <=
                 maximumObservationGapMillis
             val firstObservedAt = if (unchanged) {
-                requireNotNull(existing).firstObservedUnchangedAtEpochMillis
+                existing.firstObservedUnchangedAtEpochMillis
             } else {
                 observedAtEpochMillis
             }

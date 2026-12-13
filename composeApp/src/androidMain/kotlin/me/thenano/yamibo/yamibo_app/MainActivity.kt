@@ -47,6 +47,7 @@ import me.thenano.yamibo.yamibo_app.profile.settings.backup.AndroidBackupSchedul
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.AndroidSignReminderScheduler
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.tag.TagRepositoryImpl
 import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.repository.appsync.*
 import me.thenano.yamibo.yamibo_app.repository.appupdate.DefaultAppUpdateRepository
@@ -211,7 +212,7 @@ class MainActivity : ComponentActivity() {
             val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
             val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
             val chineseConversionRepository = remember { createChineseConversionRepository() }
-            val tagRepository = remember { AndroidTagRepository(cookieStore, yamiboClient, diskCacheFactory) }
+            val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setCookie(it) } }
             val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
             val repositories = remember {
                 AppRepositories(
@@ -308,9 +309,6 @@ class MainActivity : ComponentActivity() {
                     appSettingsRepository.forumReadingMode(fid).getValue()
                 }
             }
-            val readHistoryRepository = remember {
-                appSyncService.readHistoryRepository(AndroidReadHistoryRepository(appDatabase))
-            }
             val signRepository = remember {
                 SignRepositoryImpl(
                     signStatusStore = DatabaseSignStatusStore(appDatabase),
@@ -319,7 +317,6 @@ class MainActivity : ComponentActivity() {
                     yamiboClient = yamiboClient,
                 )
             }
-            val themeRepository = remember { AndroidThemeRepository() }
             val appUpdateRepository = remember {
                 DefaultAppUpdateRepository(
                     appSettingsRepository = appSettingsRepository,
@@ -346,9 +343,7 @@ class MainActivity : ComponentActivity() {
                 LocalFontRepository provides fontRepository,
                 LocalBackgroundAccessRepository provides backgroundAccessRepository,
                 LocalNovelThreadCacheRepository provides novelCacheRepository,
-                LocalReadHistoryRepository provides readHistoryRepository,
                 LocalSignRepository provides signRepository,
-                LocalThemeRepository provides themeRepository,
                 LocalDiskCacheFactory provides diskCacheFactory,
                 LocalSignReminderScheduler provides signReminderScheduler,
             ) {

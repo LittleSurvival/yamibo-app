@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.repository.notification.MessageNotificationChecker
+import kotlinx.coroutines.CancellationException
 
 internal class MessageNotificationWorker(
     context: Context,
@@ -22,6 +23,7 @@ internal class MessageNotificationWorker(
             else -> Result.success()
         }
     } catch (error: Throwable) {
+        if (error is CancellationException) throw error
         Logger.e(TAG, "Periodic message check failed", error)
         if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
     }

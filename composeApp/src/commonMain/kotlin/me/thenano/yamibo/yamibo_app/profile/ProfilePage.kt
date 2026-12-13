@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
@@ -210,26 +211,21 @@ fun ProfilePage(
                                     semiAutomatic = true,
                                     onCfCleared = {
                                         coroutineScope.launch {
-                                            var snackbarMessage: String?
                                             val result = signRepository.runAutoSign(allowRepair)
-                                            when (result) {
+                                            val snackbarMessage = when (result) {
                                                 is YamiboResult.Success -> {
                                                     signRefreshKey += 1
-                                                    snackbarMessage = result.value.message
+                                                    result.value.message
                                                 }
 
-                                                else -> snackbarMessage = errorMessages.resolve(result.signActionFeedbackMessage())
+                                                else -> errorMessages.resolve(result.signActionFeedbackMessage())
                                             }
                                             if (shouldEmitSignStatusChanged(result)) {
                                                 AppEventBus.emit(SignStatusChangedEvent)
                                             }
                                             isSigning = false
                                             refreshSignStatus()
-                                            snackbarMessage.let { message ->
-                                                coroutineScope.launch {
-                                                    feedbackController.post(message)
-                                                }
-                                            }
+                                            feedbackController.post(snackbarMessage)
                                         }
                                     },
                                     onMaintenanceObserved = {
@@ -333,7 +329,7 @@ fun ProfilePage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(24.dp))
         }

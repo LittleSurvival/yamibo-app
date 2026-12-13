@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.home
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
@@ -12,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +44,7 @@ import io.github.littlesurvival.dto.model.ForumSummary
 import io.github.littlesurvival.dto.page.ForumCategory
 import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.page.SwiperImages
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,12 +60,12 @@ import me.thenano.yamibo.yamibo_app.forum.IForumScreen
 import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.state
 import org.jetbrains.compose.resources.painterResource
 import yamibo_app.composeapp.generated.resources.Res
 import yamibo_app.composeapp.generated.resources.logo_homepage
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Sealed state for the home page */
@@ -73,7 +77,7 @@ internal sealed interface HomeState {
 
 internal fun HomeState.afterRefresh(result: YamiboResult<HomePage>, failureMessage: String = result.message()): HomeState = when (result) {
     is YamiboResult.Success -> HomeState.Success(result.value)
-    else -> if (this is HomeState.Success) this else HomeState.Error(i18n(failureMessage))
+    else -> this as? HomeState.Success ?: HomeState.Error(i18n(failureMessage))
 }
 
 /** A failed request consumes at most one retry per newly available network path. */
@@ -115,7 +119,7 @@ fun HomePageScreen(
     val forumRepository = LocalForumRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
 
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading()) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -172,7 +176,7 @@ fun HomePageScreen(
                 if (!initialLoad && !automaticRetry && hadContent) {
                     feedbackController.post(
                         message = i18n(failureMessage),
-                        duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                        duration = AppFeedbackDuration.Short,
                     )
                 }
             }
@@ -198,7 +202,7 @@ fun HomePageScreen(
     val pendingError = (state as? HomeState.Loading)?.networkError
     LaunchedEffect(pendingError, isForeground) {
         if (pendingError != null && isForeground) {
-            kotlinx.coroutines.delay(10.seconds)
+            delay(10.seconds)
             if ((state as? HomeState.Loading)?.networkError == pendingError) {
                 state = HomeState.Error(pendingError)
             }
@@ -251,8 +255,8 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
     val appSettingsRepo = LocalAppSettingsRepository.current
     val showSwiperImages = appSettingsRepo.showHomeSwiperImages.state()
 
-    val topScrollState = androidx.compose.foundation.lazy.rememberLazyListState()
-    me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { topScrollState.scrollToItem(0) }
+    val topScrollState = rememberLazyListState()
+    StatusBarScrollToTop { topScrollState.scrollToItem(0) }
     LazyColumn(state = topScrollState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         /** header banner */
         item { HomeHeader(onSearch = onSearch) }
@@ -284,7 +288,7 @@ private fun HomeSwiper(images: List<SwiperImages>) {
     LaunchedEffect(images, pagerState) {
         if (images.size <= 1) return@LaunchedEffect
         while (true) {
-            kotlinx.coroutines.delay(3_000.milliseconds)
+            delay(3.seconds)
             if (!pagerState.isScrollInProgress) {
                 val nextPage = (pagerState.currentPage + 1) % images.size
                 pagerState.animateScrollToPage(nextPage)
@@ -534,10 +538,10 @@ private fun ForumCard(forum: ForumSummary) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!forum.description.isNullOrBlank()) {
+                forum.description?.takeIf { it.isNotBlank() }?.let { description ->
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = forum.description!!,
+                        text = description,
                         fontSize = 12.sp,
                         color = colors.brownPrimary.copy(alpha = 0.7f),
                         maxLines = 1,

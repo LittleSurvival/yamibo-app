@@ -26,14 +26,15 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalFavoriteRepository
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.components.*
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCollection
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository as FavoriteRepositoryContract
 
 private val EditorRowHeight = 78.dp
 private val EditorRowSpacing = 14.dp
@@ -44,7 +45,7 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
     val favoriteRepository = LocalFavoriteRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val rowStridePx = with(density) { (EditorRowHeight + EditorRowSpacing).toPx() }
@@ -89,7 +90,7 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
             }
             workingCategoryId = category.id
             categoryName = category.name
-            isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+            isDefaultCategory = category.name == FavoriteStoreRepository.DEFAULT_CATEGORY_NAME
             reloadCollections()
             true
         } catch (error: IllegalArgumentException) {
@@ -132,7 +133,7 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
             if (category != null) {
                 workingCategoryId = category.id
                 categoryName = category.name
-                isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+                isDefaultCategory = category.name == FavoriteStoreRepository.DEFAULT_CATEGORY_NAME
                 reloadCollections()
             }
         }
@@ -140,7 +141,7 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
 
     LaunchedEffect(categoryName, workingCategoryId) {
         if (workingCategoryId != 0L) {
-            isDefaultCategory = categoryName == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+            isDefaultCategory = categoryName == FavoriteStoreRepository.DEFAULT_CATEGORY_NAME
         }
     }
 
@@ -366,18 +367,20 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
     }
 
     if (showCollectionDialog && workingCategoryId != 0L) {
+        val collection = editingCollection
+        val parentId = workingCategoryId
         CollectionDialog(
-            initialName = editingCollection?.name.orEmpty(),
-            initialColor = editingCollection?.colorKey ?: FavoriteRepositoryContract.DEFAULT_COLLECTION_COLOR,
+            initialName = collection?.name.orEmpty(),
+            initialColor = collection?.colorKey ?: FavoriteStoreRepository.DEFAULT_COLLECTION_COLOR,
             onDismiss = { showCollectionDialog = false },
             onConfirm = { name, colorKey ->
                 scope.launch {
                     try {
                         withContext(Dispatchers.Default) {
-                            if (editingCollection == null) {
-                                favoriteRepository.createCollection(workingCategoryId, name, colorKey)
+                            if (collection == null) {
+                                favoriteRepository.createCollection(parentId, name, colorKey)
                             } else {
-                                favoriteRepository.updateCollection(editingCollection!!.id, name, colorKey)
+                                favoriteRepository.updateCollection(collection.id, name, colorKey)
                             }
                         }
                         showCollectionDialog = false

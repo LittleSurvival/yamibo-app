@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -56,6 +57,8 @@ import me.thenano.yamibo.yamibo_app.LocalFavoriteRepository
 import me.thenano.yamibo.yamibo_app.LocalReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategory
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteTargetType
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
@@ -422,9 +425,9 @@ private fun FavoriteRatioList(
 
 private suspend fun loadProfileStatistics(
     range: ProfileStatsRange,
-    favoriteRepository: me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository,
+    favoriteRepository: FavoriteStoreRepository,
     readHistoryRepository: ReadHistoryRepository,
-    bookMarkRepository: me.thenano.yamibo.yamibo_app.repository.BookMarkRepository,
+    bookMarkRepository: BookMarkRepository,
 ): ProfileStatisticsState {
     val chartRangeKeys = dateKeysForRange(range, readHistoryRepository)
     val chartDurationByDate = readHistoryRepository.getReadingDurationDays(
@@ -467,7 +470,7 @@ private suspend fun loadProfileStatistics(
 }
 
 private suspend fun FavoriteCategory.toRatioItem(
-    favoriteRepository: me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository,
+    favoriteRepository: FavoriteStoreRepository,
 ): RatioItem {
     val content = favoriteRepository.getCategoryContent(id)
     val itemIds = (
@@ -543,8 +546,8 @@ private fun DrawScope.drawChartAxes(
     yAxisMaxMillis: Long,
     textMeasurer: TextMeasurer,
     labelStyle: TextStyle,
-    axisColor: androidx.compose.ui.graphics.Color,
-    gridColor: androidx.compose.ui.graphics.Color,
+    axisColor: Color,
+    gridColor: Color,
     lineMode: Boolean,
 ) {
     drawLine(axisColor, Offset(plot.left, plot.top), Offset(plot.left, plot.bottom), strokeWidth = 1.4f)

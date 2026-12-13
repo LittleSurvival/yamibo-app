@@ -6,6 +6,9 @@ import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStage
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 
+internal val ChapterStateRepository.Entry.hasProgress: Boolean
+    get() = !read && progressPercent > 0
+
 internal fun ChapterStateRepository.Entry.chapterPageProgressLabel(): String? {
     if (read) return null
     val currentPage = lastPageIndex?.plus(1) ?: return null
@@ -20,7 +23,7 @@ internal fun ChapterStateRepository.Entry.chapterPercentProgressLabel(): String?
 internal fun ChapterStateRepository.Entry.chapterPercentProgressLabel(
     formatPercent: (Int) -> String,
 ): String? {
-    if (read || progressPercent <= 0) return null
+    if (!hasProgress) return null
     return formatPercent(progressPercent)
 }
 

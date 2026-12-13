@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.model.PageNav
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,6 +33,7 @@ import me.thenano.yamibo.yamibo_app.history.components.*
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.performance.favoriteHistoryLoadPerf
 import me.thenano.yamibo.yamibo_app.performance.LatestLoadGeneration
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
@@ -235,6 +238,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
             val selectionChanged = try {
                 refreshFilterCounts(generation)
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.e("ReadHistoryPage", "Supplementary history counts failed", error)
                 if (loadGeneration.isCurrent(generation)) {
                     (state as? HistoryState.Success)
@@ -255,6 +259,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                 ?.let { state = it.copy(supplementaryLoading = false) }
             favoriteHistoryLoadPerf("history", generation, "supplementary_state_published")
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             if (!loadGeneration.isCurrent(generation)) return
             Logger.e("ReadHistoryPage", "Failed to load read history page=$page filters=${selectedFilters.joinToString()}", e)
             state = HistoryState.Error(e.message ?: i18n("載入失敗"))
@@ -291,6 +296,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
             currentPage = page
             favoriteHistoryLoadPerf("history", generation, "primary_state_published", "items=${items.size}")
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             if (!loadGeneration.isCurrent(generation)) return
             Logger.e("ReadHistoryPage", "Failed to search read history page=$page", e)
             state = HistoryState.Error(e.message ?: i18n("搜尋失敗"))
@@ -448,8 +454,8 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                 is HistoryState.Success -> {
                     val totalPages = ceil(current.totalCount.toDouble() / PAGE_SIZE).toInt()
                     key(current.currentPage) {
-                        val topScrollState = androidx.compose.foundation.lazy.rememberLazyListState()
-                        me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { topScrollState.scrollToItem(0) }
+                        val topScrollState = rememberLazyListState()
+                        StatusBarScrollToTop { topScrollState.scrollToItem(0) }
                         LazyColumn(
                             state = topScrollState,
                             modifier = Modifier.fillMaxSize(),

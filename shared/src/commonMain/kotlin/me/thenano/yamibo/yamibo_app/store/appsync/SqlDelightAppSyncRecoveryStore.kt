@@ -11,10 +11,13 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySess
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncOperationLifecycle
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallationState
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceEpoch
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncIdentityGenerator
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperation
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationCodec
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncWriterNonce
 
 internal class SqlDelightAppSyncRecoveryStore(
     private val db: Database,
@@ -149,11 +152,11 @@ internal class SqlDelightAppSyncRecoveryStore(
             sessionId = sessionId,
             accountBinding = SyncAccountBinding(accountBinding),
             mode = AppSyncRecoveryMode.fromDb(mode),
-                sourceDeviceId = me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceId(sourceDeviceId),
-                sourceDeviceEpoch = me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceEpoch(sourceDeviceEpoch),
-                targetDeviceId = me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceId(targetDeviceId),
-                targetDeviceEpoch = me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDeviceEpoch(targetDeviceEpoch),
-                targetWriterNonce = me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncWriterNonce(targetWriterNonce),
+                sourceDeviceId = SyncDeviceId(sourceDeviceId),
+                sourceDeviceEpoch = SyncDeviceEpoch(sourceDeviceEpoch),
+                targetDeviceId = SyncDeviceId(targetDeviceId),
+                targetDeviceEpoch = SyncDeviceEpoch(targetDeviceEpoch),
+                targetWriterNonce = SyncWriterNonce(targetWriterNonce),
                 targetFirstSequence = targetFirstSequence,
                 generationId = generationId,
                 sourceOperationIds = json.decodeFromString<List<String>>(sourceOperationIdsJson).toSet(),
@@ -548,18 +551,6 @@ internal class SqlDelightAppSyncRecoveryStore(
             phase_ = expected.toDb(),
         )
         check(requireSession(sessionId).phase == next) { "Recovery phase transition was rejected" }
-    }
-
-    fun rollbackPreCommit(sessionId: String) {
-        val session = requireSession(sessionId)
-        require(!session.indexCommitted && session.phase < AppSyncRecoveryPhase.CommittingIndex) {
-            "Committed or ambiguous recovery cannot be rolled back without discovery"
-        }
-        db.transaction {
-            queries.deleteRecoverySegmentWrites(sessionId)
-            queries.deleteRecoveryShadowOperations(sessionId)
-            queries.deleteRecoverySession(sessionId)
-        }
     }
 
     private fun requireSession(sessionId: String): AppSyncRecoverySession =

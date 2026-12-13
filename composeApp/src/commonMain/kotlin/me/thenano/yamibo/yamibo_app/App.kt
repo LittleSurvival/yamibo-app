@@ -92,6 +92,7 @@ import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentLocalDateKey
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import kotlin.time.Duration.Companion.milliseconds
 
 internal val showSignWebViewTrigger = mutableStateOf(false)
 internal val LocalScreenVisibility = staticCompositionLocalOf<MutableTransitionState<Boolean>?> { null }
@@ -182,12 +183,11 @@ fun App() {
     val appSettingsRepository = LocalAppSettingsRepository.current
     LaunchedEffect(diskCacheFactory) {
         if (appSettingsRepository.clearCacheOnAppLaunch.getValue()) {
-            delay(1_200)
+            delay(1_200.milliseconds)
             try {
                 diskCacheFactory.clearAllCache()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.e("App", "Failed to clear caches on launch", error)
             }
         }
@@ -214,7 +214,7 @@ fun App() {
     val pushSequence = navigator.pushSequence
     var completedPushSequence by remember(navigator) { mutableLongStateOf(pushSequence) }
     val signReminder = rememberSaveable(
-        saver = Saver<LaunchSignReminderState, Boolean>(
+        saver = Saver(
             save = { it.suppressed },
             restore = { LaunchSignReminderState(it) },
         ),

@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.message
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.foundation.background
@@ -34,11 +36,16 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageController
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageSendEffect
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageState
+import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.task.AppTaskResult
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.task.isActive
 
@@ -57,13 +64,13 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
     val repository = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
     val currentUser = authRepository.currentUser()
-    val navigator = me.thenano.yamibo.yamibo_app.navigation.LocalNavigator.current
+    val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
-    val appTaskManager = me.thenano.yamibo.yamibo_app.LocalAppTaskManager.current
+    val feedbackController = LocalAppFeedbackController.current
+    val appTaskManager = LocalAppTaskManager.current
     val appTasks by appTaskManager.tasks.collectAsState()
     val listState = rememberLazyListState()
-    me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { listState.scrollToItem(0) }
+    StatusBarScrollToTop { listState.scrollToItem(0) }
     val controller = remember(toUser, repository, feedbackController) {
         PrivateMessageController(
             errorMessages = errorMessages,
@@ -119,10 +126,10 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                     val message = controller.input.trim()
                     when {
                         formHash == null -> {
-                            feedbackController.post(i18n("請先登入後再發送消息"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                            feedbackController.post(i18n("請先登入後再發送消息"), duration = AppFeedbackDuration.Short)
                         }
                         message.isBlank() -> {
-                            feedbackController.post(i18n("請輸入內容"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                            feedbackController.post(i18n("請輸入內容"), duration = AppFeedbackDuration.Short)
                         }
                         else -> appTaskManager.submit(
                             key = requireNotNull(sendTaskKey),
@@ -131,13 +138,13 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                                 is YamiboResult.Success -> {
                                     repository.clearPrivateMessagePages(toUser)
                                     repository.clearMessagePages()
-                                    me.thenano.yamibo.yamibo_app.task.AppTaskResult.Success()
+                                    AppTaskResult.Success()
                                 }
                                 else -> {
                                     val reason = i18n(errorMessages.resolve(result))
-                                    me.thenano.yamibo.yamibo_app.task.AppTaskResult.Failure(
+                                    AppTaskResult.Failure(
                                         message = result.message(),
-                                        feedback = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent(reason),
+                                        feedback = AppFeedbackEvent(reason),
                                     )
                                 }
                             }

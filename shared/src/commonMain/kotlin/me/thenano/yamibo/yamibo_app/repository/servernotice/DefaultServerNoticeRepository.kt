@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.repository.ServerNoticeRepository
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 class DefaultServerNoticeRepository(
@@ -51,18 +52,17 @@ class DefaultServerNoticeRepository(
         if (lastAttempt?.let { elapsedMillis() - it < 60_000 } == true) {
             return@withLock state.value
         }
-        val candidates = withTimeoutOrNull(3000) {
+        val candidates = withTimeoutOrNull(3000.milliseconds) {
             coroutineScope {
                 sources.map { source ->
                     async {
-                        withTimeoutOrNull(2500) {
+                        withTimeoutOrNull(2500.milliseconds) {
                             try {
                                 val body = fetch(source) ?: return@withTimeoutOrNull null
                                 if (body.length > 16_384) return@withTimeoutOrNull null
                                 json.decodeFromString<ServerNotice>(body).takeIf(ServerNotice::isValid)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
                             } catch (error: Exception) {
+                                if (error is CancellationException) throw error
                                 Logger.d("ServerNotice", "Notice unavailable source=${source.name}", error)
                                 null
                             }

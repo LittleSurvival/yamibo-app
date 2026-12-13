@@ -2,12 +2,18 @@
 
 package me.thenano.yamibo.yamibo_app.notification
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import me.thenano.yamibo.yamibo_app.appsync.launchIOSBackgroundTask
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.network.IOSYamiboClientProvider
 import me.thenano.yamibo.yamibo_app.repository.notification.MessageNotificationChecker
@@ -55,31 +61,29 @@ class IOSMessageNotificationScheduler {
     }
 }
 
-private var activeMessageNotificationJob: Job? = null
+private val activeMessageNotificationJob = MutableStateFlow<Job?>(null)
 
 fun runMessageNotificationBackground(completion: (Boolean) -> Unit) {
-    activeMessageNotificationJob?.cancel()
-    activeMessageNotificationJob = CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+    activeMessageNotificationJob.launchIOSBackgroundTask(completion) {
         val settings = AppSettingsRepository(IOSSettingsStore())
-        val result = runCatching { createIOSMessageNotificationChecker(settings).check() }.getOrNull()
-        if (settings.messageNotificationEnabled.getValue()) {
-            IOSMessageNotificationScheduler().setEnabled(
-                enabled = true,
-                interval = settings.messageNotificationInterval.getValue(),
-            )
+        val result = try {
+            createIOSMessageNotificationChecker(settings).check()
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            null
         }
-        completion(
-            result != null &&
-                (result !is MessageNotificationChecker.Result.FetchFailed || !result.retryable),
-        )
-        activeMessageNotificationJob = null
+        currentCoroutineContext().ensureActive()
+        scheduleNextMessageCheck(settings)
+        result != null && (result !is MessageNotificationChecker.Result.FetchFailed || !result.retryable)
     }
 }
 
 fun cancelMessageNotificationBackground() {
-    activeMessageNotificationJob?.cancel()
-    activeMessageNotificationJob = null
-    val settings = AppSettingsRepository(IOSSettingsStore())
+    activeMessageNotificationJob.getAndUpdate { null }?.cancel()
+    scheduleNextMessageCheck(AppSettingsRepository(IOSSettingsStore()))
+}
+
+private fun scheduleNextMessageCheck(settings: AppSettingsRepository) {
     if (settings.messageNotificationEnabled.getValue()) {
         IOSMessageNotificationScheduler().setEnabled(
             enabled = true,

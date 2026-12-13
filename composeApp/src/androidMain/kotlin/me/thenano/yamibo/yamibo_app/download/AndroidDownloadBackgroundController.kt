@@ -34,7 +34,6 @@ class AndroidDownloadBackgroundController(
                     phase = Phase.Idle
                 }
             }
-            Unit
         }
 
         /** No Service or Activity is retained between callbacks. */

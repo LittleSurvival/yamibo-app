@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryMode
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySession
 import me.thenano.yamibo.yamibo_app.store.appsync.SqlDelightAppSyncRecoveryStore
 
 internal sealed interface AppSyncSegmentedJournalCommitResult {
@@ -90,7 +91,7 @@ internal class AppSyncSegmentedJournalCommitCoordinator(
     }
 
     private fun acknowledgedOperationIds(
-        session: me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySession,
+        session: AppSyncRecoverySession,
     ): Set<String> = when (session.mode) {
         AppSyncRecoveryMode.LegacyShadow -> recoveryStore.shadowOperations(session.sessionId)
             .mapTo(linkedSetOf()) { it.operationId.value }

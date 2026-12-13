@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.AppVersion
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboVerticalScrollbar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
@@ -25,7 +26,6 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.profile.settings.update.IAppUpdateScreen
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 import yamibo_app.composeapp.generated.resources.Res
 import yamibo_app.composeapp.generated.resources.ic_discord
@@ -398,7 +398,11 @@ private fun ChangelogContent(text: String) {
 private suspend fun loadCurrentChangelog(): String {
     val currentPath = "files/changelogs/${AppVersion.VersionCode}.changelog"
     val fallbackPath = "files/changelogs/1.changelog"
-    return runCatching { Res.readBytes(currentPath).decodeToString() }
-        .recoverCatching { Res.readBytes(fallbackPath).decodeToString() }
-        .getOrElse { i18n("沒有找到目前版本的更新日誌。") }
+    suspend fun readChangelog(path: String): String? = try {
+        Res.readBytes(path).decodeToString()
+    } catch (failure: Throwable) {
+        if (failure is CancellationException) throw failure
+        null
+    }
+    return readChangelog(currentPath) ?: readChangelog(fallbackPath) ?: i18n("沒有找到目前版本的更新日誌。")
 }

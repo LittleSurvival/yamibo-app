@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -180,7 +181,7 @@ fun FavoriteSyncStatusCard(
 
     Surface(
         modifier = modifier,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(20.dp),
         color = colors.creamSurface,
         border = BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.18f)),
     ) {
@@ -387,7 +388,7 @@ private fun SyncMessageBlock(
     }
 
     Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(16.dp),
         color = tint.copy(alpha = 0.08f),
         border = BorderStroke(1.dp, tint.copy(alpha = 0.16f)),
     ) {
@@ -423,14 +424,14 @@ private fun SyncMessageBlock(
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                         .width(6.dp)
-                        .background(tint.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                        .background(tint.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .fillMaxHeight(thumbHeightFraction)
                             .offset(y = maxHeight * ((1f - thumbHeightFraction) * thumbOffsetFraction))
-                            .background(tint.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                            .background(tint.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
                     )
                 }
             }

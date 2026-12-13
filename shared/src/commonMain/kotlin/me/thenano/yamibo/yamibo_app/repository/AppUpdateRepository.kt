@@ -16,5 +16,5 @@ interface AppUpdateRepository {
     fun cancelDownload()
     fun openReleasePage(release: AppUpdateRelease)
 
-    val isInstallPermissionGranted: Boolean get() = true
+    val isInstallPermissionGranted: Boolean
 }

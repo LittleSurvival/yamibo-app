@@ -6,63 +6,63 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.CoroutineScope
-import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
-import me.thenano.yamibo.yamibo_app.task.AppTaskManager
-import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
-import me.thenano.yamibo.yamibo_app.repository.AuthRepository
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.appsync.AppSyncBackgroundScheduler
+import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
+import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
+import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
+import me.thenano.yamibo.yamibo_app.profile.settings.access.BackgroundAccessRepository
+import me.thenano.yamibo.yamibo_app.profile.settings.backup.BackupScheduler
+import me.thenano.yamibo.yamibo_app.profile.settings.sign.SignReminderScheduler
 import me.thenano.yamibo.yamibo_app.repository.AppUpdateRepository
-import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
-import me.thenano.yamibo.yamibo_app.repository.BlogRepository
+import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.BackupRepository
+import me.thenano.yamibo.yamibo_app.repository.BlogRepository
+import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository
+import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.repository.ChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.DetailNoteRepository
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteShareRepository
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.FontRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
 import me.thenano.yamibo.yamibo_app.repository.InAppLinkNavigationRepository
-import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository as BookMarkRepositoryType
-import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository as ChapterStateRepositoryType
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository as FavoriteStoreRepositoryType
 import me.thenano.yamibo.yamibo_app.repository.NovelPrePostCommentsCacheRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.SignRepository
 import me.thenano.yamibo.yamibo_app.repository.TagRepository
-import me.thenano.yamibo.yamibo_app.repository.ThemeRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
-import me.thenano.yamibo.yamibo_app.profile.settings.access.BackgroundAccessRepository
-import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
-import me.thenano.yamibo.yamibo_app.repository.settings.ImageReaderModeOverrideRepository
-import me.thenano.yamibo.yamibo_app.repository.settings.MangaReaderSettingsRepository
-import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
-import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
-import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
-import me.thenano.yamibo.yamibo_app.profile.settings.backup.BackupScheduler
-import me.thenano.yamibo.yamibo_app.profile.settings.sign.SignReminderScheduler
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.bookMarkRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.detailNoteRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteUpdateRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.readHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.rssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.contentcover.ContentCoverRepositoryImpl
-import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteShareRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.ImageReaderModeOverrideRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.MangaReaderSettingsRepository
+import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.SettingsImageReaderModeOverrideRepository
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
+import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 
 val LocalAppCoroutineScope =
     compositionLocalOf<CoroutineScope> { error("LocalAppCoroutineScope not provided") }
@@ -128,19 +128,16 @@ val LocalDetailNoteRepository =
     compositionLocalOf<DetailNoteRepository> { error("LocalDetailNoteRepository not provided") }
 
 val LocalBookMarkRepository =
-    compositionLocalOf<BookMarkRepositoryType> { error("LocalBookMarkRepository not provided") }
+    compositionLocalOf<BookMarkRepository> { error("LocalBookMarkRepository not provided") }
 
 val LocalChapterStateRepository =
-    compositionLocalOf<ChapterStateRepositoryType> { error("LocalChapterStateRepository not provided") }
+    compositionLocalOf<ChapterStateRepository> { error("LocalChapterStateRepository not provided") }
 
 val LocalFavoriteRepository =
-    compositionLocalOf<FavoriteStoreRepositoryType> { error("LocalFavoriteRepository not provided") }
+    compositionLocalOf<FavoriteStoreRepository> { error("LocalFavoriteRepository not provided") }
 
 val LocalFavoriteShareRepository =
     compositionLocalOf<FavoriteShareRepository> { error("LocalFavoriteShareRepository not provided") }
-
-val LocalRemoteFavoriteRepository =
-    compositionLocalOf<FavoriteRepository> { error("LocalRemoteFavoriteRepository not provided") }
 
 val LocalFavoriteSyncRepository =
     compositionLocalOf<FavoriteSyncRepository> { error("LocalFavoriteSyncRepository not provided") }
@@ -162,9 +159,6 @@ val LocalFontRepository =
 
 val LocalBackgroundAccessRepository =
     compositionLocalOf<BackgroundAccessRepository> { error("LocalBackgroundAccessRepository not provided") }
-
-val LocalThemeRepository =
-    compositionLocalOf<ThemeRepository> { error("LocalThemeRepository not provided") }
 
 val LocalNovelThreadCacheRepository =
     compositionLocalOf<NovelPrePostCommentsCacheRepository> { error("LocalNovelThreadCacheRepository not provided") }
@@ -230,11 +224,12 @@ internal class AppRepositories(
     val forumRepository: ForumRepository,
     val threadRepository: ThreadRepository,
     val tagRepository: TagRepository,
-    val remoteFavoriteRepository: FavoriteRepository,
+    remoteFavoriteRepository: FavoriteRepository,
 ) {
     val favoriteRepository = appSyncService.favoriteStoreRepository(appDatabase)
     val detailNoteRepository = appSyncService.detailNoteRepository(appDatabase)
     val bookMarkRepository = appSyncService.bookMarkRepository(appDatabase)
+    val readHistoryRepository = appSyncService.readHistoryRepository(appDatabase)
     val chapterStateRepository = ChapterStateRepositoryImpl(appDatabase)
     val favoriteSyncRepository = FavoriteSyncRepositoryImpl(
         db = appDatabase,
@@ -281,10 +276,10 @@ internal fun ProvideAppRepositories(
         LocalThreadRepository provides repositories.threadRepository,
         LocalDetailNoteRepository provides repositories.detailNoteRepository,
         LocalBookMarkRepository provides repositories.bookMarkRepository,
+        LocalReadHistoryRepository provides repositories.readHistoryRepository,
         LocalChapterStateRepository provides repositories.chapterStateRepository,
         LocalFavoriteRepository provides repositories.favoriteRepository,
         LocalFavoriteShareRepository provides repositories.favoriteShareRepository,
-        LocalRemoteFavoriteRepository provides repositories.remoteFavoriteRepository,
         LocalFavoriteSyncRepository provides repositories.favoriteSyncRepository,
         LocalFavoriteUpdateRepository provides repositories.favoriteUpdateRepository,
         LocalRssSearchSubscriptionRepository provides repositories.rssSearchSubscriptionRepository,

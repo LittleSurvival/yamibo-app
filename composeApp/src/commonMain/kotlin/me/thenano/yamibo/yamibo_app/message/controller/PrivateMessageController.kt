@@ -67,9 +67,8 @@ internal class PrivateMessageController(
                     else state = PrivateMessageState.Error(message)
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             coroutineContext.ensureActive()
             if (id == requestId) {
                 val reason = error.message.orEmpty()

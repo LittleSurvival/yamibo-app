@@ -1,5 +1,8 @@
 package me.thenano.yamibo.yamibo_app.userspace
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
@@ -40,6 +43,8 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
 import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -102,8 +107,8 @@ fun UserSpaceScreen(
     val navigator = LocalNavigator.current
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
-    val appTaskManager = me.thenano.yamibo.yamibo_app.LocalAppTaskManager.current
+    val feedbackController = LocalAppFeedbackController.current
+    val appTaskManager = LocalAppTaskManager.current
     val currentUser = authRepository.currentUser()
     val isSelf = userId == null || currentUser?.uid?.value == userId.value
     val tabs = remember(isSelf, group) { tabsFor(group, isSelf) }
@@ -283,12 +288,12 @@ fun UserSpaceScreen(
                                 },
                                 onReplyQuoteClick = {
                                     scope.launch {
-                                        feedbackController.post(i18n("TODO: 回覆定位跳轉尚未接入"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                        feedbackController.post(i18n("TODO: 回覆定位跳轉尚未接入"), duration = AppFeedbackDuration.Short)
                                     }
                                 },
                                 onMessageAction = {
                                     scope.launch {
-                                        feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                        feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = AppFeedbackDuration.Short)
                                     }
                                 },
                                 onOpenWebView = { title, url ->
@@ -331,7 +336,7 @@ fun UserSpaceScreen(
                 }
                 isAddFriendSubmitting = true
                 appTaskManager.launch(
-                    key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("user-add-friend:${targetProfile.uid.value}"),
+                    key = AppTaskKey("user-add-friend:${targetProfile.uid.value}"),
                 ) {
                     when (val result = repository.addFriend(targetProfile.uid, formHash, note, option.id)) {
                         is YamiboResult.Success -> {
@@ -341,12 +346,12 @@ fun UserSpaceScreen(
                             addFriendError = null
                             feedbackController.post(
                                 result.value.takeIf { it.isNotBlank() } ?: i18n("好友請求已送出"),
-                                duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                                duration = AppFeedbackDuration.Short,
                             )
                         }
                         else -> feedbackController.post(
                             i18n("加為好友失敗：{}", i18n(errorMessages.resolve(result))),
-                            duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                            duration = AppFeedbackDuration.Short,
                         )
                     }
                     isAddFriendSubmitting = false
@@ -599,7 +604,7 @@ private fun UserSpaceErrorContent(message: String, onRetry: () -> Unit) {
 }
 
 private suspend fun fetchContent(
-    repository: me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository,
+    repository: UserSpaceRepository,
     userId: UserId?,
     tab: UserSpaceSubPage,
     page: Int,
@@ -620,7 +625,7 @@ private suspend fun fetchContent(
 }
 
 private fun cachedContent(
-    repository: me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository,
+    repository: UserSpaceRepository,
     userId: UserId?,
     tab: UserSpaceSubPage,
     page: Int,

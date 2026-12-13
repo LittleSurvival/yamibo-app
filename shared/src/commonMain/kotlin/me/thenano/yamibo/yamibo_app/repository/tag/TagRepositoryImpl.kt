@@ -1,4 +1,4 @@
-package me.thenano.yamibo.yamibo_app.repository
+package me.thenano.yamibo.yamibo_app.repository.tag
 
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
@@ -6,40 +6,45 @@ import io.github.littlesurvival.dto.model.Tags
 import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
+import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.repository.TagRepository
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import kotlin.time.Duration.Companion.hours
 
-import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
-
-class AndroidTagRepository(
+class TagRepositoryImpl(
     private val cookieStore: CookieStore,
     private val yamiboClient: YamiboClient,
-    diskCacheFactory: DiskCacheFactory
+    diskCacheFactory: DiskCacheFactory,
+    private val prepareSession: YamiboClient.(String) -> Unit,
 ) : TagRepository {
     private val tagCache = diskCacheFactory.create<TagPage>("tag_page", maxSize = 10, expiration = 24.hours)
 
     override suspend fun fetchTagPage(tagId: TagId, page: Int): YamiboResult<TagPage> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
+        yamiboClient.prepareSession(cookieStore.load().orEmpty())
         val result = yamiboClient.fetchTagPageById(tagId, page)
         if (result is YamiboResult.Success) {
-            tagCache.set(TagRepository.TagCacheKey(tagId.value, page).toCacheKey(), result.value)
+            setCachedTagPage(tagId, page, result.value)
         }
         return result
     }
 
     override suspend fun fetchExtractTags(tid: ThreadId): YamiboResult<Tags> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
+        yamiboClient.prepareSession(cookieStore.load().orEmpty())
         return yamiboClient.fetchExtractTagsInThreadById(tid)
     }
 
     override fun getCachedTagPage(tagId: TagId, page: Int): TagPage? =
-        tagCache.get(TagRepository.TagCacheKey(tagId.value, page).toCacheKey())
+        tagCache.get(tagPageKey(tagId, page))
 
     override fun setCachedTagPage(tagId: TagId, page: Int, tagPage: TagPage) {
-        tagCache.set(TagRepository.TagCacheKey(tagId.value, page).toCacheKey(), tagPage)
+        tagCache.set(tagPageKey(tagId, page), tagPage)
     }
 
     override fun clearCachedTagPage(tagId: TagId) {
-        tagCache.removeByPrefix(TagRepository.TagCacheKey.keyPrefix(tagId.value))
+        tagCache.removeByPrefix(tagPagePrefix(tagId))
     }
+
+    private fun tagPagePrefix(tagId: TagId): String = "${tagId.value}_"
+
+    private fun tagPageKey(tagId: TagId, page: Int): String = "${tagPagePrefix(tagId)}$page"
 }

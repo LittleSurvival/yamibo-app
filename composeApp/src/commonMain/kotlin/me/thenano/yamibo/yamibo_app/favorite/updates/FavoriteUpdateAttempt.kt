@@ -7,6 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository.RunState
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository.RunStatus
+import kotlin.time.Duration.Companion.milliseconds
 
 internal enum class FavoriteUpdateAttemptResult {
     COMPLETED, RETRY, STOPPED,
@@ -43,7 +44,7 @@ internal suspend fun runFavoriteUpdateAttempt(
         }
     }
     val finished = try {
-        withTimeoutOrNull(budgetMillis) {
+        withTimeoutOrNull(budgetMillis.milliseconds) {
             repository.runUpdate(runId)
             true
         } ?: false

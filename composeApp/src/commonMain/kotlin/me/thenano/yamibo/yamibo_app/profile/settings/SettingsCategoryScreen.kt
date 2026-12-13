@@ -1,5 +1,8 @@
 package me.thenano.yamibo.yamibo_app.profile.settings
 
+import me.thenano.yamibo.yamibo_app.components.theme.YamiboColors
+import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaChapterSeparatorsSetting
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.dto.value.ForumId
@@ -119,7 +122,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun AppearanceContent(feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController) {
+private fun AppearanceContent(feedbackController: AppFeedbackController) {
     val appSettingsRepo = LocalAppSettingsRepository.current
     val themeMode = appSettingsRepo.themeMode.state()
     val themeScheme = appSettingsRepo.themeScheme.state()
@@ -246,7 +249,7 @@ private fun MangaReaderContent() {
 }
 
 @Composable
-private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController) {
+private fun FavoriteSettingsContent(feedbackController: AppFeedbackController) {
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
     val appSettingsRepository = LocalAppSettingsRepository.current
@@ -478,10 +481,10 @@ private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo
                 coroutineScope.launch {
                     when (val result = favoriteSyncRunner.resumeInterruptedImport()) {
                         null -> Unit
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Started -> {
+                        is FavoriteSyncRunner.LaunchResult.Started -> {
                             navigator.navigate(IFavoriteSyncProgressScreen(result.runId))
                         }
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Rejected -> {
+                        is FavoriteSyncRunner.LaunchResult.Rejected -> {
                             feedbackController.post(result.reason)
                             if (result.requiresBackgroundAccessSetup) {
                                 navigator.navigate(IBackgroundAccessSetupScreen())
@@ -595,7 +598,7 @@ private fun SharedStorageFolderCard(
 private fun RowScope.SettingsRowDescription(
     title: String,
     subtitle: String,
-    colors: me.thenano.yamibo.yamibo_app.components.theme.YamiboColors,
+    colors: YamiboColors,
 ) {
     Column(modifier = Modifier.weight(1f)) {
         Text(
@@ -614,7 +617,7 @@ private fun RowScope.SettingsRowDescription(
 }
 
 @Composable
-private fun StorageContent(feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController) {
+private fun StorageContent(feedbackController: AppFeedbackController) {
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
     val appSettingsRepo = LocalAppSettingsRepository.current
@@ -633,9 +636,13 @@ private fun StorageContent(feedbackController: me.thenano.yamibo.yamibo_app.feed
     suspend fun refreshCacheUsage() {
         folderLabel = backupRepository.getSelectedFolderLabel()
         cacheBreakdown = diskCacheFactory.getCacheStorageBreakdown()
-        downloadSummary = runCatching { downloadRepository.getDownloadedContentSummary() }
-            .onFailure { Logger.w(TAG, "Failed to load downloaded content summary for storage settings", it) }
-            .getOrDefault(DownloadedContentSummary())
+        downloadSummary = try {
+            downloadRepository.getDownloadedContentSummary()
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            Logger.w(TAG, "Failed to load downloaded content summary for storage settings", error)
+            DownloadedContentSummary()
+        }
         cacheSizeText = formatStorageSize(cacheBreakdown.usages.filter { it.key != "backup" }.sumOf { it.bytes })
     }
 
@@ -730,9 +737,8 @@ private fun StorageContent(feedbackController: me.thenano.yamibo.yamibo_app.feed
                     diskCacheFactory.clearAllCache()
                     refreshCacheUsage()
                     feedbackController.post(i18n("已清除所有緩存"))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
                 } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     Logger.e(TAG, "Failed to clear caches", error)
                     feedbackController.post(i18n("清除失敗"))
                 } finally {

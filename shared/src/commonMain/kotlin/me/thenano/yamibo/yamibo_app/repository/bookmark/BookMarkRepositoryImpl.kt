@@ -1,11 +1,13 @@
 ﻿package me.thenano.yamibo.yamibo_app.repository.bookmark
 
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.LocalBookMark
 import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository
+import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository.Entry
+import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository.TargetType
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncMutationRecorder
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.LocalBookMark
 
 class BookMarkRepositoryImpl internal constructor(
     db: Database,
@@ -14,26 +16,26 @@ class BookMarkRepositoryImpl internal constructor(
     private val queries = db.localBookMarkQueries
 
     override suspend fun getEntry(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
-    ): BookMarkRepository.Entry? {
+    ): Entry? {
         return queries.getByTarget(targetType.name, parentId, targetId).executeAsOneOrNull()?.toEntry()
     }
 
     override suspend fun getEntriesByParent(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
-    ): List<BookMarkRepository.Entry> {
+    ): List<Entry> {
         return queries.getByParent(targetType.name, parentId).executeAsList().map { it.toEntry() }
     }
 
-    override suspend fun getAllEntries(): List<BookMarkRepository.Entry> {
+    override suspend fun getAllEntries(): List<Entry> {
         return queries.getAll().executeAsList().map { it.toEntry() }
     }
 
     override suspend fun setBookmarked(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
         title: String,
@@ -43,7 +45,7 @@ class BookMarkRepositoryImpl internal constructor(
     }
 
     override suspend fun setRead(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
         title: String,
@@ -53,7 +55,7 @@ class BookMarkRepositoryImpl internal constructor(
     }
 
     override suspend fun clearTarget(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
     ) {
@@ -63,12 +65,12 @@ class BookMarkRepositoryImpl internal constructor(
         deleteExisting(existing)
     }
 
-    override suspend fun clearParent(targetType: BookMarkRepository.TargetType, parentId: Long) {
+    override suspend fun clearParent(targetType: TargetType, parentId: Long) {
         queries.getByParent(targetType.name, parentId).executeAsList().forEach(::deleteExisting)
     }
 
     private fun upsertState(
-        targetType: BookMarkRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
         title: String,
@@ -174,9 +176,10 @@ class BookMarkRepositoryImpl internal constructor(
     private fun entityId(targetType: String, parentId: Long, targetId: Long): String =
         "$targetType|$parentId|$targetId"
 
-    private fun LocalBookMark.toEntry(): BookMarkRepository.Entry {
-        return BookMarkRepository.Entry(
-            targetType = BookMarkRepository.TargetType.fromStorage(targetType),
+    private fun LocalBookMark.toEntry(): Entry {
+        return Entry(
+            // Legacy "NovelPost" bookmarks also refer to a thread post.
+            targetType = TargetType.entries.firstOrNull { it.name == targetType } ?: TargetType.ThreadPost,
             parentId = parentId,
             targetId = targetId,
             title = title,

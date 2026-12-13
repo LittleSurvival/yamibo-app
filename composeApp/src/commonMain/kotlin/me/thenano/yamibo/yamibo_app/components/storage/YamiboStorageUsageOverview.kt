@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.components.storage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,7 +39,7 @@ fun YamiboStorageUsageOverview(
     val visibleUsages = usages.filter { it.bytes > 0L }
     val totalBytes = visibleUsages.sumOf { it.bytes }.coerceAtLeast(1L)
 
-    androidx.compose.foundation.layout.Column(modifier = modifier) {
+    Column(modifier = modifier) {
         Text(
             text = title,
             fontSize = 16.sp,

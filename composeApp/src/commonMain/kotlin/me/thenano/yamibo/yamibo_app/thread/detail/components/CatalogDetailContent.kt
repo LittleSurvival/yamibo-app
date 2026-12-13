@@ -16,6 +16,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.thread.components.chapterPageProgressLabel
+import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 
 /** Tag Detail Content (scrollable body) */
 @Composable
@@ -54,7 +55,8 @@ fun CatalogDetailContent(
     onThreadLongPress: (ThreadSummary) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
-    val currentPage = tagPage.pageNav?.currentPage
+    val pageNav = tagPage.pageNav
+    val currentPage = pageNav?.currentPage
 
     LaunchedEffect(currentPage) {
         if (currentPage != null) {
@@ -104,10 +106,10 @@ fun CatalogDetailContent(
         }
 
         // top page nav
-        if (tagPage.pageNav != null) {
+        if (pageNav != null) {
             item {
                 PageNavigation(
-                    pageNav = tagPage.pageNav!!,
+                    pageNav = pageNav,
                     onPageChange = onPageChange
                 )
             }
@@ -142,10 +144,10 @@ fun CatalogDetailContent(
         }
 
         // bottom page nav
-        if (tagPage.pageNav != null) {
+        if (pageNav != null) {
             item {
                 PageNavigation(
-                    pageNav = tagPage.pageNav!!,
+                    pageNav = pageNav,
                     onPageChange = onPageChange
                 )
             }

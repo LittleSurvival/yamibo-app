@@ -10,6 +10,7 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.rssSearchSubscriptionRepository
+import me.thenano.yamibo.yamibo_app.repository.tag.TagRepositoryImpl
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
@@ -44,7 +45,7 @@ internal object AndroidFavoriteUpdateSupport {
             db = db,
             localFavoriteRepository = appSyncService.favoriteStoreRepository(db),
             threadRepository = AndroidThreadRepository(cookieStore, yamiboClient, diskCacheFactory),
-            tagRepository = AndroidTagRepository(cookieStore, yamiboClient, diskCacheFactory),
+            tagRepository = TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setCookie(it) },
             rssSearchSubscriptionRepository = appSyncService.rssSearchSubscriptionRepository(
                 db = db,
                 authRepository = authRepository,

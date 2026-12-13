@@ -1,39 +1,22 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.repository.forum.SmartComicCatalog
-
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.FilterType
 import io.github.littlesurvival.dto.page.AddFavoriteResult
+import io.github.littlesurvival.dto.page.FilterType
 import io.github.littlesurvival.dto.page.ForumPage
 import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.page.OrderType
 import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.FavoriteId
+import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.flow.StateFlow
+import me.thenano.yamibo.yamibo_app.repository.forum.SmartComicCatalog
 
 interface ForumRepository {
     val smartComics: SmartComicCatalog
     val favoriteForums: StateFlow<Map<ForumId, FavoriteId?>>
-
-    data class ForumCacheKey(
-        val fid: Int,
-        val page: Int,
-        val filterTypeId: Int?,
-        val orderFilter: String?,
-        val orderBy: String?,
-    ) {
-        fun toCacheKey(): String = listOf(
-            fid.toString(),
-            page.toString(),
-            filterTypeId?.toString() ?: "all",
-            orderFilter ?: "default",
-            orderBy ?: "default",
-        ).joinToString("_")
-    }
 
     suspend fun fetchHomePage(): YamiboResult<HomePage>
     suspend fun fetchForum(

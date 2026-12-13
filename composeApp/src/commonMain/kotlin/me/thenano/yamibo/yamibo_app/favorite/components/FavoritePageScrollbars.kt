@@ -20,10 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -104,7 +106,7 @@ private fun FavoriteScrollbarState(
         derivedStateOf(visibleCount)
     }
 
-    androidx.compose.runtime.key(stateKey) {
+    key(stateKey) {
         FavoriteScrollbar(
             modifier = modifier,
             totalItems = totalItems,
@@ -134,7 +136,7 @@ private fun FavoriteScrollbar(
         for (index in scrollRequests) {
             latestScroll(index)
             // At most one expensive lazy layout per frame; intermediate targets are replaced.
-            androidx.compose.runtime.withFrameNanos { }
+            withFrameNanos { }
         }
     }
 

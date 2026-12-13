@@ -97,9 +97,8 @@ private suspend fun downloadImageBytes(
             } else {
                 ImageBytesResult(errorMessage = i18n("下載圖片失敗：圖片已下載但無法轉換成 PNG"))
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             val detail = imageErrorForDiagnostics(e.message ?: i18n("未知錯誤"), url)
             if (normalizeImageUrl(url).startsWith("data:", ignoreCase = true)) {
                 Logger.w(TAG, "Image request failed: $detail")

@@ -5,7 +5,7 @@ import androidx.core.app.NotificationManagerCompat
 import me.thenano.yamibo.yamibo_app.R
 
 internal object AndroidNotificationMetadata {
-    const val SMALL_ICON_RES_ID: Int = R.drawable.ic_stat_yamibo
+    val SMALL_ICON_RES_ID = R.drawable.ic_stat_yamibo
     const val SIGN_REMINDER_CHANNEL_ID = "yamibo_sign_reminder_channel"
     const val SIGN_REMINDER_NOTIFICATION_ID = 240619
 }

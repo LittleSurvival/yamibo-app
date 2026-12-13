@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.profile.download
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.components.feedback.forumErrorMessage
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
@@ -71,6 +72,7 @@ import me.thenano.yamibo.yamibo_app.util.formatDownloadedByteSize
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.isActive
 import me.thenano.yamibo.yamibo_app.util.state
+import kotlin.time.Duration.Companion.milliseconds
 
 private enum class DownloadManagerTab(val title: String) {
     Queue("下載佇列"),
@@ -112,7 +114,7 @@ fun DownloadQueueScreen(screenId: ScreenId) {
     val storageFolderUri = appSettingsRepository.backupFolderUri.state()
     val entries by repository.queue.collectAsState()
     val owner = LocalAuthRepository.current.currentUser()?.uid?.value ?: 0
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val scope = rememberCoroutineScope()
     var summary by remember(owner, storageFolderUri) { mutableStateOf(DownloadQueueSummary()) }
@@ -214,9 +216,8 @@ fun DownloadQueueScreen(screenId: ScreenId) {
                     groups = groups,
                 )
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.e("DownloadQueueScreen", "Failed to load downloaded content management", error)
             DownloadContentManagementState.Error(error.message ?: i18n("載入下載內容失敗"))
         }
@@ -227,9 +228,8 @@ fun DownloadQueueScreen(screenId: ScreenId) {
             try {
                 summary = repository.getSummary()
                 folderReady = repository.isStorageReady()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.e("DownloadQueueScreen", "Failed to load download summary", error)
                 feedbackController.post(error.message ?: i18n("載入下載內容失敗"))
             }
@@ -448,9 +448,8 @@ fun DownloadQueueScreen(screenId: ScreenId) {
                                 "${titles[key] ?: entries.firstOrNull { it.key == key }?.title ?: key.stableId} · ${error.message.orEmpty()}"
                             }
                         }
-                    } catch (error: CancellationException) {
-                        throw error
                     } catch (error: Exception) {
+                        if (error is CancellationException) throw error
                         migrationError = error.message ?: i18n("轉換失敗")
                     } finally {
                         migrationProgress = null
@@ -592,12 +591,11 @@ private fun DownloadSummaryCard(
         while (true) {
             try {
                 repository.refreshDailyQuota()
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.e("DownloadQueueScreen", "Failed to refresh daily download quota", error)
             }
-            delay(30_000)
+            delay(30_000.milliseconds)
         }
     }
     val hasActive = entries.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }

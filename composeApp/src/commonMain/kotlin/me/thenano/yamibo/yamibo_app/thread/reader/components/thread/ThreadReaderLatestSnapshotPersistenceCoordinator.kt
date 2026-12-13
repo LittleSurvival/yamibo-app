@@ -86,9 +86,8 @@ internal class ThreadReaderLatestSnapshotPersistenceCoordinator<T, K>(
             }
             try {
                 persist(current.value)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
                 // Keep the failed item available for the next submission or explicit flush.
                 // A newer submission already replaced it and must win.
                 Logger.e("ThreadReader", "Reading progress was not fully persisted", failure)
@@ -144,9 +143,8 @@ internal class ReaderWriteReceipts<K : Any> {
             try {
                 operation()
                 completed += destination
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 if (failure == null) failure = error else failure?.addSuppressed(error)
             }
         }

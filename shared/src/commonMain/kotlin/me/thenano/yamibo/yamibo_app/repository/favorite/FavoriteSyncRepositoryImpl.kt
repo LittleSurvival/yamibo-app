@@ -1,5 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.repository.favorite
 
+import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
@@ -212,7 +213,7 @@ class FavoriteSyncRepositoryImpl(
     override suspend fun runImport(runId: String) {
         try {
             runImportUntilComplete(runId)
-        } catch (cancelled: CancellationException) {
+        } catch (_: CancellationException) {
             withContext(NonCancellable) {
                 markRunInterrupted(runId, i18n("同步已取消。"))
             }
@@ -929,8 +930,8 @@ class FavoriteSyncRepositoryImpl(
         }
     }
 
-    private fun me.thenano.yamibo.yamibo_app.LocalFavoriteItem.asThreadIdOrNull(): ThreadId? {
-        return when (FavoriteStoreRepository.FavoriteTargetType.fromStorage(targetType)) {
+    private fun LocalFavoriteItem.asThreadIdOrNull(): ThreadId? {
+        return when (favoriteTargetTypeFromStorage(targetType)) {
             FavoriteStoreRepository.FavoriteTargetType.ThreadNormal,
             FavoriteStoreRepository.FavoriteTargetType.ThreadNovel -> ThreadId(targetId.toInt())
             FavoriteStoreRepository.FavoriteTargetType.TagManga,

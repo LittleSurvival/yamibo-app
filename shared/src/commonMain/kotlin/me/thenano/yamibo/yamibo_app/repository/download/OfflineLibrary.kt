@@ -5,6 +5,7 @@ import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import io.github.littlesurvival.dto.page.Post
 import io.github.littlesurvival.dto.page.ThreadPage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -126,9 +127,8 @@ internal class OfflineLibrary(
         val path = "${signer.id}/library.json"
         val members = if (prior != null) try {
             signer.verify(checkNotNull(files.text(storage, path)))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             null
         } else LibraryMembership(emptySet(), emptySet())
         val old = { files.names(storage, "$owner/threads").mapNotNullTo(mutableSetOf()) { it.toIntOrNull() } }
@@ -749,7 +749,7 @@ internal class OfflineLibrary(
                         s.old.remove(tid)
                         collectLegacyImages(s)
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { removed.forEach { errors[it] = e } }
             }
         }

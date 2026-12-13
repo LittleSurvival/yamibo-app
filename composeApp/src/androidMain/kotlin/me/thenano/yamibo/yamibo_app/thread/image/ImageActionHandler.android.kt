@@ -18,6 +18,7 @@ import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import coil3.BitmapImage
 import coil3.PlatformContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -83,29 +84,16 @@ private suspend fun downloadImage(context: Context, url: String, cookie: String,
 
             val result = context.imageLoader.execute(request)
             if (result is SuccessResult) {
-                val diskCacheKey = result.diskCacheKey
-                if (diskCacheKey != null) {
-                    val snapshot = context.imageLoader.diskCache?.openSnapshot(diskCacheKey)
-                    if (snapshot != null) {
-                        val sourcePath = snapshot.data
-                        val imagesDir = File(context.cacheDir, "images")
-                        imagesDir.mkdirs()
-                        val file = File(imagesDir, fileName)
-                        val sourceFile = sourcePath.toFile()
-                        sourceFile.copyTo(file, overwrite = true)
-                        snapshot.close()
-                        return@withContext ImageDownloadResult(file = file)
-                    }
+                val file = File(File(context.cacheDir, "images"), fileName)
+                val snapshot = result.diskCacheKey?.let { context.imageLoader.diskCache?.openSnapshot(it) }
+                if (snapshot != null) {
+                    snapshot.use { it.data.toFile().copyTo(file, overwrite = true) }
+                    return@withContext ImageDownloadResult(file = file)
                 }
-                
-                // Fallback: compress decoded bitmap
-                val image = result.image
-                val bitmap = (image as? BitmapImage)?.bitmap
+                val bitmap = (result.image as? BitmapImage)?.bitmap
                 if (bitmap != null) {
-                    val imagesDir = File(context.cacheDir, "images")
-                    imagesDir.mkdirs()
-                    val file = File(imagesDir, fileName)
-                    FileOutputStream(file).use { 
+                    file.parentFile?.mkdirs()
+                    FileOutputStream(file).use {
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)
                     }
                     return@withContext ImageDownloadResult(file = file)
@@ -114,6 +102,7 @@ private suspend fun downloadImage(context: Context, url: String, cookie: String,
             logImageRequestFailure(result, url)
             ImageDownloadResult(errorMessage = detailedDownloadFailureFromResult(i18n("下載圖片"), result, url))
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             logImageActionFailure("Image download failed", e, url)
             ImageDownloadResult(errorMessage = detailedDownloadFailure(i18n("下載圖片"), e, url))
         }
@@ -183,34 +172,19 @@ actual suspend fun saveImageToGallery(context: PlatformContext, url: String, coo
                 if (uri != null) {
                     val outputStream = context.contentResolver.openOutputStream(uri)
                         ?: return@withContext detailedSaveFailure(i18n("系統相簿無法開啟輸出串流"))
-                    outputStream.use {
-                        val diskCacheKey = result.diskCacheKey
-                        var handled = false
-                        if (diskCacheKey != null) {
-                            val snapshot = context.imageLoader.diskCache?.openSnapshot(diskCacheKey)
-                            if (snapshot != null) {
-                                val sourceFile = snapshot.data.toFile()
-                                sourceFile.inputStream().use { input -> input.copyTo(it) }
-                                snapshot.close()
-                                handled = true
+                    outputStream.use { output ->
+                        val snapshot = result.diskCacheKey?.let { context.imageLoader.diskCache?.openSnapshot(it) }
+                        if (snapshot != null) {
+                            snapshot.use {
+                                it.data.toFile().inputStream().use { input -> input.copyTo(output) }
                             }
-                        }
-
-                        if (!handled) {
-                            val image = result.image
-                            val bitmap = (image as? BitmapImage)?.bitmap
-                            if (bitmap != null) {
-                                bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)
-                                handled = true
-                            }
-                        }
-
-                        if (handled) {
-                            return@withContext ImageActionResult(successMessage = i18n("已儲存圖片至相簿"))
                         } else {
-                            return@withContext detailedSaveFailure(i18n("圖片已下載，但無法取得原始檔案或 Bitmap"))
+                            val bitmap = (result.image as? BitmapImage)?.bitmap
+                                ?: return@withContext detailedSaveFailure(i18n("圖片已下載，但無法取得原始檔案或 Bitmap"))
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 100, output)
                         }
                     }
+                    return@withContext ImageActionResult(successMessage = i18n("已儲存圖片至相簿"))
                 } else {
                     return@withContext detailedSaveFailure(i18n("系統相簿無法建立檔案"))
                 }
@@ -219,6 +193,7 @@ actual suspend fun saveImageToGallery(context: PlatformContext, url: String, coo
                 return@withContext ImageActionResult(errorMessage = detailedDownloadFailureFromResult(i18n("下載圖片"), result, url))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             logImageActionFailure("Saving image failed", e, url)
             return@withContext ImageActionResult(
                 errorMessage = i18n(

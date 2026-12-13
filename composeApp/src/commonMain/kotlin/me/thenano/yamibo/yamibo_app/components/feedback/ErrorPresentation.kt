@@ -44,15 +44,15 @@ internal fun sanitizeErrorDiagnostics(original: String): String {
     return diagnosticBearer.replace(safe, "Bearer [redacted]")
 }
 
-private val diagnosticUrl = Regex("https?://[^\\s<>\\\"']+", RegexOption.IGNORE_CASE)
+private val diagnosticUrl = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
 private val diagnosticHeader = Regex(
-    "\\b(Cookie|Set-Cookie|Authorization|Proxy-Authorization)[\\\"']?\\s*[:=]\\s*[^\\r\\n]*",
+    "\\b(Cookie|Set-Cookie|Authorization|Proxy-Authorization)[\"']?\\s*[:=]\\s*[^\\r\\n]*",
     RegexOption.IGNORE_CASE,
 )
 private val diagnosticCredential = Regex(
-    "([\\\"']?\\b(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|id[_-]?token|" +
+    "([\"']?\\b(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|id[_-]?token|" +
         "api[_-]?key|secret|client[_-]?secret|session(?:id|[_-](?:id|key|token))?|formhash|auth|\\w+_(?:auth|saltkey))" +
-        "\\b[\\\"']?\\s*[:=]\\s*)(?:\\[redacted\\]|\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;&}\\]]+)",
+        "\\b[\"']?\\s*[:=]\\s*)(?:\\[redacted]|\"[^\"]*\"|'[^']*'|[^\\s,;&}\\]]+)",
     RegexOption.IGNORE_CASE,
 )
 private val diagnosticBearer = Regex("\\bBearer\\s+[^\\s,;]+", RegexOption.IGNORE_CASE)

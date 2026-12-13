@@ -3,13 +3,14 @@ package me.thenano.yamibo.yamibo_app.repository
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.ThreadPage
+import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import me.thenano.yamibo.yamibo_app.repository.download.DownloadLibraryExport
 import me.thenano.yamibo.yamibo_app.repository.download.DailyDownloadQuota
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadLibraryExport
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueSummary
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
@@ -23,6 +24,7 @@ import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterDownloadK
 import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterManifest
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadManifest
+import okio.Source
 
 interface DownloadRepository {
     val queue: StateFlow<List<DownloadQueueEntry>>
@@ -32,7 +34,7 @@ interface DownloadRepository {
     suspend fun copyDownloadLibrary(folder: String): Int
     suspend fun importDownloadLibrary(folder: String, recoveryCode: String): Int
 
-    suspend fun openArchivedImage(uri: String): okio.Source
+    suspend fun openArchivedImage(uri: String): Source
     suspend fun archivedImageSource(uri: String): String?
     suspend fun migrateImages(removeCorruptCbz: Boolean = false, onCorruptRemoved: () -> Unit = {}, onProgress: (Int, Int) -> Unit): Map<DownloadTaskKey, Throwable>
     suspend fun isStorageReady(): Boolean
@@ -44,10 +46,10 @@ interface DownloadRepository {
     suspend fun getStatus(key: RssMangaChapterDownloadKey): DownloadStatus
     suspend fun getDownloadedPage(key: ThreadPageDownloadKey): ThreadPage?
     /** True for a verified complete author scope, false for a locally readable subset. */
-    suspend fun chapterAvailability(chapters: List<ThreadSummary>): Map<ThreadId, Boolean> = emptyMap()
+    suspend fun chapterAvailability(chapters: List<ThreadSummary>): Map<ThreadId, Boolean>
     /** Pages already listed in the open legacy download folder, scoped to this thread and projection. */
-    suspend fun listedReaderPages(tid: ThreadId, author: UserId?): List<Int> = emptyList()
-    suspend fun downloadedPageForPost(tid: ThreadId, author: UserId?, pid: io.github.littlesurvival.dto.value.PostId): Int? = null
+    suspend fun listedReaderPages(tid: ThreadId, author: UserId?): List<Int>
+    suspend fun downloadedPageForPost(tid: ThreadId, author: UserId?, pid: PostId): Int?
     /** Observe only the durable local copy. Collecting never contacts the image host. */
     fun observeLocalImage(image: MissingThreadImage): Flow<String?>
     /** Fetch and persist one missing image after an explicit reader action. */

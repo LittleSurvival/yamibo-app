@@ -1,8 +1,5 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
-
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
@@ -11,10 +8,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.network.WKWebViewCookieBridge
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
-import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
+import me.thenano.yamibo.yamibo_app.util.auth.completeAuthenticationCookies
+import me.thenano.yamibo.yamibo_app.util.auth.loginDetectInterval
+import me.thenano.yamibo.yamibo_app.util.auth.loginTimeout
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 import platform.Foundation.NSDate
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPCookieDomain
@@ -26,7 +27,7 @@ import platform.Foundation.NSHTTPCookieStorage
 import platform.Foundation.NSHTTPCookieValue
 import platform.Foundation.NSURL
 import platform.WebKit.WKWebsiteDataStore
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class IOSAuthRepository(
     override val cookieStore: CookieStore,
@@ -35,7 +36,7 @@ class IOSAuthRepository(
     private val forumFavoriteStore: ForumFavoriteStore? = null,
 ) : AuthRepository {
     override suspend fun isLoggedIn(): Boolean {
-        return AuthRepository.hasCompleteAuthenticationCookies(cookieStore.load())
+        return completeAuthenticationCookies(cookieStore.load()).isNotEmpty()
     }
 
     override suspend fun fetchStatus(): YamiboResult<Boolean> {
@@ -43,7 +44,7 @@ class IOSAuthRepository(
 
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
         // Profile enrichment must not hold the completed WebView login behind WAF/network retries.
-        val profileResult = withTimeoutOrNull(20_000L) { yamiboClient.fetchProfileInfo() }
+        val profileResult = withTimeoutOrNull(20.seconds) { yamiboClient.fetchProfileInfo() }
             ?: return YamiboResult.Failure(i18n("獲取用戶資料逾時，請稍後重試"))
         when (profileResult) {
             is YamiboResult.Success -> {
@@ -81,7 +82,7 @@ class IOSAuthRepository(
                     importCookieHeader(it)
                 }
                 if (isLoggedIn()) return@withTimeoutOrNull true
-                delay(loginDetectInterval.milliseconds)
+                delay(loginDetectInterval)
             }
         }
         if (detected == true) onSuccess() else onTimeOut()
@@ -122,10 +123,10 @@ class IOSAuthRepository(
     }
 
     private fun importCookieHeader(cookieHeader: String) {
-        val previousAuth = AuthRepository.completeAuthenticationCookies(cookieStore.load())
+        val previousAuth = completeAuthenticationCookies(cookieStore.load())
         cookieStore.save(cookieHeader)
         yamiboClient.setNativeCookies(cookieHeader, importNox = true)
-        if (AuthRepository.completeAuthenticationCookies(cookieHeader) != previousAuth) {
+        if (completeAuthenticationCookies(cookieHeader) != previousAuth) {
             restoreCookiesToWebView()
         }
     }
@@ -163,7 +164,7 @@ class IOSAuthRepository(
             timeIntervalSinceReferenceDate = NSDate().timeIntervalSinceReferenceDate +
                 AuthRepository.PERSISTENT_COOKIE_MAX_AGE_SECONDS.toDouble(),
         )
-        return AuthRepository.completeAuthenticationCookies(cookieHeader).mapNotNull { (name, value) ->
+        return completeAuthenticationCookies(cookieHeader).mapNotNull { (name, value) ->
             NSHTTPCookie.cookieWithProperties(
                 mapOf(
                     NSHTTPCookieName to name,

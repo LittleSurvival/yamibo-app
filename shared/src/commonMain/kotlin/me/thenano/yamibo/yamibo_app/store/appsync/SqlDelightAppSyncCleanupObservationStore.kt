@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.store.appsync
 
 import kotlinx.serialization.json.Json
+import me.thenano.yamibo.yamibo_app.AppSyncCleanupObservation as AppSyncCleanupObservationRow
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupObservation
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupObservationStore
@@ -73,7 +74,7 @@ internal class SqlDelightAppSyncCleanupObservationStore(
         queries.deleteCleanupObservation(generationId)
     }
 
-    private fun me.thenano.yamibo.yamibo_app.AppSyncCleanupObservation.toModel() =
+    private fun AppSyncCleanupObservationRow.toModel() =
         AppSyncCleanupObservation(
             generationId = generationId,
             accountBinding = accountBinding,
