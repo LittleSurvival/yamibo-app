@@ -11,6 +11,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import kotlinx.coroutines.CancellationException
 
 class BackupWorker(
     context: Context,
@@ -32,6 +33,7 @@ class BackupWorker(
             notifications.showCompleted("${file.name}，${file.bytes} bytes")
             Result.success()
         } catch (throwable: Throwable) {
+            if (throwable is CancellationException) throw throwable
             Logger.e("BackupWorker", "Automatic backup failed", throwable)
             notifications.showFailed(throwable.message ?: i18n("建立備份時發生錯誤"))
             Result.retry()

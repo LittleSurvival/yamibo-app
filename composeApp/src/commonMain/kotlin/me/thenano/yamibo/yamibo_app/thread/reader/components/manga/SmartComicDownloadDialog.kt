@@ -85,9 +85,8 @@ internal fun SmartComicDownloadDialog(
                     try {
                         onDownload(requested)
                         onDismiss()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
                     } catch (error: Exception) {
+                        if (error is CancellationException) throw error
                         failure = error.message ?: i18n("加入下載佇列失敗")
                     } finally {
                         busy = false

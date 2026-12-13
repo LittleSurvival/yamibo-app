@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
+
 /** Local rollout switches. Defaults keep reads safe while staging and deletion stay reversible. */
 internal data class AppSyncCapacityFeatureFlags(
     val v2ReadsEnabled: Boolean = true,
@@ -26,7 +28,7 @@ internal object AppSyncCapacityFeatureFlagKeys {
 
 internal fun AppSyncJournalPayload.segmentedSessionFingerprint(
     codec: AppSyncJournalEnvelopeCodec,
-): String = me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint(
+): String = stableAppSyncFingerprint(
     codec.encode(copy(heartbeatAtEpochMillis = 0L)),
 )
 

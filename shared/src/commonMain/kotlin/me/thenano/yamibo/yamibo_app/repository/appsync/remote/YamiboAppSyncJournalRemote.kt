@@ -5,11 +5,11 @@ import io.github.littlesurvival.dto.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.value.BlogClassId
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortableEntityResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalLoadResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalPublishResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointPublishResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointRetentionResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalRemote
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyOperationClassification
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryPlanner
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryRemote
@@ -23,6 +23,7 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudConfigD
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementIntent
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementStage
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncReplicaKey
@@ -490,8 +491,8 @@ internal class YamiboAppSyncJournalRemote(
             nowMillis(),
         )
         if (session.phase in setOf(
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Classifying,
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Staging,
+                AppSyncRecoveryPhase.Classifying,
+                AppSyncRecoveryPhase.Staging,
             )
         ) {
             durableStore.startSegmentedJournal(session.sessionId, nowMillis())
@@ -578,7 +579,7 @@ internal class YamiboAppSyncJournalRemote(
         }
         val existing = durableStore.recoverySession(accountBinding)
         if (existing?.phase ==
-            me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.NeedsAttention
+            AppSyncRecoveryPhase.NeedsAttention
         ) {
             return AppSyncLegacyRecoveryResult.NeedsAttention(
                 "Legacy recovery requires attention for ${existing.blockingDomain ?: "unknown domain"}",
@@ -595,12 +596,12 @@ internal class YamiboAppSyncJournalRemote(
         )
         plan.needsAttention.firstOrNull()?.let { blocker ->
             if (session.phase ==
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Classifying
+                AppSyncRecoveryPhase.Classifying
             ) {
                 durableStore.transition(
                     session.sessionId,
                     session.phase,
-                    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.NeedsAttention,
+                    AppSyncRecoveryPhase.NeedsAttention,
                     nowMillis(),
                     lastErrorCategory = "ENTITY_SIZE_POLICY",
                     blockingDomain = blocker.domain,
@@ -613,7 +614,7 @@ internal class YamiboAppSyncJournalRemote(
         }
         if (plan.replacements.isEmpty()) {
             if (session.phase !=
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Completed
+                AppSyncRecoveryPhase.Completed
             ) {
                 durableStore.completeVerifiedRecoveryWithoutPublication(session.sessionId, nowMillis())
             }
@@ -625,8 +626,8 @@ internal class YamiboAppSyncJournalRemote(
             )
         }
         if (session.phase in setOf(
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Classifying,
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Staging,
+                AppSyncRecoveryPhase.Classifying,
+                AppSyncRecoveryPhase.Staging,
             )
         ) {
             AppSyncRecoveryOperationStager(durableStore).stage(session.sessionId, plan)
@@ -727,10 +728,10 @@ internal class YamiboAppSyncJournalRemote(
         classifications.sortedBy { it.operation.operationId.value }.joinToString("|") { classified ->
             val operation = classified.operation
             val portableFields = when (val result = classified.portability) {
-                is me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortableEntityResult.Portable ->
+                is AppSyncPortableEntityResult.Portable ->
                     result.fields.entries.sortedBy { it.key }
                         .joinToString(",") { (key, value) -> "$key=$value" }
-                is me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortableEntityResult.NeedsAttention ->
+                is AppSyncPortableEntityResult.NeedsAttention ->
                     "blocked:${result.domain}:${result.redactedEntityId}:${result.encodedBytes}"
             }
             "${operation.operationId.value}:${classified.evidence}:${operation.kind}:$portableFields"
@@ -844,8 +845,8 @@ internal class YamiboAppSyncJournalRemote(
             nowMillis(),
         )
         if (session.phase in setOf(
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Classifying,
-                me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Staging,
+                AppSyncRecoveryPhase.Classifying,
+                AppSyncRecoveryPhase.Staging,
             )
         ) {
             durableStore.startSegmentedJournal(session.sessionId, nowMillis())

@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.store.appsync
 
 import io.github.littlesurvival.dto.value.BlogClassId
 import io.github.littlesurvival.dto.value.BlogId
+import me.thenano.yamibo.yamibo_app.AppSyncRemoteBlog
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
 
@@ -80,7 +81,7 @@ internal class SqlDelightAppSyncRemoteBlogStore(
         )
     }
 
-    private fun me.thenano.yamibo.yamibo_app.AppSyncRemoteBlog.toStored() =
+    private fun AppSyncRemoteBlog.toStored() =
         StoredAppSyncRemoteBlog(
             remoteKey = remoteKey,
             kind = AppSyncRemoteBlogKind.entries.first { it.name.equals(kind, ignoreCase = true) },

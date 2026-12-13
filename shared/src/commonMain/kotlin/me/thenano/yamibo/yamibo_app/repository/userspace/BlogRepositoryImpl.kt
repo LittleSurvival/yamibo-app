@@ -6,10 +6,10 @@ import io.github.littlesurvival.dto.page.BlogPage
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.UserId
-import kotlin.time.Duration.Companion.hours
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.repository.BlogRepository
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
+import kotlin.time.Duration.Companion.hours
 
 class BlogRepositoryImpl(
     private val cookieStore: CookieStore,
@@ -21,7 +21,7 @@ class BlogRepositoryImpl(
     override suspend fun fetchBlogPage(blogId: BlogId, userId: UserId?, page: Int): YamiboResult<BlogPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchBlogPage(blogId, userId, page)
-            .cacheSuccess(blogPageCache, BlogRepository.BlogPageCacheKey(blogId.value, userId?.value, page).toCacheKey())
+            .cacheSuccess(blogPageCache, blogPageKey(blogId, userId, page))
     }
 
     override suspend fun postBlogComment(
@@ -35,9 +35,14 @@ class BlogRepositoryImpl(
     }
 
     override fun getCachedBlogPage(blogId: BlogId, userId: UserId?, page: Int): BlogPage? =
-        blogPageCache.get(BlogRepository.BlogPageCacheKey(blogId.value, userId?.value, page).toCacheKey())
+        blogPageCache.get(blogPageKey(blogId, userId, page))
 
     override fun clearCachedBlog(blogId: BlogId) {
-        blogPageCache.removeByPrefix(BlogRepository.BlogPageCacheKey.keyPrefix(blogId.value))
+        blogPageCache.removeByPrefix(blogPagePrefix(blogId))
     }
+
+    private fun blogPagePrefix(blogId: BlogId): String = "${blogId.value}_"
+
+    private fun blogPageKey(blogId: BlogId, userId: UserId?, page: Int): String =
+        "${blogPagePrefix(blogId)}${userId?.value ?: "self"}_$page"
 }

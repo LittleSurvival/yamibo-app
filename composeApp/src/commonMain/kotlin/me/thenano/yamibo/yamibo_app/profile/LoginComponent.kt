@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
@@ -60,7 +61,7 @@ class ILoginScreen : RestorableNavigatable {
 }
 
 @Composable
-@androidx.compose.ui.tooling.preview.Preview
+@Preview
 fun LoginScreen() {
     val navigator = LocalNavigator.current
     val authRepo = LocalAuthRepository.current
@@ -90,7 +91,7 @@ fun LoginScreen() {
 }
 
 @Composable
-@androidx.compose.ui.tooling.preview.Preview
+@Preview
 fun UserProfileCard(
     userInfo: ProfilePage? = UserStore.Preview,
     isLoading: Boolean = false,

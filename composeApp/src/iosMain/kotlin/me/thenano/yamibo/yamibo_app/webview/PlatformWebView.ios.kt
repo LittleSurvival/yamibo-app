@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 import io.github.littlesurvival.fetch.FetchFactory
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.network.WKWebViewCookieBridge
@@ -54,7 +55,7 @@ class PlatformNavigationDelegate(
         loadingTimeout?.cancel()
         onLoadingChanged(true)
         loadingTimeout = scope.launch {
-            delay(15_000L)
+            delay(15.seconds)
             onLoadingChanged(false)
         }
     }
@@ -189,7 +190,7 @@ actual fun PlatformWebViewContent(
                 this.navigationDelegate = delegate
                 if (syncAuthCookies) {
                     scope.launch {
-                        withTimeoutOrNull(3_000L) {
+                        withTimeoutOrNull(3.seconds) {
                             suspendCancellableCoroutine<Unit> { continuation ->
                                 authRepo.restoreCookiesToWebView {
                                     if (continuation.isActive) continuation.resume(Unit)

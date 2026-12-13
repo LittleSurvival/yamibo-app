@@ -1,40 +1,11 @@
 package me.thenano.yamibo.yamibo_app.profile.sign
 
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
-import me.thenano.yamibo.yamibo_app.i18n.i18n
 
-
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedButton
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,12 +15,14 @@ import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalSignRepository
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
+import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.Navigatable
 import me.thenano.yamibo.yamibo_app.repository.SignRepository
-import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.webview.IPlatformWebView
 
 internal class ISignInfoScreen(
@@ -138,6 +111,8 @@ private fun SignInfoScreen(onInfoLoaded: () -> Unit) {
                 .fillMaxSize()
                 .padding(paddingValues),
         ) {
+            val loadError = errorMessage
+            val pageInfo = info
             when {
                 loading -> {
                     CircularProgressIndicator(
@@ -146,14 +121,14 @@ private fun SignInfoScreen(onInfoLoaded: () -> Unit) {
                     )
                 }
 
-                errorMessage != null -> {
+                loadError != null -> {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        SectionCard(title = i18n("讀取失敗"), items = listOf(errorMessage!!))
+                        SectionCard(title = i18n("讀取失敗"), items = listOf(loadError))
                         OutlinedButton(
                             onClick = ::refreshInfo,
                             modifier = Modifier.fillMaxWidth(),
@@ -178,8 +153,7 @@ private fun SignInfoScreen(onInfoLoaded: () -> Unit) {
                     }
                 }
 
-                info != null -> {
-                    val pageInfo = info!!
+                pageInfo != null -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()

@@ -16,20 +16,6 @@ import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
 
 interface UserSpaceRepository {
-    data class UserPageCacheKey(val userId: Int?, val page: Int) {
-        fun toCacheKey(): String = "${userId ?: "self"}_$page"
-        companion object {
-            fun keyPrefix(userId: Int?): String = "${userId ?: "self"}_"
-        }
-    }
-
-    data class TypedPageCacheKey(val type: String, val userId: Int?, val page: Int) {
-        fun toCacheKey(): String = "${type}_${userId ?: "self"}_$page"
-        companion object {
-            fun keyPrefix(type: String, userId: Int?): String = "${type}_${userId ?: "self"}_"
-        }
-    }
-
     suspend fun fetchProfile(userId: UserId? = null): YamiboResult<ProfilePage>
     suspend fun fetchThreads(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceThreadPage>
     suspend fun fetchReplies(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceThreadReplyPage>

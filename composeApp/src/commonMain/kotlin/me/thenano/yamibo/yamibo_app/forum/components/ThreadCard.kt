@@ -116,10 +116,10 @@ fun ThreadCard(
             }
 
             /** description preview */
-            if (!thread.description.isNullOrBlank()) {
+            thread.description?.takeIf { it.isNotBlank() }?.let { description ->
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = thread.description!!,
+                    text = description,
                     fontSize = 13.sp,
                     color = colors.brownPrimary.copy(alpha = 0.65f),
                     lineHeight = 18.sp

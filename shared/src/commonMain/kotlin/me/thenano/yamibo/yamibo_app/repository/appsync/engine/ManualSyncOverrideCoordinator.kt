@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.appsync.engine
 import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncBulkDeleteAuthorization
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallationState
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.*
 import me.thenano.yamibo.yamibo_app.store.appsync.AppSyncOperationStore
 import me.thenano.yamibo.yamibo_app.store.appsync.LocalSyncOperationDraft
@@ -149,11 +150,11 @@ internal class ManualSyncOverrideCoordinator(
                                 "Force push generated invalid operations"
                             }
                             domainState.applyWithinTransaction(reduction)
-                            store.bindAccount(accountBinding, me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallationState.Active)
+                            store.bindAccount(accountBinding, AppSyncInstallationState.Active)
                         }
                         domainState.reconcileProjections()
                     } else {
-                        store.bindAccount(accountBinding, me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallationState.Active)
+                        store.bindAccount(accountBinding, AppSyncInstallationState.Active)
                     }
                     ManualSyncApplyResult.Applied(authorized.size)
                 }

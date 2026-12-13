@@ -3,6 +3,8 @@
 package me.thenano.yamibo.yamibo_app.appsync
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import me.thenano.yamibo.yamibo_app.AppVersion
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
@@ -33,16 +35,10 @@ const val APP_SYNC_BACKGROUND_TASK_IDENTIFIER =
 
 class IOSAppSyncBackgroundScheduler : AppSyncBackgroundScheduler {
     override fun setEnabled(enabled: Boolean, interval: FixedScheduleInterval) {
-        if (!enabled) {
-            BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(
-                APP_SYNC_BACKGROUND_TASK_IDENTIFIER,
-            )
-            return
-        }
         BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(
             APP_SYNC_BACKGROUND_TASK_IDENTIFIER,
         )
-        submit(earliestBeginSeconds = interval.duration.inWholeSeconds.toDouble())
+        if (enabled) submit(earliestBeginSeconds = interval.duration.inWholeSeconds.toDouble())
     }
 
     override fun runNow() {
@@ -69,7 +65,24 @@ class IOSAppSyncBackgroundScheduler : AppSyncBackgroundScheduler {
     }
 }
 
-private var activeBackgroundJob: Job? = null
+private val activeBackgroundJob = MutableStateFlow<Job?>(null)
+
+/** Register before starting so an expired or replaced task still completes its Swift callback once. */
+internal fun MutableStateFlow<Job?>.launchIOSBackgroundTask(
+    completion: (Boolean) -> Unit,
+    task: suspend () -> Boolean,
+) {
+    var success = false
+    val job = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.LAZY) {
+        success = task()
+    }
+    job.invokeOnCompletion { cause ->
+        val current = compareAndSet(job, null)
+        completion(current && cause == null && success)
+    }
+    getAndUpdate { job }?.cancel()
+    job.start()
+}
 
 val appSyncAvailable: Boolean get() = AppSyncService.MODULE_ENABLED
 
@@ -78,20 +91,23 @@ fun runAppSyncBackground(completion: (Boolean) -> Unit) {
         completion(true)
         return
     }
-    activeBackgroundJob?.cancel()
-    activeBackgroundJob = CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-        val outcome = runCatching { runAppSyncOnce() }.getOrNull()
-        if (outcome?.automaticEnabled == true) {
+    activeBackgroundJob.launchIOSBackgroundTask(completion) {
+        val outcome = try {
+            runAppSyncOnce()
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            return@launchIOSBackgroundTask false
+        }
+        currentCoroutineContext().ensureActive()
+        if (outcome.automaticEnabled) {
             IOSAppSyncBackgroundScheduler().setEnabled(true, outcome.periodicInterval)
         }
-        completion(outcome?.success == true)
-        activeBackgroundJob = null
+        outcome.success
     }
 }
 
 fun cancelAppSyncBackground() {
-    activeBackgroundJob?.cancel()
-    activeBackgroundJob = null
+    activeBackgroundJob.getAndUpdate { null }?.cancel()
 }
 
 private data class IOSAppSyncRunOutcome(

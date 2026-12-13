@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.LocalPlatformContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -153,9 +154,8 @@ private fun ContextMenuContainer(
             try {
                 handleResult(action())
                 onDismiss()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
                 onMessage?.invoke(i18n("圖片操作失敗，請重試"))
             } finally {
                 actionInProgress = false

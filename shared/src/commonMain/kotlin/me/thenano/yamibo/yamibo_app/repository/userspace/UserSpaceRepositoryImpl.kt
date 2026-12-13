@@ -15,10 +15,10 @@ import io.github.littlesurvival.dto.page.UserSpaceThreadReplyPage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
-import kotlin.time.Duration.Companion.hours
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
+import kotlin.time.Duration.Companion.hours
 
 class UserSpaceRepositoryImpl(
     private val cookieStore: CookieStore,
@@ -43,37 +43,37 @@ class UserSpaceRepositoryImpl(
     override suspend fun fetchThreads(userId: UserId?, page: Int): YamiboResult<UserSpaceThreadPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceThreads(userId, page)
-            .cacheSuccess(threadCache, UserSpaceRepository.UserPageCacheKey(userId?.value, page).toCacheKey())
+            .cacheSuccess(threadCache, userPageKey(userId, page))
     }
 
     override suspend fun fetchReplies(userId: UserId?, page: Int): YamiboResult<UserSpaceThreadReplyPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceThreadReplies(userId, page)
-            .cacheSuccess(replyCache, UserSpaceRepository.UserPageCacheKey(userId?.value, page).toCacheKey())
+            .cacheSuccess(replyCache, userPageKey(userId, page))
     }
 
     override suspend fun fetchMyBlogs(userId: UserId?, page: Int): YamiboResult<UserSpaceBlogPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceMyBlogs(userId = userId, page = page)
-            .cacheSuccess(blogCache, UserSpaceRepository.TypedPageCacheKey("my", userId?.value, page).toCacheKey())
+            .cacheSuccess(blogCache, typedPageKey("my", userId, page))
     }
 
     override suspend fun fetchFriendBlogs(page: Int): YamiboResult<UserSpaceBlogPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceFriendBlogs(page)
-            .cacheSuccess(blogCache, UserSpaceRepository.TypedPageCacheKey("friend", null, page).toCacheKey())
+            .cacheSuccess(blogCache, typedPageKey("friend", null, page))
     }
 
     override suspend fun fetchViewAllBlogs(type: YamiboRoute.UserSpace.Blog.ViewAllType, page: Int): YamiboResult<UserSpaceBlogPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceViewAllBlogs(type, page)
-            .cacheSuccess(blogCache, UserSpaceRepository.TypedPageCacheKey("all_${type.name}", null, page).toCacheKey())
+            .cacheSuccess(blogCache, typedPageKey("all_${type.name}", null, page))
     }
 
     override suspend fun fetchFriends(type: YamiboRoute.UserSpace.FriendPageType, page: Int): YamiboResult<UserSpaceFriendPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return yamiboClient.fetchUserSpaceFriends(type, page)
-            .cacheSuccess(friendCache, UserSpaceRepository.TypedPageCacheKey(type.name, null, page).toCacheKey())
+            .cacheSuccess(friendCache, typedPageKey(type.name, null, page))
     }
 
     override suspend fun fetchPrivateMessages(page: Int): YamiboResult<UserSpacePrivateMessagePage> {
@@ -127,27 +127,27 @@ class UserSpaceRepositoryImpl(
 
     override fun getCachedProfile(userId: UserId?): ProfilePage? = profileCache.get(profileKey(userId))
     override fun getCachedThreads(userId: UserId?, page: Int): UserSpaceThreadPage? =
-        threadCache.get(UserSpaceRepository.UserPageCacheKey(userId?.value, page).toCacheKey())
+        threadCache.get(userPageKey(userId, page))
     override fun getCachedReplies(userId: UserId?, page: Int): UserSpaceThreadReplyPage? =
-        replyCache.get(UserSpaceRepository.UserPageCacheKey(userId?.value, page).toCacheKey())
+        replyCache.get(userPageKey(userId, page))
     override fun getCachedMyBlogs(userId: UserId?, page: Int): UserSpaceBlogPage? =
-        blogCache.get(UserSpaceRepository.TypedPageCacheKey("my", userId?.value, page).toCacheKey())
+        blogCache.get(typedPageKey("my", userId, page))
     override fun getCachedFriendBlogs(page: Int): UserSpaceBlogPage? =
-        blogCache.get(UserSpaceRepository.TypedPageCacheKey("friend", null, page).toCacheKey())
+        blogCache.get(typedPageKey("friend", null, page))
     override fun getCachedViewAllBlogs(type: YamiboRoute.UserSpace.Blog.ViewAllType, page: Int): UserSpaceBlogPage? =
-        blogCache.get(UserSpaceRepository.TypedPageCacheKey("all_${type.name}", null, page).toCacheKey())
+        blogCache.get(typedPageKey("all_${type.name}", null, page))
     override fun getCachedFriends(type: YamiboRoute.UserSpace.FriendPageType, page: Int): UserSpaceFriendPage? =
-        friendCache.get(UserSpaceRepository.TypedPageCacheKey(type.name, null, page).toCacheKey())
+        friendCache.get(typedPageKey(type.name, null, page))
     override fun getCachedPrivateMessages(page: Int): UserSpacePrivateMessagePage? = messageCache.get(page.toString())
     override fun getCachedPrivateMessagePage(toUser: UserId, page: Int?): PrivateMessagePage? =
         privateMessageCache.get(privateMessageKey(toUser, page))
     override fun getCachedNotices(page: Int): UserSpaceNoticePage? = noticeCache.get(page.toString())
 
     override fun clearUserPages(userId: UserId?) {
-        val prefix = UserSpaceRepository.UserPageCacheKey.keyPrefix(userId?.value)
+        val prefix = userPagePrefix(userId)
         threadCache.removeByPrefix(prefix)
         replyCache.removeByPrefix(prefix)
-        blogCache.removeByPrefix(UserSpaceRepository.TypedPageCacheKey.keyPrefix("my", userId?.value))
+        blogCache.removeByPrefix(typedPagePrefix("my", userId))
         profileCache.remove(profileKey(userId))
     }
 
@@ -172,5 +172,14 @@ class UserSpaceRepositoryImpl(
     }
 
     private fun profileKey(userId: UserId?): String = userId?.value?.toString() ?: "self"
+
+    private fun userPagePrefix(userId: UserId?): String = "${profileKey(userId)}_"
+
+    private fun userPageKey(userId: UserId?, page: Int): String = "${userPagePrefix(userId)}$page"
+
+    private fun typedPagePrefix(type: String, userId: UserId?): String = "${type}_${userPagePrefix(userId)}"
+
+    private fun typedPageKey(type: String, userId: UserId?, page: Int): String = "${typedPagePrefix(type, userId)}$page"
+
     private fun privateMessageKey(toUser: UserId, page: Int?): String = "${toUser.value}_${page ?: "latest"}"
 }

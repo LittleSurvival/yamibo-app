@@ -66,7 +66,7 @@ suspend fun ReadHistoryRepository.textReaderStart(
             threadType = type, threadName = located.thread.title, threadId = tid, threadCover = own?.threadCover,
             lastUpdatedTime = own?.lastUpdatedTime, forumName = located.thread.forum.name, forumId = located.thread.forum.fid,
             authorId = author, page = page, postId = pid, postTitle = post.title, anchorPostId = pid.value.toLong(),
-            lastVisitTime = checkNotNull(image).lastVisitTime, floorAuthor = post.author.uid,
+            lastVisitTime = image.lastVisitTime, floorAuthor = post.author.uid,
             imageSource = imageAnchor?.sourceId, imageOccurrence = imageAnchor?.occurrence,
         )
     } else {
@@ -205,7 +205,7 @@ class TextReaderPageLoader(
 
     private fun ReadHistoryRepository.TagCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
         return ThreadReadingHistory(
-            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
+            threadType = ThreadEntryType.Normal,
             threadName = threadTitle,
             threadId = threadId,
             threadCover = coverUrl,
@@ -232,7 +232,7 @@ class TextReaderPageLoader(
 
     private fun ReadHistoryRepository.RssCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
         return ThreadReadingHistory(
-            threadType = ReadHistoryRepository.ThreadEntryType.Normal,
+            threadType = ThreadEntryType.Normal,
             threadName = threadTitle,
             threadId = threadId,
             threadCover = coverUrl,

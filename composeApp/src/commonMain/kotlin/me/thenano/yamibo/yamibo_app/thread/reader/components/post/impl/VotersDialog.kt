@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,8 +140,8 @@ internal fun VotersDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
 
-                    screen != null -> {
-                        val voters = screen!!.voters
+                    current != null -> {
+                        val voters = current.voters
                         if (voters.isEmpty()) {
                             Text(
                                 text = i18n("此選項暫無投票參與人"),
@@ -160,7 +161,7 @@ internal fun VotersDialog(
                                             onDismiss()
                                             navigator.navigate(IUserSpaceScreen(voter.uid, voter.name))
                                         },
-                                        color = androidx.compose.ui.graphics.Color.Transparent,
+                                        color = Color.Transparent,
                                     ) {
                                         Text(
                                             text = voter.name,
@@ -175,11 +176,11 @@ internal fun VotersDialog(
                             }
                         }
 
-                        screen!!.pageNav?.let { nav ->
+                        current.pageNav?.let { nav ->
                             YamiboPageNavigation(
                                 pageNav = nav,
                                 currentPage = nav.currentPage ?: request.second,
-                                onPageChange = { page -> request = screen!!.selectedPollOptionId to page },
+                                onPageChange = { page -> request = current.selectedPollOptionId to page },
                             )
                         }
                     }

@@ -21,8 +21,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.*
@@ -32,6 +35,7 @@ import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
+import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.detail.components.DetailNoteCard
 import me.thenano.yamibo.yamibo_app.thread.detail.components.DetailNoteEditorDialog
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.*
@@ -110,6 +114,7 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         readHistory = try {
             readHistoryRepo.getPosition(tid, ReadHistoryRepository.ThreadEntryType.Novel, authorId)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.w("NovelThreadDetailScreen", "Failed to reload reading history tid=${tid.value}", error)
             null
         }
@@ -180,7 +185,7 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
 
     fun launchFavoriteTask(action: String, operation: suspend () -> Unit) {
         appTaskManager.launch(
-            key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("favorite:$action:thread:${tid.value}"),
+            key = AppTaskKey("favorite:$action:thread:${tid.value}"),
             operation = operation,
         )
     }
@@ -230,9 +235,8 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
                         val display = if (saved) downloadRepository.getDownloadedPage(key) else null
                         showPage(display ?: result.value)
                         if (saved && notifyUpdate) feedbackController.post(i18n("更新小說詳情中"))
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
                     } catch (error: Exception) {
+                        if (error is CancellationException) throw error
                         if (pagePostsCache[page] == null) showPage(result.value)
                         Logger.w("NovelThreadDetailScreen", "Failed to update downloaded detail key=${key.stableId}", error)
                     }
@@ -245,9 +249,8 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
                     }
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.w("NovelThreadDetailScreen", "Failed to load detail page tid=${tid.value} page=$page", error)
             if (pagePostsCache[page] == null) pageErrors[page] = true
             if (page == 1 && state !is ThreadState.Success) state = ThreadState.Error(i18n("載入失敗，請重試"))
@@ -452,7 +455,7 @@ if (showNoteDialog) {
                 reloadNote()
                 feedbackController.post(
                     if (content.isBlank()) i18n("已刪除筆記") else i18n("已保存筆記"),
-                    duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                    duration = AppFeedbackDuration.Short,
                 )
             }
         },
@@ -465,7 +468,7 @@ if (showNoteDialog) {
                     authorId = noteAuthorId,
                 )
                 reloadNote()
-                feedbackController.post(i18n("已刪除筆記"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                feedbackController.post(i18n("已刪除筆記"), duration = AppFeedbackDuration.Short)
             }
         },
     )
@@ -492,7 +495,7 @@ actionPost?.let { post ->
                 reloadPostBookMarks()
                 feedbackController.post(
                     if (next) i18n("已新增書籤") else i18n("已移除書籤"),
-                    duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                    duration = AppFeedbackDuration.Short,
                 )
             }
         },
@@ -517,7 +520,7 @@ actionPost?.let { post ->
                 reloadPostBookMarks()
                 feedbackController.post(
                     if (next) i18n("已標為已讀") else i18n("已標為未讀"),
-                    duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                    duration = AppFeedbackDuration.Short,
                 )
             }
         },
@@ -535,7 +538,7 @@ actionPost?.let { post ->
                 readHistoryRepo.deleteHistory(tid, ReadHistoryRepository.ThreadEntryType.Novel, authorId)
                 readHistory = null
                 reloadPostBookMarks()
-                feedbackController.post(i18n("已清除全部閱讀紀錄"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                feedbackController.post(i18n("已清除全部閱讀紀錄"), duration = AppFeedbackDuration.Short)
             }
         },
     )
@@ -561,7 +564,7 @@ private fun ThreadContent(
     isFavorited: Boolean,
     onContinueRead: () -> Unit,
     readingProgressText: String?,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
     scope: CoroutineScope,
     platformContext: PlatformContext,
     noteContent: String,
@@ -596,7 +599,7 @@ private fun ThreadContent(
                     scope.launch {
                         feedbackController.post(
                             message = message,
-                            duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short
+                            duration = AppFeedbackDuration.Short
                         )
                     }
                 }

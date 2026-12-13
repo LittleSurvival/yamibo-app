@@ -1,34 +1,39 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync
 
+import io.github.littlesurvival.dto.value.TagId
+import io.github.littlesurvival.dto.value.ThreadId
+import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
-import me.thenano.yamibo.yamibo_app.repository.SynchronousReaderPersistence
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.AnyReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ImageReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.RssCatalogReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.RssSearchReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.TagCatalogReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.TagMangaReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadEntryType
+import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadingHistory
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncEntityId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
+import me.thenano.yamibo.yamibo_app.repository.readhistory.TransactionalReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.store.appsync.LocalSyncOperationDraft
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 
 internal class OperationRecordingReadHistoryRepository(
-    private val delegate: ReadHistoryRepository,
+    private val delegate: TransactionalReadHistoryRepository,
     private val recorder: AppSyncMutationRecorder,
     private val storageDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ReadHistoryRepository by delegate {
-    override suspend fun getLastVisitTimes(
-        lookups: Collection<ReadHistoryRepository.LastVisitLookup>,
-        isMangaMode: Boolean,
-    ): Map<Long, Long> = delegate.getLastVisitTimes(lookups, isMangaMode)
-
-    override suspend fun savePosition(history: ReadHistoryRepository.ThreadReadingHistory) {
+    override suspend fun savePosition(history: ThreadReadingHistory) {
         withContext(storageDispatcher) {
             historyWriteMutex.withLock {
                 recorder.recordCommand {
-                    val previous = delegate.synchronousReaderPersistence().savePositionSynchronously(history)
+                    val previous = delegate.savePositionSynchronously(history)
                     if (previous != null && previous > history.lastVisitTime) emptyList()
                     else listOf(draft("reading.thread", threadEntityId(history),
                         if (previous == null) SyncOperationKind.Put else SyncOperationKind.Patch, history.fields()))
@@ -38,46 +43,43 @@ internal class OperationRecordingReadHistoryRepository(
     }
 
     override suspend fun deleteHistory(
-        tid: io.github.littlesurvival.dto.value.ThreadId,
-        threadType: ReadHistoryRepository.ThreadEntryType,
-        authorId: io.github.littlesurvival.dto.value.UserId?,
+        tid: ThreadId,
+        threadType: ThreadEntryType,
+        authorId: UserId?,
     ) = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
-            val persistence = delegate.synchronousReaderPersistence()
-            val rows = persistence.threadHistoryForDeletion(tid, threadType, authorId)
+            val rows = delegate.threadHistoryForDeletion(tid, threadType, authorId)
             val first = rows.firstOrNull() ?: return@withLock
             recordAuthorizedDeleteBatch(rows.map(::threadDeleteDraft), "reading-history:selected") {
-                persistence.deleteHistorySynchronously(first)
+                delegate.deleteHistorySynchronously(first)
             }
         }
     }
 
-    override suspend fun deleteHistoryBatch(items: List<ReadHistoryRepository.ThreadReadingHistory>) =
-        withContext(storageDispatcher) {
+    override suspend fun deleteHistoryBatch(items: List<ThreadReadingHistory>) = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
             val drafts = threadDeleteDrafts(items)
             recordAuthorizedDeleteBatch(drafts, "reading-history:selected") {
-                delegate.synchronousReaderPersistence().deleteHistoryBatchSynchronously(items)
+                delegate.deleteHistoryBatchSynchronously(items)
             }
         }
     }
 
     override suspend fun deleteAll() = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
-            val persistence = delegate.synchronousReaderPersistence()
-            recordAuthorizedDeleteBatch(persistence.allThreadHistoryForDeletion().map(::threadDeleteDraft), "reading-history:all-thread") {
-                persistence.deleteAllThreadHistorySynchronously()
+            recordAuthorizedDeleteBatch(delegate.allThreadHistoryForDeletion().map(::threadDeleteDraft), "reading-history:all-thread") {
+                delegate.deleteAllThreadHistorySynchronously()
             }
         }
     }
 
     private val historyWriteMutex = Mutex()
 
-    override suspend fun saveImagePosition(history: ReadHistoryRepository.ImageReadingHistory) {
+    override suspend fun saveImagePosition(history: ImageReadingHistory) {
         withContext(storageDispatcher) {
             historyWriteMutex.withLock {
                 recorder.recordCommand {
-                    val previous = delegate.synchronousReaderPersistence().saveImagePositionSynchronously(history)
+                    val previous = delegate.saveImagePositionSynchronously(history)
                     if (previous != null && previous > history.lastVisitTime) emptyList()
                     else listOf(draft("reading.image", history.postId.value.toString(),
                         if (previous == null) SyncOperationKind.Put else SyncOperationKind.Patch, history.fields()))
@@ -87,7 +89,7 @@ internal class OperationRecordingReadHistoryRepository(
     }
 
     override suspend fun saveTagMangaReaderModeHistory(
-        history: ReadHistoryRepository.TagMangaReadingHistory,
+        history: TagMangaReadingHistory,
     ) = withContext(storageDispatcher) {
         val existing = delegate.getTagMangaReaderModeHistoryPosition(history.tagId)
         record(
@@ -96,11 +98,11 @@ internal class OperationRecordingReadHistoryRepository(
             if (existing == null) SyncOperationKind.Put else SyncOperationKind.Patch,
             history.fields(),
         ) {
-            delegate.synchronousReaderPersistence().saveTagMangaReaderModeHistorySynchronously(history)
+            delegate.saveTagMangaReaderModeHistorySynchronously(history)
         }
     }
 
-    override suspend fun deleteMangaTagHistory(tagId: io.github.littlesurvival.dto.value.TagId) =
+    override suspend fun deleteMangaTagHistory(tagId: TagId) =
         withContext(storageDispatcher) {
         val existing = delegate.getTagMangaReaderModeHistoryPosition(tagId) ?: return@withContext
         record(
@@ -109,12 +111,12 @@ internal class OperationRecordingReadHistoryRepository(
             SyncOperationKind.Delete,
             existing.fields(),
         ) {
-            delegate.synchronousReaderPersistence().deleteMangaTagHistorySynchronously(tagId)
+            delegate.deleteMangaTagHistorySynchronously(tagId)
         }
     }
 
     override suspend fun saveTagCatalogThreadHistory(
-        history: ReadHistoryRepository.TagCatalogReadingHistory,
+        history: TagCatalogReadingHistory,
     ) = withContext(storageDispatcher) {
         val existing = delegate.getTagCatalogThreadHistoryPosition(history.tagId)
         recordSynchronous(
@@ -123,12 +125,12 @@ internal class OperationRecordingReadHistoryRepository(
             if (existing == null) SyncOperationKind.Put else SyncOperationKind.Patch,
             history.fields(),
         ) {
-            delegate.synchronousReaderPersistence().saveTagCatalogThreadHistorySynchronously(history)
+            delegate.saveTagCatalogThreadHistorySynchronously(history)
         }
     }
 
     override suspend fun deleteTagCatalogThreadHistory(
-        tagId: io.github.littlesurvival.dto.value.TagId,
+        tagId: TagId,
     ) = withContext(storageDispatcher) {
         val existing = delegate.getTagCatalogThreadHistoryPosition(tagId) ?: return@withContext
         record(
@@ -137,12 +139,12 @@ internal class OperationRecordingReadHistoryRepository(
             SyncOperationKind.Delete,
             existing.fields(),
         ) {
-            delegate.synchronousReaderPersistence().deleteTagCatalogThreadHistorySynchronously(tagId)
+            delegate.deleteTagCatalogThreadHistorySynchronously(tagId)
         }
     }
 
     override suspend fun saveRssSearchReaderModeHistory(
-        history: ReadHistoryRepository.RssSearchReadingHistory,
+        history: RssSearchReadingHistory,
     ) = withContext(storageDispatcher) {
         val syncId = delegate.getRssSubscriptionSyncId(history.subscriptionId)
         if (syncId == null) {
@@ -156,7 +158,7 @@ internal class OperationRecordingReadHistoryRepository(
             if (existing == null) SyncOperationKind.Put else SyncOperationKind.Patch,
             history.fields(syncId),
         ) {
-            delegate.synchronousReaderPersistence().saveRssSearchReaderModeHistorySynchronously(history)
+            delegate.saveRssSearchReaderModeHistorySynchronously(history)
         }
     }
 
@@ -168,12 +170,12 @@ internal class OperationRecordingReadHistoryRepository(
             return@withContext
         }
         record("reading.rss-search", syncId, SyncOperationKind.Delete, existing.fields(syncId)) {
-            delegate.synchronousReaderPersistence().deleteRssSearchHistorySynchronously(subscriptionId)
+            delegate.deleteRssSearchHistorySynchronously(subscriptionId)
         }
     }
 
     override suspend fun saveRssCatalogThreadHistory(
-        history: ReadHistoryRepository.RssCatalogReadingHistory,
+        history: RssCatalogReadingHistory,
     ) = withContext(storageDispatcher) {
         val syncId = delegate.getRssSubscriptionSyncId(history.subscriptionId)
         if (syncId == null) {
@@ -187,7 +189,7 @@ internal class OperationRecordingReadHistoryRepository(
             if (existing == null) SyncOperationKind.Put else SyncOperationKind.Patch,
             history.fields(syncId),
         ) {
-            delegate.synchronousReaderPersistence().saveRssCatalogThreadHistorySynchronously(history)
+            delegate.saveRssCatalogThreadHistorySynchronously(history)
         }
     }
 
@@ -199,13 +201,13 @@ internal class OperationRecordingReadHistoryRepository(
             return@withContext
         }
         record("reading.rss-catalog", syncId, SyncOperationKind.Delete, existing.fields(syncId)) {
-            delegate.synchronousReaderPersistence().deleteRssCatalogThreadHistorySynchronously(subscriptionId)
+            delegate.deleteRssCatalogThreadHistorySynchronously(subscriptionId)
         }
     }
 
     override suspend fun deleteImagePositionAt(
-        tid: io.github.littlesurvival.dto.value.ThreadId, observedAt: Long,
-        applyDelete: (ReadHistoryRepository.ImageReadingHistory, () -> Unit) -> Unit,
+        tid: ThreadId, observedAt: Long,
+        applyDelete: (ImageReadingHistory, () -> Unit) -> Unit,
     ): Boolean = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
             delegate.deleteImagePositionAt(tid, observedAt) { image, delete ->
@@ -217,52 +219,51 @@ internal class OperationRecordingReadHistoryRepository(
         }
     }
 
-    override suspend fun deleteCombinedHistoryBatch(items: List<ReadHistoryRepository.AnyReadingHistory>) =
-        withContext(storageDispatcher) {
+    override suspend fun deleteCombinedHistoryBatch(items: List<AnyReadingHistory>) = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
-            val drafts = threadDeleteDrafts(items.filterIsInstance<ReadHistoryRepository.ThreadReadingHistory>()) + items.mapNotNull { item ->
+            val drafts = threadDeleteDrafts(items.filterIsInstance<ThreadReadingHistory>()) + items.mapNotNull { item ->
                 when (item) {
-                    is ReadHistoryRepository.ThreadReadingHistory -> null
-                    is ReadHistoryRepository.TagMangaReadingHistory ->
+                    is ThreadReadingHistory -> null
+                    is TagMangaReadingHistory ->
                         draft(
                             "reading.tag-manga",
                             item.tagId.value.toString(),
                             SyncOperationKind.Delete,
                             item.fields(),
                         )
-                    is ReadHistoryRepository.ImageReadingHistory ->
+                    is ImageReadingHistory ->
                         draft(
                             "reading.image",
                             item.postId.value.toString(),
                             SyncOperationKind.Delete,
                             item.fields(),
                         )
-                    is ReadHistoryRepository.TagCatalogReadingHistory ->
+                    is TagCatalogReadingHistory ->
                         draft(
                             "reading.tag-catalog",
                             item.tagId.value.toString(),
                             SyncOperationKind.Delete,
                             item.fields(),
                         )
-                    is ReadHistoryRepository.RssSearchReadingHistory ->
+                    is RssSearchReadingHistory ->
                         delegate.getRssSubscriptionSyncId(item.subscriptionId)?.let { syncId ->
                             draft("reading.rss-search", syncId, SyncOperationKind.Delete, item.fields(syncId))
                         }
-                    is ReadHistoryRepository.RssCatalogReadingHistory ->
+                    is RssCatalogReadingHistory ->
                         delegate.getRssSubscriptionSyncId(item.subscriptionId)?.let { syncId ->
                             draft("reading.rss-catalog", syncId, SyncOperationKind.Delete, item.fields(syncId))
                         }
                 }
             }.distinctBy { "${it.domainId.value}|${it.entityId.value}" }
             recordAuthorizedDeleteBatch(drafts, "reading-history:selected-combined") {
-                delegate.synchronousReaderPersistence().deleteCombinedHistoryBatchSynchronously(items)
+                delegate.deleteCombinedHistoryBatchSynchronously(items)
             }
         }
     }
 
     override suspend fun deleteAllCombinedHistory() = withContext(storageDispatcher) {
         historyWriteMutex.withLock {
-            val threads = delegate.synchronousReaderPersistence().allThreadHistoryForDeletion()
+            val threads = delegate.allThreadHistoryForDeletion()
             val images = delegate.getAllImageHistoryForSync()
             val mangaTags = delegate.getAllTagMangaHistoryForSync()
             val tagCatalogs = delegate.getAllTagCatalogHistoryForSync()
@@ -296,7 +297,7 @@ internal class OperationRecordingReadHistoryRepository(
                 }
             }
             recordAuthorizedDeleteBatch(drafts, "reading-history:all-combined") {
-                delegate.synchronousReaderPersistence().deleteAllCombinedHistorySynchronously()
+                delegate.deleteAllCombinedHistorySynchronously()
             }
         }
     }
@@ -316,16 +317,16 @@ internal class OperationRecordingReadHistoryRepository(
                 "updatedAt" to currentTimeMillis().toString(),
             ),
         ) {
-            delegate.synchronousReaderPersistence().recordReadingDurationSynchronously(dateKey, durationMillis)
+            delegate.recordReadingDurationSynchronously(dateKey, durationMillis)
         }
     }
 
-    private fun threadDeleteDraft(history: ReadHistoryRepository.ThreadReadingHistory) =
+    private fun threadDeleteDraft(history: ThreadReadingHistory) =
         draft("reading.thread", threadEntityId(history), SyncOperationKind.Delete, history.fields())
 
-    private fun threadDeleteDrafts(items: List<ReadHistoryRepository.ThreadReadingHistory>) =
+    private fun threadDeleteDrafts(items: List<ThreadReadingHistory>) =
         items.distinctBy { Triple(it.threadId, it.threadType, it.authorId) }.flatMap {
-            delegate.synchronousReaderPersistence().threadHistoryForDeletion(it.threadId, it.threadType, it.authorId)
+            delegate.threadHistoryForDeletion(it.threadId, it.threadType, it.authorId)
         }.map(::threadDeleteDraft)
 
     private suspend fun record(
@@ -370,9 +371,6 @@ internal class OperationRecordingReadHistoryRepository(
         }
     }
 
-    private fun ReadHistoryRepository.synchronousReaderPersistence(): SynchronousReaderPersistence =
-        this as? SynchronousReaderPersistence
-            ?: error("AppSync reading persistence requires a SQLDelight synchronous mutation delegate")
     private fun draft(
         domain: String,
         entityId: String,
@@ -386,11 +384,11 @@ internal class OperationRecordingReadHistoryRepository(
         fields = fields,
     )
 
-    private fun threadEntityId(history: ReadHistoryRepository.ThreadReadingHistory): String =
+    private fun threadEntityId(history: ThreadReadingHistory): String =
         "${history.threadId.value}|${history.threadType.name}|" +
             "${history.authorId?.value ?: 0}|${history.historyOrigin.name}"
 
-    private fun ReadHistoryRepository.ThreadReadingHistory.fields() = mapOf(
+    private fun ThreadReadingHistory.fields() = mapOf(
         "threadId" to threadId.value.toString(),
         "threadType" to threadType.name,
         "authorId" to (authorId?.value ?: 0).toString(),
@@ -417,7 +415,7 @@ internal class OperationRecordingReadHistoryRepository(
         "lastVisitTime" to lastVisitTime.toString(),
     ).withReaderAnchorFields(floorAuthor?.value, imageSource, imageOccurrence)
 
-    private fun ReadHistoryRepository.ImageReadingHistory.fields() = mapOf(
+    private fun ImageReadingHistory.fields() = mapOf(
         "postId" to postId.value.toString(),
         "threadId" to threadId.value.toString(),
         "pageIndex" to pageIndex.toString(),
@@ -427,7 +425,7 @@ internal class OperationRecordingReadHistoryRepository(
         "lastVisitTime" to lastVisitTime.toString(),
     ).withReaderAnchorFields(anchor?.floorPid?.value, anchor?.sourceId, anchor?.occurrence, anchor?.forumPage, anchor?.scopeAuthor?.value)
 
-    private fun ReadHistoryRepository.TagMangaReadingHistory.fields() = mapOf(
+    private fun TagMangaReadingHistory.fields() = mapOf(
         "tagId" to tagId.value.toString(),
         "tagName" to tagName,
         "tagPage" to tagPage.toString(),
@@ -441,7 +439,7 @@ internal class OperationRecordingReadHistoryRepository(
         "coverUrl" to coverUrl,
     )
 
-    private fun ReadHistoryRepository.TagCatalogReadingHistory.fields() = mapOf(
+    private fun TagCatalogReadingHistory.fields() = mapOf(
         "tagId" to tagId.value.toString(),
         "tagName" to tagName,
         "tagPage" to tagPage.toString(),
@@ -463,7 +461,7 @@ internal class OperationRecordingReadHistoryRepository(
         "coverUrl" to coverUrl,
     )
 
-    private fun ReadHistoryRepository.RssSearchReadingHistory.fields(syncId: String) = mapOf(
+    private fun RssSearchReadingHistory.fields(syncId: String) = mapOf(
         "subscriptionSyncId" to syncId,
         "subscriptionTitle" to subscriptionTitle,
         "subscriptionQuery" to subscriptionQuery,
@@ -478,7 +476,7 @@ internal class OperationRecordingReadHistoryRepository(
         "coverUrl" to coverUrl,
     )
 
-    private fun ReadHistoryRepository.RssCatalogReadingHistory.fields(syncId: String) = mapOf(
+    private fun RssCatalogReadingHistory.fields(syncId: String) = mapOf(
         "subscriptionSyncId" to syncId,
         "subscriptionTitle" to subscriptionTitle,
         "subscriptionQuery" to subscriptionQuery,

@@ -1,7 +1,10 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.Logger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupStorageProvider
+import me.thenano.yamibo.yamibo_app.repository.backup.runBackupIo
 import me.thenano.yamibo.yamibo_app.repository.download.resolveIosStorageFolder
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import okio.FileSystem
@@ -15,19 +18,18 @@ class IOSBackupStorageProvider(
 ) : BackupStorageProvider {
     private val fileSystem = FileSystem.SYSTEM
 
-    private inline fun <T> backupResult(operation: String, block: () -> T): Result<T> =
-        runCatching(block)
-            .onFailure { Logger.e(TAG, "$operation failed", it) }
-
     override suspend fun getSelectedFolderLabel(): String? =
-        runCatching { selectedFolder().name }.getOrNull()
+        runBackupIo(TAG, "getSelectedFolderLabel") { selectedFolder().name }.getOrNull()
 
-    override suspend fun setSelectedFolder(uri: String): Result<Unit> = backupResult("setSelectedFolder") {
+    override suspend fun setSelectedFolder(uri: String): Result<Unit> = runBackupIo(TAG, "setSelectedFolder") {
         appSettingsRepository.selectBackupFolder(uri)
         ensureFolder(selectedFolder())
     }
 
-    override suspend fun writeBackupFile(fileName: String, bytes: ByteArray): Result<BackupRepository.BackupFileInfo> = backupResult("writeBackupFile fileName=$fileName") {
+    override suspend fun writeBackupFile(
+        fileName: String,
+        bytes: ByteArray,
+    ): Result<BackupRepository.BackupFileInfo> = runBackupIo(TAG, "writeBackupFile fileName=$fileName") {
         val folder = selectedFolder()
         ensureFolder(folder)
         val path = folder / fileName
@@ -41,14 +43,14 @@ class IOSBackupStorageProvider(
         )
     }
 
-    override suspend fun readBackupFile(sourceUri: String): Result<ByteArray> = backupResult("readBackupFile") {
+    override suspend fun readBackupFile(sourceUri: String): Result<ByteArray> = runBackupIo(TAG, "readBackupFile") {
         fileSystem.source(sourceUri.toPath()).buffer().use { it.readByteArray() }
     }
 
-    override suspend fun listBackupFiles(): List<BackupRepository.BackupFileInfo> {
+    override suspend fun listBackupFiles(): List<BackupRepository.BackupFileInfo> = withContext(Dispatchers.IO) {
         val folder = selectedFolder()
-        if (!fileSystem.exists(folder)) return emptyList()
-        return fileSystem.list(folder)
+        if (!fileSystem.exists(folder)) return@withContext emptyList()
+        fileSystem.list(folder)
             .filter { it.name.endsWith(BACKUP_EXTENSION) }
             .map { path ->
                 val metadata = fileSystem.metadata(path)
@@ -65,9 +67,10 @@ class IOSBackupStorageProvider(
     override suspend fun getBackupStorageBytes(): Long =
         listBackupFiles().sumOf { it.bytes }
 
-    override suspend fun deleteBackupFile(fileInfo: BackupRepository.BackupFileInfo): Result<Unit> = backupResult("deleteBackupFile name=${fileInfo.name}") {
-        fileSystem.delete(fileInfo.uri.toPath())
-    }
+    override suspend fun deleteBackupFile(fileInfo: BackupRepository.BackupFileInfo): Result<Unit> =
+        runBackupIo(TAG, "deleteBackupFile name=${fileInfo.name}") {
+            fileSystem.delete(fileInfo.uri.toPath())
+        }
 
     private fun selectedFolder(): Path = resolveIosStorageFolder(appSettingsRepository.backupFolderUri.getValue())
 

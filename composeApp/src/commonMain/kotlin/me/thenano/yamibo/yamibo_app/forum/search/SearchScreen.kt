@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.forum.search
 
-import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -13,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,21 +41,28 @@ import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.SearchPage
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
 import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository as FavoriteStoreRepositoryType
+import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.util.state
 
 private sealed interface SearchState {
@@ -117,10 +123,10 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
     val pageHistory = remember { mutableStateListOf<SearchPageSnapshot>() }
     var pendingRssFavorite by remember { mutableStateOf<PendingRssFavorite?>(null) }
     var favoriteDialogCategories by remember {
-        mutableStateOf(emptyList<FavoriteStoreRepositoryType.FavoriteCategory>())
+        mutableStateOf(emptyList<FavoriteStoreRepository.FavoriteCategory>())
     }
     var favoriteCollectionOptions by remember {
-        mutableStateOf(emptyList<FavoriteStoreRepositoryType.FavoriteCollectionOption>())
+        mutableStateOf(emptyList<FavoriteStoreRepository.FavoriteCollectionOption>())
     }
     var favoriteDialogCategorySelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var favoriteDialogCollectionSelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -166,7 +172,8 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                 return@launch
             }
 
-            val result = if (page == 1 || currentSearchId == null) {
+            val searchId = currentSearchId
+            val result = if (page == 1 || searchId == null) {
                 authRepository.refreshFormHash().flatMapSuccess { formHash ->
                     forumRepository.fetchSearch(trimmed, fid, formHash)
                 }
@@ -175,7 +182,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                     state = SearchState.Error(i18n("請先登入後再搜尋"))
                     return@launch
                 }
-                forumRepository.fetchSearchById(trimmed, currentSearchId!!, page)
+                forumRepository.fetchSearchById(trimmed, searchId, page)
             }
             state = when (result) {
                 is YamiboResult.Success -> {
@@ -214,7 +221,6 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
         val target = FavoriteTargetPayload.RssSearch(
             subscriptionId = result.value,
             title = keyword,
-            coverUrl = null,
         )
         val creationOutcome = try {
             val existingItem = favoriteRepository.findFavoriteItem(target)
@@ -230,6 +236,18 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
             } else {
                 FavoriteCreationOutcome.AlreadyExisted
             }
+        } catch (cancelled: CancellationException) {
+            // The favorite may already have been committed before the caller was cancelled.
+            if (existingSubscription == null) {
+                try {
+                    withContext(NonCancellable) {
+                        if (favoriteRepository.findFavoriteItem(target) == null) rssRepository.delete(result.value)
+                    }
+                } catch (rollback: Exception) {
+                    cancelled.addSuppressed(rollback)
+                }
+            }
+            throw cancelled
         } catch (error: Throwable) {
             Logger.e("SearchScreen", "Failed to save RSS favorite keyword=$keyword", error)
             if (existingSubscription == null) {
@@ -263,7 +281,6 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                 FavoriteTargetPayload.RssSearch(
                     subscriptionId = existingSubscription.id,
                     title = keyword,
-                    coverUrl = null,
                 )
             )
             favoriteDialogCategorySelection = selection.categoryIds
@@ -497,8 +514,8 @@ private fun SearchResultContent(
 ) {
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
-    val topScrollState = androidx.compose.foundation.lazy.rememberLazyListState()
-    me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { topScrollState.scrollToItem(0) }
+    val topScrollState = rememberLazyListState()
+    StatusBarScrollToTop { topScrollState.scrollToItem(0) }
     LazyColumn(
         state = topScrollState,
         modifier = Modifier.fillMaxSize(),

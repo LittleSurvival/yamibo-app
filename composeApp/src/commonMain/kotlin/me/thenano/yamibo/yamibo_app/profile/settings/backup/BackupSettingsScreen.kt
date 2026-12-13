@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.LocalBackupRepository
 import me.thenano.yamibo.yamibo_app.LocalBackupScheduler
@@ -27,6 +28,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.i18n.localizedLabel
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.components.SettingsChipRow
 import me.thenano.yamibo.yamibo_app.repository.BackupRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.BackupInterval
@@ -41,7 +43,7 @@ internal fun BackupSettingsScreen() {
     val repository = LocalBackupRepository.current
     val scheduler = LocalBackupScheduler.current
     val appSettingsRepository = LocalAppSettingsRepository.current
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
     val coroutineScope = rememberCoroutineScope()
     val backupInterval = appSettingsRepository.backupInterval.state()
     val maxAutoFiles = appSettingsRepository.backupMaxAutoFiles.state()
@@ -89,7 +91,7 @@ internal fun BackupSettingsScreen() {
                 storageBytes = storageBytes,
                 backupCount = backupFiles.size,
                 onOpenStorageSettings = {
-                    navigator.navigate(me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen("storage"))
+                    navigator.navigate(ISettingsCategoryScreen("storage"))
                 },
             )
             Text(

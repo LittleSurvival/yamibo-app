@@ -11,6 +11,7 @@ import platform.Foundation.NSURL
 import platform.WebKit.WKHTTPCookieStore
 import platform.WebKit.WKWebsiteDataStore
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Bridges WKWebView's cookie store (WKHTTPCookieStore) to NSHTTPCookieStorage.
@@ -29,7 +30,7 @@ object WKWebViewCookieBridge {
         val target = NSURL.URLWithString(url) ?: return@withContext null
         val host = target.host?.lowercase() ?: return@withContext null
         val path = target.path?.ifEmpty { "/" } ?: "/"
-        withTimeoutOrNull(3_000L) {
+        withTimeoutOrNull(3_000L.milliseconds) {
             suspendCancellableCoroutine { continuation ->
                 readAll { cookies ->
                     val header = cookies.filter { cookie ->

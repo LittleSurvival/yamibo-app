@@ -8,6 +8,13 @@ import me.thenano.yamibo.yamibo_app.LocalContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 
+internal val ContentCoverRepository.Cover.resolvedUrl: String?
+    get() = if (dynamicEnabled) {
+        automaticCoverUrl ?: manualCoverUrl
+    } else {
+        manualCoverUrl ?: automaticCoverUrl
+    }
+
 @Composable
 fun resolvedContentCoverUrl(
     targetType: FavoriteStoreRepository.FavoriteTargetType,

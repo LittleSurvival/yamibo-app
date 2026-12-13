@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import android.webkit.CookieManager
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.YamiboRoute
@@ -9,12 +8,16 @@ import io.github.littlesurvival.dto.page.ProfilePage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
+import me.thenano.yamibo.yamibo_app.util.auth.completeAuthenticationCookies
+import me.thenano.yamibo.yamibo_app.util.auth.loginDetectInterval
+import me.thenano.yamibo.yamibo_app.util.auth.loginTimeout
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
 import kotlin.coroutines.resume
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration
 
 class AndroidAuthRepository(
     override val cookieStore: CookieStore,
@@ -23,7 +26,7 @@ class AndroidAuthRepository(
     private val forumFavoriteStore: ForumFavoriteStore? = null,
 ) : AuthRepository {
     override suspend fun isLoggedIn(): Boolean {
-        return AuthRepository.hasCompleteAuthenticationCookies(cookieStore.load())
+        return completeAuthenticationCookies(cookieStore.load()).isNotEmpty()
     }
 
     override suspend fun fetchStatus(): YamiboResult<Boolean> {
@@ -59,14 +62,14 @@ class AndroidAuthRepository(
     }
 
     override suspend fun startLoginDetect(onSuccess: suspend () -> Unit, onTimeOut: () -> Unit) {
-        var elapsed = 0L
+        var elapsed = Duration.ZERO
 
         while (elapsed < loginTimeout) {
             if (isLoggedIn()) {
                 onSuccess()
                 return
             }
-            delay(loginDetectInterval.milliseconds)
+            delay(loginDetectInterval)
             elapsed += loginDetectInterval
         }
 
@@ -81,7 +84,7 @@ class AndroidAuthRepository(
             return
         }
 
-        val persistentNames = AuthRepository.completeAuthenticationCookies(cookieHeader).keys
+        val persistentNames = completeAuthenticationCookies(cookieHeader).keys
         val manager = CookieManager.getInstance()
         val url = YamiboRoute.Domain.build()
         var remaining = cookies.size
@@ -105,7 +108,7 @@ class AndroidAuthRepository(
         val cookie = manager.getCookie(url) ?: return
         cookieStore.save(cookie)
         yamiboClient.setCookie(cookie, importNox = true)
-        AuthRepository.completeAuthenticationCookies(cookie).forEach { (name, value) ->
+        completeAuthenticationCookies(cookie).forEach { (name, value) ->
             manager.setCookie(url, cookieDirective(name, value, persist = true))
         }
         manager.flush()

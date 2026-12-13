@@ -29,7 +29,6 @@ internal fun buildRubyInlineLayout(
         val end = ruby.end
         if (
             start < cursor ||
-            start < 0 ||
             end > text.length ||
             start >= end ||
             ruby.rubyText.isBlank()

@@ -82,20 +82,19 @@ fun CatalogThreadCard(
             // Author + Time (Top)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 var hasLeadingMetadata = false
-                if (thread.author != null) {
+                thread.author?.let { author ->
                     UserAvatar(
-                        thread.author!!.avatarUrl,
+                        author.avatarUrl,
                         size = 22,
                         contentDescription = "Avatar",
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = thread.author!!.name,
+                        text = author.name,
                         fontSize = 12.sp,
                         color = colors.brownPrimary,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.clickable {
-                            val author = thread.author!!
                             navigator.navigate(IUserSpaceScreen(author.uid, author.name))
                         }
                     )

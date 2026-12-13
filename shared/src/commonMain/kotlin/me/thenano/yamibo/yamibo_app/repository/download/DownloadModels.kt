@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
@@ -19,8 +20,6 @@ data class ThreadPageDownloadKey(
     override val stableId: String
         get() = "thread_${tid}_page_${page}_author_${authorId ?: "all"}"
 
-    val threadPrefix: String
-        get() = "thread_${tid}_"
 }
 
 internal val DownloadTaskKey.parentDirectory: String? get() = when (this) {
@@ -299,6 +298,6 @@ data class DownloadedContentItem(
     val imageCount: Int,
     val imageBytes: Long,
     val missingImageCount: Int = 0,
-    @kotlinx.serialization.Transient val owner: Int? = null,
+    @Transient val owner: Int? = null,
     val accountScoped: Boolean = false,
 )

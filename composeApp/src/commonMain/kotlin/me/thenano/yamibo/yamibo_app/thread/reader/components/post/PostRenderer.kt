@@ -1,5 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader.components.post
 
+import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import YamiboIcons
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +46,7 @@ import io.github.littlesurvival.dto.page.VotersPopoutScreen
 import io.github.littlesurvival.dto.value.PollOptionId
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -423,10 +426,10 @@ fun PostRenderer(
         var rateHint by remember { mutableStateOf<String?>(null) }
         var dailyRemaining by remember { mutableStateOf<Int?>(null) }
         var loadingDailyRemaining by remember { mutableStateOf(true) }
-        val ratingAuth = me.thenano.yamibo.yamibo_app.LocalAuthRepository.current
+        val ratingAuth = LocalAuthRepository.current
         LaunchedEffect(post.pid, linkContext.currentTid) {
             dailyRemaining = linkContext.currentTid?.let { tid ->
-                me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata.ratingRemaining(
+                ForumSupplementalMetadata.ratingRemaining(
                     tid, post.pid, ratingAuth.cookieStore.load().orEmpty(),
                 )
             }
@@ -458,10 +461,11 @@ fun PostRenderer(
             title = { Text(i18n("本帖評分"), fontWeight = FontWeight.Bold, fontSize = 20.sp) },
             text = {
                 Column {
+                    val remaining = dailyRemaining
                     Text(
                         text = when {
                             loadingDailyRemaining -> i18n("今日剩餘評分：載入中")
-                            dailyRemaining != null -> i18n("今日剩餘評分：{}", dailyRemaining!!)
+                            remaining != null -> i18n("今日剩餘評分：{}", remaining)
                             else -> i18n("今日剩餘評分：暫無資料")
                         },
                         fontSize = 12.sp,
@@ -820,7 +824,7 @@ private fun RateOptionButton(
             color = if (selected) Color.White else colors.textDark,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            textAlign = TextAlign.Center,
         )
     }
 }

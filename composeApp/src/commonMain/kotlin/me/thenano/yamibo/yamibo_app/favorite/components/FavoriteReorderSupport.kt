@@ -82,8 +82,7 @@ internal fun Modifier.fastReorderDrag(
             }
 
             onDragStart()
-            val finished = false
-            while (!finished) {
+            while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 latest = change

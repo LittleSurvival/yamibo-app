@@ -60,7 +60,7 @@ class IOSForumRepository(
         yamiboClient.setNativeCookies(session)
         val result = yamiboClient.fetchForumById(fid, filterType, orderType, page)
 
-        return forumCache.store(forumCacheKey(fid, page, filterType, orderType), fid, session, result)
+        return forumCache.store(forumCache.key(fid, page, filterType, orderType), fid, session, result)
     }
 
     override suspend fun fetchSearch(
@@ -105,18 +105,5 @@ class IOSForumRepository(
         filterType: FilterType?,
         orderType: OrderType?,
     ): ForumPage? =
-        forumCache.get(forumCacheKey(fid, page, filterType, orderType), fid, cookieStore.load().orEmpty())
-
-    private fun forumCacheKey(
-        fid: ForumId,
-        page: Int,
-        filterType: FilterType?,
-        orderType: OrderType?,
-    ): String = ForumRepository.ForumCacheKey(
-        fid = fid.value,
-        page = page,
-        filterTypeId = filterType?.id?.value,
-        orderFilter = orderType?.filter,
-        orderBy = orderType?.orderBy,
-    ).toCacheKey()
+        forumCache.get(forumCache.key(fid, page, filterType, orderType), fid, cookieStore.load().orEmpty())
 }

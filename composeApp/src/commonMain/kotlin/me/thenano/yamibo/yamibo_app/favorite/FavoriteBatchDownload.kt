@@ -26,9 +26,7 @@ internal data class FavoriteBatchDownloadScope(
     val selectedCollectionCount: Int,
     val expandedCollectionItemCount: Int,
     val items: List<FavoriteItem>,
-) {
-    val totalItemCount: Int get() = items.size
-}
+)
 
 internal data class FavoriteBatchDownloadResult(
     val requested: Int,

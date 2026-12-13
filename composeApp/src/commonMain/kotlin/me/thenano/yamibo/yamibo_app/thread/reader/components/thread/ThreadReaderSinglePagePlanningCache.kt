@@ -282,9 +282,8 @@ internal class ThreadReaderSinglePagePlanningCache(
                     key to planner.plan(source.postId, blocks)
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             // A failed preflight must leave the normal renderer in charge of the error.
             return
         }
@@ -303,9 +302,8 @@ internal class ThreadReaderSinglePagePlanningCache(
             withContext(Dispatchers.Default) {
                 normalizeHtmlBlocks(HtmlParser.parseHtml(key.convertedContent))
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             return // Speculative work must not change how the foreground handles a failure.
         }
         if (key !in normalizedBlocks) normalizedBlocks.put(key, SinglePageNormalizedBody(blocks))
@@ -425,8 +423,8 @@ internal data class ThreadReaderSinglePageLayoutResult(
     val footerMeasurementSpecs: List<SinglePageFooterMeasurementSpec>,
 )
 
-private fun Post.singlePageFooterSectionGroups(includeNavigation: Boolean): List<Set<PostFooterSection>> {
-    val sections = buildSet {
+private fun Post.singlePageFooterSections(includeNavigation: Boolean): Set<PostFooterSection> =
+    buildSet {
         if (lastEditedTime != null) add(PostFooterSection.Metadata)
         if (includeNavigation) add(PostFooterSection.Navigation)
         if (poll != null) add(PostFooterSection.Poll)
@@ -435,8 +433,6 @@ private fun Post.singlePageFooterSectionGroups(includeNavigation: Boolean): List
         if (attachments.isNotEmpty()) add(PostFooterSection.Attachments)
         add(PostFooterSection.Actions)
     }
-    return if (sections.isEmpty()) emptyList() else listOf(sections)
-}
 
 private data class SinglePageFooterUnit(
     val sections: Set<PostFooterSection>,
@@ -720,16 +716,12 @@ internal fun ThreadReaderSinglePagePlanningCache.planLayout(
             )
             val showCommentReaderAction = hasSinglePageCommentNavigation(generation.isNovelThread)
             val includeNavigation = showTagAction || showCommentReaderAction
-            val footerGroups = if (
-                (plannedPages.size > 1 || entry.post.hasSinglePageSemanticFooter() || includeNavigation)
-            ) {
-                entry.post.singlePageFooterSectionGroups(includeNavigation)
-            } else {
-                emptyList()
-            }
             val maxPageHeightPx = (viewportHeightPx - pageVerticalPaddingPx).coerceAtLeast(1)
-            var inlineFooterMeasuredHeightPx: Int? = null
-            val footerUnits = footerGroups.flatMap { sections ->
+            val inlineFooterMeasuredHeightPx: Int?
+            val footerUnits = if (
+                plannedPages.size > 1 || entry.post.hasSinglePageSemanticFooter() || includeNavigation
+            ) {
+                val sections = entry.post.singlePageFooterSections(includeNavigation)
                 val measurementKeyPrefix = singlePageFooterMeasurementKeyPrefix(
                     postId = postId,
                     sections = sections,
@@ -758,6 +750,9 @@ internal fun ThreadReaderSinglePagePlanningCache.planLayout(
                 )
                 inlineFooterMeasuredHeightPx = singlePageMeasuredHeightCache[combinedMeasurementKey]
                 units
+            } else {
+                inlineFooterMeasuredHeightPx = null
+                emptyList()
             }
             footerUnits.forEach { unit ->
                 footerMeasurementSpecs += SinglePageFooterMeasurementSpec(

@@ -2,12 +2,15 @@
 
 package me.thenano.yamibo.yamibo_app
 
+import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.navigation.NativeNavigationBridge
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.repository.servernotice.DefaultServerNoticeRepository
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ServerNoticeStore
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import me.thenano.yamibo.yamibo_app.repository.tag.TagRepositoryImpl
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -15,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
@@ -40,8 +44,8 @@ import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.operationRecordingSettingsStore
-import me.thenano.yamibo.yamibo_app.repository.appsync.readHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.chineseconversion.createChineseConversionRepository
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 import me.thenano.yamibo.yamibo_app.util.readerDownloadImageFetcher
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadRuntime
 import me.thenano.yamibo.yamibo_app.repository.download.IOSDownloadStorageProvider
@@ -66,11 +70,11 @@ fun MainViewController() = ComposeUIViewController {
     /** Navigator Logic */
     val navigator = rememberRestorableNavigator()
     DisposableEffect(navigator) {
-        me.thenano.yamibo.yamibo_app.navigation.NativeNavigationBridge.onBack = { navigator.dispatchBack() }
-        me.thenano.yamibo.yamibo_app.navigation.NativeNavigationBridge.canGoBack = { navigator.stack.size > 1 }
+        NativeNavigationBridge.onBack = { navigator.dispatchBack() }
+        NativeNavigationBridge.canGoBack = { navigator.stack.size > 1 }
         onDispose {
-            me.thenano.yamibo.yamibo_app.navigation.NativeNavigationBridge.onBack = null
-            me.thenano.yamibo.yamibo_app.navigation.NativeNavigationBridge.canGoBack = null
+            NativeNavigationBridge.onBack = null
+            NativeNavigationBridge.canGoBack = null
         }
     }
     val windowServices = rememberAppWindowServices()
@@ -135,7 +139,7 @@ fun MainViewController() = ComposeUIViewController {
             true
         )
         val cacheDir = paths.first() as String
-        me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory(dbFactory, cacheDirPath = cacheDir, database = appDatabase)
+        DiskCacheFactory(dbFactory, cacheDirPath = cacheDir, database = appDatabase)
     }
 
     val forumRepository = remember {
@@ -145,7 +149,7 @@ fun MainViewController() = ComposeUIViewController {
     val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
     val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
     val chineseConversionRepository = remember { createChineseConversionRepository() }
-    val tagRepository = remember { IOSTagRepository(cookieStore, yamiboClient, diskCacheFactory) }
+    val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setNativeCookies(it) } }
     val remoteFavoriteRepository = remember { IOSFavoriteRepository(cookieStore, yamiboClient) }
     val repositories = remember {
         AppRepositories(
@@ -211,7 +215,7 @@ fun MainViewController() = ComposeUIViewController {
         )
     }
     LaunchedEffect(downloadRepository) {
-        androidx.compose.runtime.withFrameNanos { }
+        withFrameNanos { }
         downloadRepository.preloadStoredIndexKey()
     }
     // Verify the shelf while the explicitly requested offline reader is being composed.
@@ -228,7 +232,7 @@ fun MainViewController() = ComposeUIViewController {
         attachIOSAppSyncLifecycle(appSyncLifecycleController)
         onDispose { detachIOSAppSyncLifecycle(appSyncLifecycleController) }
     }
-    androidx.compose.runtime.LaunchedEffect(backupRepository) {
+    LaunchedEffect(backupRepository) {
         diskCacheFactory.backupStorageUsageProvider = { backupRepository.getBackupStorageBytes() }
     }
     val backgroundAccessRepository = remember { IOSBackgroundAccessRepository() }
@@ -238,9 +242,6 @@ fun MainViewController() = ComposeUIViewController {
             appSettingsRepository.forumReadingMode(fid).getValue()
         }
     }
-    val readHistoryRepository = remember {
-        appSyncService.readHistoryRepository(IOSReadHistoryRepository(appDatabase))
-    }
     val signRepository = remember {
         SignRepositoryImpl(
             signStatusStore = DatabaseSignStatusStore(appDatabase),
@@ -249,7 +250,6 @@ fun MainViewController() = ComposeUIViewController {
             yamiboClient = yamiboClient,
         )
     }
-    val themeRepository = remember { IOSThemeRepository() }
     val signReminderScheduler = remember { IOSSignReminderScheduler() }
     val appUpdateRepository = remember {
         DefaultAppUpdateRepository(
@@ -278,16 +278,14 @@ fun MainViewController() = ComposeUIViewController {
         LocalFontRepository provides fontRepository,
         LocalBackgroundAccessRepository provides backgroundAccessRepository,
         LocalNovelThreadCacheRepository provides novelCacheRepository,
-        LocalReadHistoryRepository provides readHistoryRepository,
         LocalSignRepository provides signRepository,
-        LocalThemeRepository provides themeRepository,
         LocalDiskCacheFactory provides diskCacheFactory,
         LocalSignReminderScheduler provides signReminderScheduler,
     ) {
         val messageNotificationEnabled = appSettingsRepository.messageNotificationEnabled.state()
         val messageNotificationInterval = appSettingsRepository.messageNotificationInterval.state()
 
-        androidx.compose.runtime.LaunchedEffect(messageNotificationEnabled, messageNotificationInterval) {
+        LaunchedEffect(messageNotificationEnabled, messageNotificationInterval) {
             messageNotificationScheduler.setEnabled(
                 enabled = messageNotificationEnabled,
                 interval = messageNotificationInterval,

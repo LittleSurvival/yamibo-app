@@ -57,7 +57,7 @@ fun ReaderPageProgressSlideBar(
     readerScrollState: ScrollableState,
     modifier: Modifier = Modifier,
     onSeek: suspend (Float) -> Unit,
-    thumbColor: androidx.compose.ui.graphics.Color? = null,
+    thumbColor: Color? = null,
 ) {
     val colors = YamiboTheme.colors
     val requests = remember { Channel<Float>(Channel.CONFLATED) }
@@ -109,8 +109,9 @@ fun ReaderPageProgressSlideBar(
                         dragFraction = latestFraction().coerceIn(0f, 1f)
                         if (drag(down.id) { change ->
                             change.consume()
-                            dragFraction = readerTrackFraction(change.position.y, size.height.toFloat(), thumbHeightPx)
-                            requests.trySend(dragFraction!!)
+                            val fraction = readerTrackFraction(change.position.y, size.height.toFloat(), thumbHeightPx)
+                            dragFraction = fraction
+                            requests.trySend(fraction)
                         }) {
                             currentEvent.changes.forEach { it.consume() }
                         }

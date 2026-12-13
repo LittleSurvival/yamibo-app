@@ -271,7 +271,7 @@ fun FavoriteSearchTopBar(
             textStyle = TextStyle(fontSize = 15.sp),
         )
         Spacer(Modifier.width(6.dp))
-        Surface(onClick = onSearch, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = colors.brownDeep) {
+        Surface(onClick = onSearch, shape = RoundedCornerShape(12.dp), color = colors.brownDeep) {
             Text(
                 text = i18n("搜尋"),
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -312,7 +312,7 @@ fun FavoriteSyncCategoryDialog(
                             .pointerInput(category.id) {
                                 detectTapGestures(onTap = { onSelect(category.id) })
                             },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = if (selected) colors.brownPrimary.copy(alpha = 0.16f) else colors.creamBackground,
                         border = BorderStroke(
                             1.dp,

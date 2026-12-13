@@ -20,16 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Logger
-import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 
 class AndroidDownloadStorageProvider(
     context: Context,
     private val folderUri: () -> String,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : DownloadStorageProvider {
-    constructor(context: Context, appSettingsRepository: AppSettingsRepository, json: Json = Json { ignoreUnknownKeys = true }) :
-        this(context, appSettingsRepository.backupFolderUri::getValue, json)
-
     private val resolver = context.applicationContext.contentResolver
 
     override val mayHaveDownloads: Boolean get() = folderUri().isNotBlank()
@@ -398,7 +394,7 @@ class AndroidDownloadStorageProvider(
                 // Pipe-backed documents can reuse the same URI after replacement. Drop the
                 // seekable copy first so a transfer retry reads the newly installed ZIP.
                 if (current != null && name.endsWith(".zip")) {
-                    val cache = cachedArchive(checkNotNull(current), path)
+                    val cache = cachedArchive(current, path)
                     check(!cache.exists() || cache.delete())
                 }
                 previous = current?.let { checkNotNull(DocumentsContract.renameDocument(resolver, it, "$name.previous")) }
@@ -558,10 +554,6 @@ class AndroidDownloadStorageProvider(
         const val QUEUE_FILE = "queue.json"
     }
 }
-internal fun isCompletedThreadDownloadDirectory(name: String): Boolean =
-    name.startsWith("thread_") &&
-        !name.endsWith(".tmp") &&
-        !name.endsWith(".previous")
 
 internal fun Throwable.isMissingDocumentFailure(): Boolean {
     var error: Throwable? = this
@@ -575,7 +567,7 @@ internal fun Throwable.isMissingDocumentFailure(): Boolean {
 internal actual fun isReadableDownloadedBitmap(bytes: ByteArray): Boolean {
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         return try {
-            val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+            val source = android.graphics.ImageDecoder.createSource(ByteBuffer.wrap(bytes))
             android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / 256).coerceAtLeast(1))
             }.recycle()

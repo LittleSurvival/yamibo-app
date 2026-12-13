@@ -114,9 +114,8 @@ internal class JournalRetirementCoordinator(
                     return advance(evaluation.proof, accountBinding, formHash, now)
                 }
             }
-        } catch (error: CancellationException) {
-            throw error
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             return AppSyncJournalRetirementMaintenanceResult.RetryableFailure(
                 error.message ?: error::class.simpleName ?: "Unknown retirement failure",
             )

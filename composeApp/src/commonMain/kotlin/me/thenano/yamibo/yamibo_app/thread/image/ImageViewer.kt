@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.image
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,7 +45,7 @@ import org.jetbrains.compose.resources.painterResource
 import yamibo_app.composeapp.generated.resources.Res
 import yamibo_app.composeapp.generated.resources.image_icon
 
-val LocalReaderOverlayVisible = compositionLocalOf<() -> Boolean> { { false } }
+val LocalReaderOverlayVisible = compositionLocalOf { { false } }
 internal interface ReaderImagePainterCache {
     operator fun get(url: String): Painter?
     fun put(url: String, painter: Painter)
@@ -281,7 +282,7 @@ fun ImageViewer(
             .then(sizeResolver)
             .then(
                 if (hasGestures) {
-                    Modifier.pointerInput(hasGestures, enableContextMenu) {
+                    Modifier.pointerInput(enableContextMenu) {
                         detectTapGestures(
                             onTap = {
                                 latestOnSingleTap?.invoke()
@@ -435,7 +436,7 @@ private fun ImageLoadingContent(
             .padding(vertical = 1.dp),
         shape = RoundedCornerShape(14.dp),
         color = colors.creamSurface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.12f)),
     ) {
         Column(
             modifier = Modifier

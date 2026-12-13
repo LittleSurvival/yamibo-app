@@ -54,7 +54,7 @@ internal class PathOfflineFiles(private val fs: FileSystem, private val writable
         val target = target(storage, path)
         val parent = checkNotNull(target.parent)
         fs.createDirectories(parent)
-        val tmp = target(storage, path + ".tmp")
+        val tmp = target(storage, "$path.tmp")
         try {
             fs.sink(tmp).buffer().use { sink -> source().use(sink::writeAll) }
             fs.source(tmp).verifyDigest(checksum)

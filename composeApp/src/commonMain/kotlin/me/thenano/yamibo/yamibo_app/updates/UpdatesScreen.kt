@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.updates
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
 import YamiboIcons
@@ -14,6 +16,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.UserId
@@ -41,6 +44,7 @@ import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
@@ -88,9 +92,9 @@ internal fun favoriteUpdateThreadTargetKeys(
         .toSet()
 
 internal fun favoriteUpdateAutoRefreshEntries(
-    entries: List<me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry>,
+    entries: List<DownloadQueueEntry>,
     targetKeys: Set<UpdateDownloadTargetKey>,
-): List<Pair<me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry, ThreadPageDownloadKey>> =
+): List<Pair<DownloadQueueEntry, ThreadPageDownloadKey>> =
     entries
         .asSequence()
         .filter { it.status == DownloadStatus.UpdateAvailable }
@@ -120,7 +124,7 @@ fun UpdatesScreen() {
     val navigator = LocalNavigator.current
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
 
     var state by remember { mutableStateOf<UpdatesScreenState>(UpdatesScreenState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -378,14 +382,14 @@ fun UpdatesScreen() {
                                         scope.launch {
                                             favoriteUpdateRunner.cancelUpdate(runId)
                                             loadUpdates()
-                                            feedbackController.post(i18n("已取消收藏更新檢查"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                            feedbackController.post(i18n("已取消收藏更新檢查"), duration = AppFeedbackDuration.Short)
                                         }
                                     },
                                     onInterruptFavoriteUpdate = { runId ->
                                         scope.launch {
                                             favoriteUpdateRunner.interruptUpdate(runId)
                                             loadUpdates()
-                                            feedbackController.post(i18n("已中斷收藏更新檢查"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                            feedbackController.post(i18n("已中斷收藏更新檢查"), duration = AppFeedbackDuration.Short)
                                         }
                                     },
                                     onResumeFavoriteUpdate = {
@@ -394,13 +398,13 @@ fun UpdatesScreen() {
                                                 is FavoriteUpdateRunner.LaunchResult.Started -> {
                                                     appSettingsRepository.favoriteUpdateHiddenRunId.setValue("")
                                                     loadUpdates()
-                                                    feedbackController.post(i18n("繼續檢查收藏更新"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                                    feedbackController.post(i18n("繼續檢查收藏更新"), duration = AppFeedbackDuration.Short)
                                                 }
                                                 is FavoriteUpdateRunner.LaunchResult.Rejected -> {
-                                                    feedbackController.post(i18n(result.reason), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                                    feedbackController.post(i18n(result.reason), duration = AppFeedbackDuration.Short)
                                                 }
                                                 null -> {
-                                                    feedbackController.post(i18n("沒有可繼續的收藏更新任務"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                                    feedbackController.post(i18n("沒有可繼續的收藏更新任務"), duration = AppFeedbackDuration.Short)
                                                 }
                                             }
                                         }
@@ -412,7 +416,7 @@ fun UpdatesScreen() {
                                             favoriteUpdateRunner.schedulePeriodicUpdate(interval)
                                             feedbackController.post(
                                                 i18n("刷新週期已改為 {}", interval.localizedLabel()),
-                                                duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                                                duration = AppFeedbackDuration.Short,
                                             )
                                         }
                                     },
@@ -483,11 +487,11 @@ fun UpdatesScreen() {
                                 appSettingsRepository.favoriteUpdateHiddenRunId.setValue("")
                                 feedbackController.post(
                                     i18n("開始全域刷新收藏更新"),
-                                    duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short
+                                    duration = AppFeedbackDuration.Short
                                 )
                             }
                             is FavoriteUpdateRunner.LaunchResult.Rejected -> {
-                                feedbackController.post(i18n(result.reason), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                feedbackController.post(i18n(result.reason), duration = AppFeedbackDuration.Short)
                             }
                         }
                     }
@@ -518,7 +522,7 @@ fun UpdatesScreen() {
         if (!updateSuccess.filtersLoaded || updateSuccess.filtersLoading ||
             !updateSuccess.scopeTargetsLoaded || updateSuccess.scopeTargetsLoading
         ) {
-            LaunchedEffect(showUpdateScopeDialog, updateSuccess) {
+            LaunchedEffect(updateSuccess) {
                 loadUpdateFilters()
                 val latest = state as? UpdatesScreenState.Success ?: return@LaunchedEffect
                 loadScopeTargetsForDialog(latest)
@@ -587,7 +591,7 @@ private fun navigateFavoriteUpdateEvent(
     when (event.targetType) {
         FavoriteStoreRepository.FavoriteTargetType.TagManga -> navigator.navigate(
             ITagDetailScreen(
-                tagId = io.github.littlesurvival.dto.value.TagId(event.targetId.toInt()),
+                tagId = TagId(event.targetId.toInt()),
                 title = event.title,
             )
         )

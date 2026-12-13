@@ -6,13 +6,7 @@ interface ChapterStateRepository {
     enum class TargetType {
         ThreadPost,
         TagMangaThread,
-        RssSearchThread;
-
-        companion object {
-            fun fromStorage(value: String): TargetType {
-                return entries.firstOrNull { it.name == value } ?: ThreadPost
-            }
-        }
+        RssSearchThread,
     }
 
     data class Entry(
@@ -25,10 +19,7 @@ interface ChapterStateRepository {
         val lastPageIndex: Int?,
         val totalPages: Int?,
         val updatedAt: Long,
-    ) {
-        val hasProgress: Boolean
-            get() = !read && progressPercent > 0
-    }
+    )
 
     data class ProgressUpdate(
         val targetType: TargetType,

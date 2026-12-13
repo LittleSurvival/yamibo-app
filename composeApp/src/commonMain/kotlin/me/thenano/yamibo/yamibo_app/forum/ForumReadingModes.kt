@@ -168,9 +168,8 @@ internal class ForumThreadOpener(
                 val scope = readerAccessScope(cookies.load().orEmpty())
                 scope to forums.get(scope, tid)
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.w("ForumThreadOpener", "Failed to read board for thread ${tid.value}", error)
             null to null
         }
@@ -204,9 +203,8 @@ internal class ForumThreadOpener(
                 }
                 resolved
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
             candidate
         }
     }

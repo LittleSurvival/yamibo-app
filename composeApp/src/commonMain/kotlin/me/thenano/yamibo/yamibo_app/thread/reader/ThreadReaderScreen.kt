@@ -2,7 +2,12 @@ package me.thenano.yamibo.yamibo_app.thread.reader
 
 import androidx.compose.foundation.gestures.scrollBy
 import io.github.littlesurvival.dto.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderPageLoader
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
@@ -21,6 +26,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,6 +63,7 @@ import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -89,6 +96,8 @@ import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkCont
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonDisplayMode
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonJumpTarget
 import me.thenano.yamibo.yamibo_app.repository.settings.ThreadReaderMode
+import me.thenano.yamibo.yamibo_app.task.AppTaskKey
+import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadLoadingSkeleton
 import me.thenano.yamibo.yamibo_app.thread.image.*
@@ -523,9 +532,8 @@ private inline fun prepareReaderBody(
     val blocks = if (shouldSegment || prepareOpeningBody) {
         try {
             normalizeHtmlBlocks(HtmlParser.parseHtml(contentHtml))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // A speculative short-body parse must not turn a successful fetch into a load error.
             if (shouldSegment) throw error else null
         }
@@ -822,12 +830,12 @@ internal fun ThreadReaderScreen(
     val threadCoverResolver = remember(threadRepository) { ThreadCoverResolver(threadRepository) }
     var showFavoriteDialog by remember { mutableStateOf(false) }
     var favoriteDialogCategories by remember {
-        mutableStateOf<List<me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategory>>(emptyList())
+        mutableStateOf<List<FavoriteStoreRepository.FavoriteCategory>>(emptyList())
     }
     var favoriteDialogCategorySelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var favoriteDialogSelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var favoriteDialogOptions by remember {
-        mutableStateOf<List<me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCollectionOption>>(
+        mutableStateOf<List<FavoriteStoreRepository.FavoriteCollectionOption>>(
             emptyList()
         )
     }
@@ -851,7 +859,7 @@ internal fun ThreadReaderScreen(
         ) {
             return null
         }
-        return me.thenano.yamibo.yamibo_app.util.normalizeImageUrl(rawUrl)
+        return normalizeImageUrl(rawUrl)
     }
 
     LaunchedEffect(canonicalCover?.resolvedUrl) {
@@ -871,9 +879,8 @@ internal fun ThreadReaderScreen(
                     contentCoverRepository.setAutomaticCover(coverKey, automatic)
                     catalogCoverKey?.let { contentCoverRepository.setAutomaticCover(it, automatic) }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.w("ThreadReaderScreen", "Failed to update reader cover", error)
             }
         }
@@ -897,14 +904,14 @@ internal fun ThreadReaderScreen(
 
     fun launchFavoriteTask(action: String, operation: suspend () -> Unit) {
         appTaskManager.launch(
-            key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("favorite:$action:thread:${tid.value}"),
+            key = AppTaskKey("favorite:$action:thread:${tid.value}"),
             operation = operation,
         )
     }
 
     fun launchDownloadTask(action: String, operation: suspend () -> Unit) {
         appTaskManager.launch(
-            key = me.thenano.yamibo.yamibo_app.task.AppTaskKey("download:$action:thread:${tid.value}"),
+            key = AppTaskKey("download:$action:thread:${tid.value}"),
             operation = operation,
         )
     }
@@ -1172,9 +1179,8 @@ internal fun ThreadReaderScreen(
                                     measuredRatios[imageUrl] =
                                         result.image.height.toFloat() / result.image.width.toFloat()
                                 }
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
                             } catch (error: Exception) {
+                                if (error is CancellationException) throw error
                                 Logger.w("ThreadReaderScreen", "Image geometry unavailable", error)
                             }
                         }
@@ -1801,7 +1807,7 @@ internal fun ThreadReaderScreen(
     }
 
     // All callers, including a retained back handler, capture through this same current projection.
-    val captureLatest by rememberUpdatedState<() -> ReaderPersistenceSnapshot?>(
+    val captureLatest by rememberUpdatedState(
         @DontMemoize { captureCurrentReadingSnapshot() }
     )
     val snapshotWriter = remember(
@@ -2024,6 +2030,7 @@ internal fun ThreadReaderScreen(
             try {
                 favoriteRepository.syncFavoriteMetadata(favoriteTarget(coverOverride = resolvedCoverUrl))
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.w(
                     "ThreadReaderScreen",
                     "Failed to sync favorite metadata after cover selection tid=${tid.value}",
@@ -2126,16 +2133,15 @@ internal fun ThreadReaderScreen(
                         } else if (offlineOnly && autoTriggered) {
                             failedAutoLoadPages[page] = message
                         } else {
-                            if (autoTriggered && page != initialPage && page != 1) failedAutoLoadPages[page] = message
+                            if (autoTriggered) failedAutoLoadPages[page] = message
                             feedbackController.post(if (offlineOnly) message else i18n("載入失敗: {}", message))
                         }
                     }
                 }
             }
             return loadSucceeded
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.w("ThreadReaderScreen", "Failed to load reader page", error)
             if (state is ReaderState.Loading || posts.isEmpty()) showPageError(i18n("載入失敗，請重試"))
             else feedbackController.post(i18n("載入失敗，請重試"))
@@ -2248,7 +2254,7 @@ internal fun ThreadReaderScreen(
         val position = fraction.coerceIn(0f, 1f) * totalPages.coerceAtLeast(1)
         val page = (position.toInt() + 1).coerceIn(1, totalPages.coerceAtLeast(1))
         if (!loadPage(page)) return
-        val range = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+        val range = withTimeoutOrNull(5_000.milliseconds) {
             snapshotFlow { latestSeekRanges[page] }.first { it != null && !it.isEmpty() }
         } ?: return
         val withinPage = if (fraction >= 1f) 1f else position % 1f
@@ -2257,7 +2263,7 @@ internal fun ThreadReaderScreen(
         if (isSinglePageMode) setSinglePageEntryIndex(index)
         listState.scrollToItem(if (isSinglePageMode) 0 else index)
     }
-    me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { seekReader(0f) }
+    StatusBarScrollToTop { seekReader(0f) }
 
     // A prepended page or decoded image can shift a saved paragraph after its first layout.
     centeredEntry?.takeUnless { isSinglePageMode }?.let { (key, ratio) ->
@@ -2382,9 +2388,8 @@ internal fun ThreadReaderScreen(
                 hasRestoredPosition = true
                 canPersistReadingState = true
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.w("ThreadReaderScreen", "Failed to load initial reader page", error)
             hasResolvedInitialHistoryLookup = true
             state = ReaderState.Error(i18n("載入失敗，請重試"))
@@ -2664,6 +2669,7 @@ internal fun ThreadReaderScreen(
         try {
             persistCurrentReadingState(flush = true)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Logger.e("ThreadReaderScreen", "Failed to persist reading state when drawer opened tid=${tid.value}", error)
         }
     }
@@ -2680,7 +2686,7 @@ internal fun ThreadReaderScreen(
 
         var anchorY: Long? = null
         val hideDelay = 1800.milliseconds
-        var lastMotion = TimeSource.Monotonic.markNow()
+        var lastMotion: TimeSource.Monotonic.ValueTimeMark
         var hideJob: Job? = null
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
@@ -2706,7 +2712,7 @@ internal fun ThreadReaderScreen(
                     lastMotion = TimeSource.Monotonic.markNow()
                     if (hideJob?.isActive != true) {
                         showScrollJumpButtonAfterSlide = true
-                        hideJob = launch {
+                        hideJob = this@LaunchedEffect.launch {
                             var remaining = hideDelay
                             do {
                                 delay(remaining)
@@ -2742,7 +2748,7 @@ internal fun ThreadReaderScreen(
         val cookie = authRepo.cookieStore.load().orEmpty()
         val widthPx = (readerViewportWidthPx * readerContentWidthFraction).toInt().coerceAtLeast(1)
         val prefetchJobs = mutableMapOf<String, Job>()
-        var visibleUrls = emptySet<String>()
+        var visibleUrls: Set<String>
         snapshotFlow {
             if (isJumpingToEdge) {
                 null
@@ -2774,7 +2780,7 @@ internal fun ThreadReaderScreen(
             for (imageUrl in urls) {
                 if (imageUrl in failedImageMessages || MissingThreadImage.isReaderUri(imageUrl)) continue
                 prefetchJobs.getOrPut(imageUrl) {
-                    launch {
+                    this@LaunchedEffect.launch {
                         imagePrefetchSemaphore.withPermit {
                             // A queued request may have become visible while waiting for a permit.
                             if ((!isSinglePageMode && imageUrl in visibleUrls) || imageUrl in failedImageMessages) {
@@ -2883,7 +2889,7 @@ internal fun ThreadReaderScreen(
     }
 
     /** The registered handler stays installed while its snapshot follows the current list projection. */
-    val saveOnBack by rememberUpdatedState<() -> Unit> { saveCurrentHistoryAndPop() }
+    val saveOnBack by rememberUpdatedState { saveCurrentHistoryAndPop() }
     DisposableEffect(tid, navigator) {
         val handler = {
             if (navigator.currentScreen is IThreadReaderScreen) {
@@ -4498,7 +4504,7 @@ internal fun ThreadReaderScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 132.dp)
                     .fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.creamSurface),
                 elevation = CardDefaults.cardElevation(4.dp),
                 onClick = { showRefreshDownloadedDialog = true },
@@ -4638,7 +4644,7 @@ internal fun ThreadReaderScreen(
                     reloadPostBookMarks()
                     feedbackController.post(
                         if (next) i18n("已新增書籤") else i18n("已移除書籤"),
-                        duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short,
+                        duration = AppFeedbackDuration.Short,
                     )
                 }
             },
@@ -4652,7 +4658,7 @@ internal fun ThreadReaderScreen(
                     )
                     feedbackController.post(
                         i18n("已標為已讀"),
-                        duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short
+                        duration = AppFeedbackDuration.Short
                     )
                 }
             },
@@ -4666,7 +4672,7 @@ internal fun ThreadReaderScreen(
                     )
                     feedbackController.post(
                         i18n("已標為未讀"),
-                        duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short
+                        duration = AppFeedbackDuration.Short
                     )
                 }
             },
@@ -4701,7 +4707,7 @@ internal fun ThreadReaderScreen(
                     }
                     feedbackController.post(
                         i18n("已清除全部閱讀紀錄"),
-                        duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short
+                        duration = AppFeedbackDuration.Short
                     )
                 }
             },
@@ -4730,10 +4736,10 @@ private fun ReaderCatalogPanelWithPosition(
     loadedPostsByPage: Map<Int, List<Post>>,
     bookmarkedPostIds: Set<Long>,
     readPostIds: Set<Long>,
-    chapterStates: kotlinx.coroutines.flow.StateFlow<Map<Long, ChapterStateRepository.Entry>>,
+    chapterStates: StateFlow<Map<Long, ChapterStateRepository.Entry>>,
     onPageOrPostClick: (Int, Post?) -> Unit,
     onDownload: () -> Unit,
-    downloadEntriesByPage: Map<Int, me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry>,
+    downloadEntriesByPage: Map<Int, DownloadQueueEntry>,
     onPostLongPress: (Post) -> Unit,
     drawerOpen: Boolean,
     onLoadPage: suspend (Int) -> Boolean,
@@ -4861,7 +4867,7 @@ private fun ThreadReaderMeasureHost(
 private suspend fun PointerInputScope.observeReaderScroll(
     listState: LazyListState,
     readerScrollSession: ReaderScrollSession,
-    scope: kotlinx.coroutines.CoroutineScope,
+    scope: CoroutineScope,
     onMoved: (dragging: Boolean) -> Unit,
     onScrollStarted: () -> Unit,
     recordCrossedIndices: (IntRange?) -> Unit,

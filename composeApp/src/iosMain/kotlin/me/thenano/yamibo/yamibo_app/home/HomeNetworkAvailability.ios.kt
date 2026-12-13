@@ -1,5 +1,3 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-
 package me.thenano.yamibo.yamibo_app.home
 
 import kotlinx.coroutines.channels.awaitClose

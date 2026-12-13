@@ -1043,7 +1043,7 @@ class FavoriteUpdateRepositoryImpl internal constructor(
     private fun FavoriteUpdateEvent.toModel(): UpdateEvent =
         UpdateEvent(
             id = id,
-            targetType = FavoriteStoreRepository.FavoriteTargetType.fromStorage(targetType),
+            targetType = favoriteTargetTypeFromStorage(targetType),
             targetId = targetId,
             authorId = authorId?.takeIf { it != 0L },
             fid = fid?.toInt(),

@@ -36,11 +36,4 @@ object AndroidAppSyncLifecycleBridge {
         deliveredSessionGeneration = sessionGeneration
         current.onForegroundSessionStarted()
     }
-
-    internal fun resetForTest() {
-        controller = null
-        foreground = false
-        sessionGeneration = 0
-        deliveredSessionGeneration = 0
-    }
 }

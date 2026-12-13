@@ -25,6 +25,7 @@ import me.thenano.yamibo.yamibo_app.LocalNovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.font.getFontFamily
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.font.FontLoadResult
 import me.thenano.yamibo.yamibo_app.repository.font.LoadedFont
@@ -32,7 +33,7 @@ import me.thenano.yamibo.yamibo_app.util.state
 
 @Composable
 fun FontManagementSetting(
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
     modifier: Modifier = Modifier,
 ) {
     val fontRepository = LocalFontRepository.current

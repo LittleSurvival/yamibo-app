@@ -24,10 +24,7 @@ interface FavoriteShareRepository {
         val unsupportedCount: Int,
         val invalidCount: Int,
         val folders: List<FolderPreview>,
-    ) {
-        @Suppress("Unused")
-        val importableCount: Int = itemCount - duplicateCount - unsupportedCount - invalidCount
-    }
+    )
 
     data class FolderPreview(
         val name: String,

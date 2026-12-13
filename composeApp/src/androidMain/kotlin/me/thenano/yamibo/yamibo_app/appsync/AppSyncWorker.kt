@@ -21,6 +21,7 @@ import me.thenano.yamibo.yamibo_app.AppVersion
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
+import kotlinx.coroutines.CancellationException
 
 class AppSyncWorker(
     context: Context,
@@ -94,6 +95,7 @@ class AppSyncWorker(
             -> Result.retry()
         }
     } catch (error: Throwable) {
+        if (error is CancellationException) throw error
         Logger.e("AppSyncWorker", "Background AppSync failed", error)
         Result.retry()
     }

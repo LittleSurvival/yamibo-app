@@ -51,9 +51,8 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
                 if (owner != null) {
                     try {
                         chapters = catalog.downloadedReaderChapters(owner, current.thread.forum.fid, tid)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
                     } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         error = e.message
                     }
                 }
@@ -67,9 +66,8 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
                 is RssMangaChapterDownloadKey -> !downloads.getRssMangaChapterImages(key).isNullOrEmpty()
                 else -> false
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             error = e.message
         } finally {
             ready = true

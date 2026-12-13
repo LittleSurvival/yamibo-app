@@ -65,6 +65,7 @@ internal fun RateResultsDialog(
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 520.dp)) {
+                val result = page
                 when {
                     loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = colors.brownPrimary)
@@ -76,8 +77,7 @@ internal fun RateResultsDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
 
-                    page != null -> {
-                        val result = page!!
+                    result != null -> {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,

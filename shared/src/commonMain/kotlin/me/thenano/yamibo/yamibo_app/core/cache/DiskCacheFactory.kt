@@ -17,6 +17,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
@@ -103,9 +104,8 @@ class ThreadForumIndex internal constructor(private val disk: DiskCache<ThreadFo
                     val previous = disk.get(key)
                     resolved = resolved.withKnownDetails(previous)
                     if (previous != resolved) disk.set(key, resolved)
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     Logger.w("ThreadForumIndex", "Failed to cache board for thread ${tid.value}", error)
                 }
                 if (current == null || current.info != resolved || current.restored) rememberListed(scope, mapOf(tid to resolved))
@@ -145,7 +145,7 @@ class DiskCacheFactory(
         noinline removeIndex: ((String) -> Unit)? = null,
     ): DiskCache<T> {
         val serializer = try {
-            kotlinx.serialization.serializer<T>()
+            serializer<T>()
         } catch (e: Exception) {
             Logger.e("", "DiskCacheFactory: Could not find serializer for ${T::class.simpleName}. Disk cache will be disabled, using L1 MemoryCache only.", e)
             null

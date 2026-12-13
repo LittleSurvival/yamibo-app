@@ -16,6 +16,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.FavoriteLocationSelection
 import me.thenano.yamibo.yamibo_app.favorite.FavoriteMultiPathRemoveDialog
 import me.thenano.yamibo.yamibo_app.favorite.FavoriteRemovalConfirmDialog
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 
@@ -162,7 +163,7 @@ internal fun CatalogFavoriteRemovalDialogs(
     showRemovalConfirm: Boolean,
     showMultiPathDialog: Boolean,
     pendingSelection: FavoriteLocationSelection?,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
+    feedbackController: AppFeedbackController,
     setShowRemovalConfirm: (Boolean) -> Unit,
     setShowMultiPathDialog: (Boolean) -> Unit,
     clearPendingSelection: () -> Unit,

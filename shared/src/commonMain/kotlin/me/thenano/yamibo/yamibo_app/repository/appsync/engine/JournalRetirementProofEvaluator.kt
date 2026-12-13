@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.appsync.engine
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncReplicaObservation
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncReplicaKey
+import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncJournalPayload
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.resolvedPublishedThroughSequence
 
 internal data class AppSyncJournalRetirementProof(
@@ -150,6 +151,6 @@ internal class JournalRetirementProofEvaluator(
         }
     }
 
-    private fun me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncJournalPayload
+    private fun AppSyncJournalPayload
         .replicaKey(): SyncReplicaKey = SyncReplicaKey(deviceId, deviceEpoch)
 }

@@ -26,6 +26,7 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.engine.CheckpointCoordina
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.CheckpointProjection
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.CheckpointCreationResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.DatabaseSyncDomainMaterializer
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.ManualSyncDifference
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.OperationSyncEngine
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.OperationSyncResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.engine.OperationReducer
@@ -44,6 +45,9 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.engine.LocalProjectionRep
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncBootstrapRollbackSnapshot
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallationState
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncOperationLifecycle
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySegmentWrite
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySession
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncIdentityGenerator
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationOrigin
@@ -52,12 +56,14 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.remote.YamiboAppSyncJourn
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCloudResetResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCapacityFeatureFlags
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCapacityFeatureFlagKeys
+import me.thenano.yamibo.yamibo_app.repository.backup.YamiboBackupFile
 import me.thenano.yamibo.yamibo_app.repository.bookmark.BookMarkRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.backup.CloudBackupPayloadCodec
 import me.thenano.yamibo.yamibo_app.repository.detailnote.DetailNoteRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteStoreRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteUpdateRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.readhistory.SqlDelightReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.rss.RssSearchSubscriptionRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.settings.core.BoolSetting
 import me.thenano.yamibo.yamibo_app.repository.settings.core.EnumSetting
@@ -289,7 +295,7 @@ internal data class ReliabilityDemandContext(
 
 private sealed interface LocalProjectionRepairResult {
     data class Ready(
-        val snapshot: me.thenano.yamibo.yamibo_app.repository.backup.YamiboBackupFile,
+        val snapshot: YamiboBackupFile,
         val repairedOperationCount: Int,
     ) : LocalProjectionRepairResult
 
@@ -607,9 +613,8 @@ class AppSyncService(
                 resumeRetryableInstallation(installation.state)
             }
             synchronize(binding, forceDiscovery, trigger, demand)
-        } catch (error: CancellationException) {
-            throw error
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             Logger.e(
                 APPSYNC_LOG_TAG,
                 "Synchronization crashed trigger=$trigger; pending operations were preserved",
@@ -1308,7 +1313,7 @@ class AppSyncService(
         val recoveryStatus = installation.accountBinding
             ?.let(recoveryStore::recoverySession)
             ?.takeIf {
-                it.phase != me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Completed
+                it.phase != AppSyncRecoveryPhase.Completed
             }
             ?.let { session ->
                 appSyncRecoveryStatus(session, recoveryStore.segmentWrites(session.sessionId))
@@ -1416,8 +1421,10 @@ fun AppSyncService?.favoriteUpdateRepository(
     mutationRecorder = this?.mutationRecorder,
 )
 
-fun AppSyncService?.readHistoryRepository(delegate: ReadHistoryRepository): ReadHistoryRepository =
-    this?.let { OperationRecordingReadHistoryRepository(delegate, it.mutationRecorder) } ?: delegate
+fun AppSyncService?.readHistoryRepository(db: Database): ReadHistoryRepository {
+    val history = SqlDelightReadHistoryRepository(db)
+    return if (this == null) history else OperationRecordingReadHistoryRepository(history, mutationRecorder)
+}
 
 internal fun AppSyncRecoveryPublicPhase.toServicePhase(): AppSyncServicePhase = when (this) {
     AppSyncRecoveryPublicPhase.Classifying -> AppSyncServicePhase.RecoveryClassifying
@@ -1430,10 +1437,9 @@ internal fun AppSyncRecoveryPublicPhase.toServicePhase(): AppSyncServicePhase = 
     AppSyncRecoveryPublicPhase.NeedsAttention -> AppSyncServicePhase.RecoveryNeedsAttention
 }
 
-internal fun me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
-    .requiresPayloadResume(): Boolean =
-    this != me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Completed &&
-        this != me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.NeedsAttention
+internal fun AppSyncRecoveryPhase.requiresPayloadResume(): Boolean =
+    this != AppSyncRecoveryPhase.Completed &&
+        this != AppSyncRecoveryPhase.NeedsAttention
 
 internal data class AppSyncRecoveryRunPolicy(
     val auditLocalProjection: Boolean,
@@ -1449,30 +1455,30 @@ internal fun appSyncRecoveryRunPolicy(
     detectEmptyCloud = requestedEmptyCloudDetection && !resumesCapacityRecovery,
 )
 
-internal fun me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.toPublicRecoveryPhase():
+internal fun AppSyncRecoveryPhase.toPublicRecoveryPhase():
     AppSyncRecoveryPublicPhase = when (this) {
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Classifying ->
+    AppSyncRecoveryPhase.Classifying ->
         AppSyncRecoveryPublicPhase.Classifying
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Staging ->
+    AppSyncRecoveryPhase.Staging ->
         AppSyncRecoveryPublicPhase.Staging
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.PublishingSegments ->
+    AppSyncRecoveryPhase.PublishingSegments ->
         AppSyncRecoveryPublicPhase.UploadingSegments
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.PublishingRoot ->
+    AppSyncRecoveryPhase.PublishingRoot ->
         AppSyncRecoveryPublicPhase.PublishingRoot
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.CommittingIndex ->
+    AppSyncRecoveryPhase.CommittingIndex ->
         AppSyncRecoveryPublicPhase.CommittingIndex
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.ActivatingLocal ->
+    AppSyncRecoveryPhase.ActivatingLocal ->
         AppSyncRecoveryPublicPhase.ActivatingLocal
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Cleaning,
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.Completed,
+    AppSyncRecoveryPhase.Cleaning,
+    AppSyncRecoveryPhase.Completed,
     -> AppSyncRecoveryPublicPhase.Cleaning
-    me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase.NeedsAttention ->
+    AppSyncRecoveryPhase.NeedsAttention ->
         AppSyncRecoveryPublicPhase.NeedsAttention
 }
 
 internal fun appSyncRecoveryStatus(
-    session: me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySession,
-    writes: List<me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySegmentWrite>,
+    session: AppSyncRecoverySession,
+    writes: List<AppSyncRecoverySegmentWrite>,
 ): AppSyncRecoveryStatus = AppSyncRecoveryStatus(
     phase = session.phase.toPublicRecoveryPhase(),
     encodedChars = session.encodedChars,
@@ -1554,7 +1560,7 @@ private fun AppSyncForcePreview.toInternal() = ManualSyncOverridePreview(
     direction = direction.toInternal(),
     token = token,
     differences = differences.map {
-        me.thenano.yamibo.yamibo_app.repository.appsync.engine.ManualSyncDifference(
+        ManualSyncDifference(
             domainId = it.domainId,
             added = it.added,
             updated = it.updated,

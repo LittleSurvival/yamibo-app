@@ -317,7 +317,7 @@ internal class FavoriteActions(
                 }
             }
             FavoriteAddSyncConfirmDialog(
-                onDismiss = { finish(false, false) },
+                onDismiss = { finish(rememberChoice = false, syncRemote = false) },
                 onConfirm = ::finish,
             )
         }

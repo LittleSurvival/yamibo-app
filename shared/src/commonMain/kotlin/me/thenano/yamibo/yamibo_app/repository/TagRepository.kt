@@ -7,14 +7,6 @@ import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 
 interface TagRepository {
-    data class TagCacheKey(val tagId: Int, val page: Int) {
-        fun toCacheKey(): String = "${tagId}_${page}"
-
-        companion object {
-            fun keyPrefix(tagId: Int): String = "${tagId}_"
-        }
-    }
-
     suspend fun fetchTagPage(tagId: TagId, page: Int = 1): YamiboResult<TagPage>
     suspend fun fetchExtractTags(tid: ThreadId): YamiboResult<Tags>
 

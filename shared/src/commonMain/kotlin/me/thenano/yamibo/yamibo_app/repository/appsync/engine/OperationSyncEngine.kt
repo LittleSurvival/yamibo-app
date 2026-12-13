@@ -9,13 +9,13 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncInstallation
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementIntent
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncOperationLifecycle
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncVerifiedCheckpoint
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortabilityPolicy
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortableEntityResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperation
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncReplicaKey
+import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCheckpointPayload
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncJournalPayload
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncProtocolCapabilities
 import me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCheckpointAcknowledgement
@@ -112,7 +112,7 @@ internal interface AppSyncJournalRemote {
     ): AppSyncJournalPublishResult
 
     suspend fun publishCheckpoint(
-        payload: me.thenano.yamibo.yamibo_app.repository.appsync.remote.AppSyncCheckpointPayload,
+        payload: AppSyncCheckpointPayload,
         formHash: FormHash,
     ): AppSyncCheckpointPublishResult =
         AppSyncCheckpointPublishResult.TerminalFailure("Checkpoint publication is unsupported")
@@ -192,7 +192,7 @@ internal interface SyncDomainStateAdapter {
     }
     fun adoptCheckpointWithinTransaction(entities: Collection<ResolvedSyncEntity>) =
         adoptCheckpoint(entities)
-    fun entityCount(domainId: me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId): Int =
+    fun entityCount(domainId: SyncDomainId): Int =
         currentState().keys.count { it.domainId == domainId }
 }
 
@@ -300,9 +300,8 @@ internal class OperationSyncEngine(
         try {
             try {
                 runAttempts(accountBinding, formHash, forceDiscovery, detectEmptyCloud)
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Logger.e(
                     LOG_TAG,
                     "Unexpected synchronization provider failure; pending operations were preserved",
@@ -358,8 +357,8 @@ internal class OperationSyncEngine(
             } else {
                 initialLoad
             }
-            val cloud = when (val result = authoritativeLoad) {
-                is AppSyncJournalLoadResult.Success -> result
+            val cloud = when (authoritativeLoad) {
+                is AppSyncJournalLoadResult.Success -> authoritativeLoad
                 AppSyncJournalLoadResult.NotLoggedIn -> {
                     store.updateState(AppSyncInstallationState.PausedAuth)
                     return OperationSyncResult.PausedAuth("Yamibo login is unavailable")
@@ -367,16 +366,16 @@ internal class OperationSyncEngine(
                 is AppSyncJournalLoadResult.RetryableFailure -> {
                     Logger.w(
                         LOG_TAG,
-                        "Journal load attempt ${attemptIndex + 1}/$maxAttempts failed: ${result.reason}",
+                        "Journal load attempt ${attemptIndex + 1}/$maxAttempts failed: ${authoritativeLoad.reason}",
                     )
                     if (attemptIndex == maxAttempts - 1) {
-                        return OperationSyncResult.RetryScheduled(result.reason)
+                        return OperationSyncResult.RetryScheduled(authoritativeLoad.reason)
                     }
                     return@repeat
                 }
                 is AppSyncJournalLoadResult.TerminalFailure -> {
                     store.updateState(AppSyncInstallationState.PausedProvider)
-                    return OperationSyncResult.PausedProvider(result.reason)
+                    return OperationSyncResult.PausedProvider(authoritativeLoad.reason)
                 }
             }
             if (

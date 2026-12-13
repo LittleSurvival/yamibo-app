@@ -1,11 +1,13 @@
 package me.thenano.yamibo.yamibo_app.message
 
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -38,10 +40,14 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.components.NoticeCard
 import me.thenano.yamibo.yamibo_app.message.components.PrivateMessageCard
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -73,7 +79,7 @@ fun MessageCenterScreen(
     val authRepository = LocalAuthRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = me.thenano.yamibo.yamibo_app.LocalAppFeedbackController.current
+    val feedbackController = LocalAppFeedbackController.current
     val currentUser = authRepository.currentUser()
 
     var selectedTab by remember { mutableStateOf(initialTab) }
@@ -84,7 +90,7 @@ fun MessageCenterScreen(
     var unreadNotices by remember(currentUser?.uid) { mutableStateOf(false) }
 
     suspend fun refreshUnreadTabs() {
-        val unread = me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata
+        val unread = ForumSupplementalMetadata
             .messageUnread(authRepository.cookieStore.load().orEmpty()) ?: return
         unread.messages?.let { unreadMessages = it }
         if (selectedTab != MessageCenterTab.Notices || state !is MessageCenterState.Success) {
@@ -210,7 +216,7 @@ fun MessageCenterScreen(
                             onOpenPrivateMessage = { user -> navigator.navigate(IPrivateMessageScreen(user.uid, user.name)) },
                             onMessageAction = {
                                 scope.launch {
-                                    feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration.Short)
+                                    feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = AppFeedbackDuration.Short)
                                 }
                             },
                         )
@@ -300,7 +306,7 @@ private fun MessageCenterTabRow(
 }
 
 private suspend fun fetchContent(
-    repository: me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository,
+    repository: UserSpaceRepository,
     tab: MessageCenterTab,
     page: Int,
 ): YamiboResult<MessageCenterContent> = when (tab) {
@@ -309,7 +315,7 @@ private suspend fun fetchContent(
 }
 
 private fun cachedContent(
-    repository: me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository,
+    repository: UserSpaceRepository,
     tab: MessageCenterTab,
     page: Int,
 ): MessageCenterContent? = when (tab) {
@@ -354,8 +360,8 @@ private fun MessageCenterMainContent(
     onOpenPrivateMessage: (User) -> Unit,
     onMessageAction: () -> Unit,
 ) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop { listState.scrollToItem(0) }
+    val listState = rememberLazyListState()
+    StatusBarScrollToTop { listState.scrollToItem(0) }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

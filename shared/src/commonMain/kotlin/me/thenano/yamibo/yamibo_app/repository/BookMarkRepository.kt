@@ -4,16 +4,7 @@ interface BookMarkRepository {
     enum class TargetType {
         ThreadPost,
         TagMangaThread,
-        RssSearchThread;
-
-        companion object {
-            fun fromStorage(value: String): TargetType {
-                return when (value) {
-                    "NovelPost" -> ThreadPost
-                    else -> entries.firstOrNull { it.name == value } ?: ThreadPost
-                }
-            }
-        }
+        RssSearchThread,
     }
 
     data class Entry(

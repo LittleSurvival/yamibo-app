@@ -9,9 +9,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Database
-import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
-import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.LocalChapterState
+import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
+import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository.Entry
+import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository.ProgressUpdate
+import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository.TargetType
+import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 
 class ChapterStateRepositoryImpl(
     private val db: Database,
@@ -19,28 +22,28 @@ class ChapterStateRepositoryImpl(
     private val queries = db.localChapterStateQueries
 
     override suspend fun getEntry(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
-    ): ChapterStateRepository.Entry? = withContext(Dispatchers.IO) {
+    ): Entry? = withContext(Dispatchers.IO) {
         queries.getByTarget(targetType.name, parentId, targetId).executeAsOneOrNull()?.toEntry()
     }
 
     override suspend fun getEntriesByParent(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
-    ): List<ChapterStateRepository.Entry> = withContext(Dispatchers.IO) {
+    ): List<Entry> = withContext(Dispatchers.IO) {
         queries.getByParent(targetType.name, parentId).executeAsList().map { it.toEntry() }
     }
 
-    override suspend fun getAllEntries(): List<ChapterStateRepository.Entry> = withContext(Dispatchers.IO) {
+    override suspend fun getAllEntries(): List<Entry> = withContext(Dispatchers.IO) {
         queries.getAll().executeAsList().map { it.toEntry() }
     }
 
     override fun observeEntriesByParent(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
-    ): Flow<Map<Long, ChapterStateRepository.Entry>> =
+    ): Flow<Map<Long, Entry>> =
         queries.getByParent(targetType.name, parentId)
             .asFlow()
             .mapToList(Dispatchers.IO)
@@ -48,7 +51,7 @@ class ChapterStateRepositoryImpl(
             .distinctUntilChanged()
 
     override suspend fun upsertProgress(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
         title: String,
@@ -84,7 +87,7 @@ class ChapterStateRepositoryImpl(
     }
 
     override suspend fun setRead(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
         title: String,
@@ -107,7 +110,7 @@ class ChapterStateRepositoryImpl(
     }
 
     override suspend fun applyProgressUpdates(
-        updates: List<ChapterStateRepository.ProgressUpdate>,
+        updates: List<ProgressUpdate>,
     ): Unit = withContext(Dispatchers.IO) {
         if (updates.isEmpty()) return@withContext
         db.transaction {
@@ -145,7 +148,7 @@ class ChapterStateRepositoryImpl(
     }
 
     override suspend fun clearTarget(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
         targetId: Long,
     ): Unit = withContext(Dispatchers.IO) {
@@ -153,15 +156,15 @@ class ChapterStateRepositoryImpl(
     }
 
     override suspend fun clearParent(
-        targetType: ChapterStateRepository.TargetType,
+        targetType: TargetType,
         parentId: Long,
     ): Unit = withContext(Dispatchers.IO) {
         queries.deleteByParent(targetType.name, parentId)
     }
 
-    private fun LocalChapterState.toEntry(): ChapterStateRepository.Entry {
-        return ChapterStateRepository.Entry(
-            targetType = ChapterStateRepository.TargetType.fromStorage(targetType),
+    private fun LocalChapterState.toEntry(): Entry {
+        return Entry(
+            targetType = TargetType.entries.firstOrNull { it.name == targetType } ?: TargetType.ThreadPost,
             parentId = parentId,
             targetId = targetId,
             title = title,

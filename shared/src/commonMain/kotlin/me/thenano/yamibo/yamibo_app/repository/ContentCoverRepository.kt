@@ -21,14 +21,7 @@ interface ContentCoverRepository {
         val manualCoverUrl: String?,
         val dynamicEnabled: Boolean,
         val updatedAt: Long,
-    ) {
-        val resolvedUrl: String?
-            get() = if (dynamicEnabled) {
-                automaticCoverUrl ?: manualCoverUrl
-            } else {
-                manualCoverUrl ?: automaticCoverUrl
-            }
-    }
+    )
 
     fun observeCover(key: Key): Flow<Cover?>
 

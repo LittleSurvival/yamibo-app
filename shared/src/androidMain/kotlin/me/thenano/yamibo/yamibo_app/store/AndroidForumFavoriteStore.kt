@@ -36,14 +36,12 @@ class AndroidForumFavoriteStore(context: Context) : ForumFavoriteStore {
     override suspend fun clear() = mutex.withLock {
         state.value = emptyMap()
         prefs.edit().remove(KEY_FAVORITES).apply()
-        Unit
     }
 
     private suspend fun mutate(transform: (Map<ForumId, FavoriteId?>) -> Map<ForumId, FavoriteId?>) = mutex.withLock {
         val updated = transform(state.value)
         state.value = updated
         prefs.edit().putString(KEY_FAVORITES, ForumFavoriteStoreCodec.encode(updated)).apply()
-        Unit
     }
 
     private companion object {
