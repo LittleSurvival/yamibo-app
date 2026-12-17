@@ -339,7 +339,8 @@ class DownloadRepositoryImpl(
             buildList {
                 addAll(otherAccounts)
                 addAll(updated)
-                stored.values.filterNotTo(this) { it.key in keys }
+                // A partial download can outlive its queue task after the user removes it.
+                stored.values.filterTo(this) { it.status == DownloadStatus.Downloaded && it.key !in keys }
             }.sortedBy { it.key.stableId }
         }
     }
