@@ -868,6 +868,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
 
     /** Animated zoom state */
     val scaleAnim = remember { Animatable(1f) }
+    // The inline viewer opens a specific post. A normal comic only needs extra detail on zoom.
+    val inspectImage by remember(postId, scaleAnim) {
+        derivedStateOf { postId != null || scaleAnim.value > 1.05f }
+    }
+    val imageZoom = remember(scaleAnim) { { scaleAnim.value } }
     val offsetXAnim = remember { Animatable(0f) }
     val offsetYAnim = remember { Animatable(0f) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -1645,6 +1650,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         }
                         ImageViewer(
                             url = url,
+                            imageZoom = imageZoom.takeIf { inspectImage && active && index == currentPage },
                             contentDescription = i18n("第{}頁", index + 1),
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier.fillMaxWidth(),
@@ -1808,6 +1814,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             key(segment?.tid ?: activeTid, index, imageUrl) {
                                 ImageViewer(
                                     url = imageUrl,
+                                    imageZoom = imageZoom.takeIf { inspectImage && isBase && page == pagerPosition() },
                                     onSuccess = {
                                         if (isBase && page == pagerPosition()) {
                                             readyBaseImage = imageUrl

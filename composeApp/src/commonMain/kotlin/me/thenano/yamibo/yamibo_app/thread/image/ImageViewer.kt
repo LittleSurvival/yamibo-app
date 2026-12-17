@@ -12,27 +12,51 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.catch
 import me.thenano.yamibo.yamibo_app.LocalDownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
+import coil3.BitmapImage
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.compose.rememberConstraintsSizeResolver
+import coil3.request.CachePolicy
+import coil3.request.SuccessResult
+import coil3.request.maxBitmapSize
+import coil3.size.Scale
+import coil3.size.Size as CoilSize
+import okio.buffer
+import okio.use
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -137,6 +161,7 @@ fun ImageViewer(
     reuseCachedPainterWhileLoading: Boolean = false,
     onRenderedHeightChanged: ((Int) -> Unit)? = null,
     onRenderedAspectRatioChanged: ((Float) -> Unit)? = null,
+    imageZoom: (() -> Float)? = null,
 ) {
     val missing = remember(url) { MissingThreadImage.fromReaderUri(url) }
     val original = remember(url) { normalizeImageUrl(url) }
@@ -246,15 +271,29 @@ fun ImageViewer(
         enableCrossfade = enableCrossfade,
     )
     val sizeResolver = rememberConstraintsSizeResolver()
-    val sizedImageRequest = remember(imageRequest, sizeResolver) {
-        imageRequest.newBuilder()
-            .size(sizeResolver)
-            .build()
+    val loadOriginal = imageZoom != null
+    val sizedImageRequest = remember(imageRequest, sizeResolver, loadOriginal) {
+        imageRequest.newBuilder().apply {
+            if (loadOriginal) {
+                // Retain the authenticated disk entry. Never keep a large scan in the thumbnail cache.
+                size(CoilSize.ORIGINAL)
+                scale(Scale.FIT)
+                maxBitmapSize(CoilSize(3072, 3072))
+                if (retryKey == 0) {
+                    memoryCachePolicy(CachePolicy.READ_ONLY)
+                } else {
+                    // Bypass the failed entry, but make the new original available when zooming.
+                    diskCachePolicy(CachePolicy.WRITE_ONLY)
+                }
+            } else {
+                size(sizeResolver)
+            }
+        }.build()
     }
     // Coil's default model equality ignores cache policies, so changing the request alone
     // does not restart a failed load. Each retry owns a fresh painter and request job.
     val painterKey = imageRequest.memoryCacheKey ?: fullUrl
-    val painter = key(painterKey, localRetryKey, externalRetryKey) {
+    val painter = key(painterKey, localRetryKey, externalRetryKey, loadOriginal) {
         rememberAsyncImagePainter(model = sizedImageRequest)
     }
     val painterState by key(painter) { painter.state.collectAsState() }
@@ -378,8 +417,10 @@ fun ImageViewer(
                     is AsyncImagePainter.State.Success -> {
                         SideEffect {
                             lastSuccessfulPainter = state.painter
-                            sharedPainterCache?.put(painterKey, state.painter)
-                            ReaderImagePainterMemoryCache.put(painterKey, state.painter)
+                            if (!loadOriginal) {
+                                sharedPainterCache?.put(painterKey, state.painter)
+                                ReaderImagePainterMemoryCache.put(painterKey, state.painter)
+                            }
                         }
                         LaunchedEffect(fullUrl, localRetryKey, externalRetryKey, onSuccess) {
                             if (!hasReportedSuccess) {
@@ -395,6 +436,11 @@ fun ImageViewer(
                             modifier = (if (fillContainer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                                 .then(maxRenderedHeight?.let { Modifier.heightIn(max = it) } ?: Modifier)
                                 .padding(vertical = if (fillContainer) 0.dp else imageVerticalPadding)
+                                .then(
+                                    if (imageZoom != null && state.result.isSampled && state.result.image is BitmapImage) {
+                                        rememberOriginalRegion(state.result, fullUrl, contentScale, imageZoom)
+                                    } else Modifier
+                                )
                                 .onSizeChanged { size ->
                                     if (size.height > 0) {
                                         onRenderedHeightChanged?.invoke(size.height)
@@ -420,6 +466,94 @@ fun ImageViewer(
             )
         }
     }
+}
+
+private fun imageBounds(size: Size, preview: IntSize, contentScale: ContentScale): Rect {
+    val scale = contentScale.computeScaleFactor(preview.toSize(), size)
+    val width = preview.width * scale.scaleX
+    val height = preview.height * scale.scaleY
+    return Rect((size.width - width) / 2, (size.height - height) / 2, (size.width + width) / 2, (size.height + height) / 2)
+}
+
+/** Window coordinates include the zoomed origin but retain the unscaled layout size. */
+internal fun visibleImageRegion(
+    layout: IntRect,
+    window: IntSize,
+    zoom: Float,
+    preview: IntSize,
+    contentScale: ContentScale,
+): Rect? {
+    if (layout.isEmpty || zoom < 1f || preview.width <= 0 || preview.height <= 0) return null
+    val image = imageBounds(layout.size.toSize() * zoom, preview, contentScale)
+        .translate(layout.left.toFloat(), layout.top.toFloat())
+    if (image.width <= preview.width && image.height <= preview.height) return null
+    val visible = image.intersect(Rect(Offset.Zero, window.toSize()))
+    if (visible.isEmpty) return null
+    return Rect(
+        (visible.left - image.left) / image.width,
+        (visible.top - image.top) / image.height,
+        (visible.right - image.left) / image.width,
+        (visible.bottom - image.top) / image.height,
+    )
+}
+
+/** Read original pixels from this successful request only. Panning never starts another download. */
+@Composable
+private fun rememberOriginalRegion(
+    result: SuccessResult,
+    url: String,
+    contentScale: ContentScale,
+    zoom: () -> Float,
+): Modifier {
+    val downloads = LocalDownloadRepository.current
+    val window = LocalWindowInfo.current.containerSize
+    val preview = IntSize(result.image.width, result.image.height)
+    var visible by remember(result, window) { mutableStateOf<Rect?>(null) }
+    var region by remember(result, window) { mutableStateOf<ReaderImageRegion?>(null) }
+    LaunchedEffect(result, visible, window) {
+        val crop = visible
+        region = if (crop == null) null else withContext(Dispatchers.Default) {
+            try {
+                if (url.startsWith("yamibo-image://")) {
+                    downloads.openArchivedImage(url).buffer().use { decodeReaderRegion(it, crop, preview) }
+                } else {
+                    val key = result.diskCacheKey ?: return@withContext null
+                    val cache = SingletonImageLoader.get(result.request.context).diskCache ?: return@withContext null
+                    cache.openSnapshot(key)?.use { snapshot ->
+                        cache.fileSystem.read(snapshot.data) { decodeReaderRegion(this, crop, preview) }
+                    }
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                // The disk entry can be evicted or the platform may not support regional decoding.
+                null
+            }
+        }
+    }
+    return Modifier
+        .onLayoutRectChanged {
+            visible = visibleImageRegion(it.boundsInWindow, window, zoom(), preview, contentScale)
+        }
+        .drawWithContent {
+            val detail = region
+            if (detail == null) {
+                drawContent()
+                return@drawWithContent
+            }
+            val image = imageBounds(size, preview, contentScale)
+            val sx = image.width / detail.original.width
+            val sy = image.height / detail.original.height
+            val left = image.left + detail.bounds.left * sx
+            val top = image.top + detail.bounds.top * sy
+            // Replace the preview under the crop so transparent pixels are composited only once.
+            clipRect(left, top, left + detail.bounds.width * sx, top + detail.bounds.height * sy, ClipOp.Difference) {
+                this@drawWithContent.drawContent()
+            }
+            withTransform({
+                translate(left, top)
+                scale(sx, sy, Offset.Zero)
+            }) { drawImage(detail.bitmap) }
+        }
 }
 
 @Composable
