@@ -74,6 +74,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.systembars.SystemBarsEffect
+import me.thenano.yamibo.yamibo_app.components.text.convertReaderHtml
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.tracking.ReadingTimeTracker
 import me.thenano.yamibo.yamibo_app.favorite.*
@@ -125,6 +126,10 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+private fun Post.commentTitle() = title.ifEmpty {
+    if (floor > 0) i18n("第{}樓", floor) else i18n("（無標題）")
+}
+
 internal sealed interface ReaderState {
     data object Loading : ReaderState
     data object Success : ReaderState
@@ -174,7 +179,7 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
             bodies[pid] = if (old != null && old.sourceHtml == post.contentHtml && old.hasImages == hasImages) {
                 old
             } else {
-                val html = if (mode == null) post.contentHtml else convert(post.contentHtml, mode)
+                val html = if (mode == null) post.contentHtml else convertReaderHtml(post.contentHtml, mode)
                 // LazyColumn measures the first row before restoring a saved or targeted post.
                 val prepareOpeningBody = prepareOpeningSinglePageBodies ||
                     (openingScrollPostId != null && (posts.isEmpty() || pid == openingScrollPostId))
@@ -2103,7 +2108,7 @@ internal fun ThreadReaderScreen(
                 when (val result = threadRepository.fetchThread(tid, authorId, page)
                     .validatedThreadPage(tid, page = page, authorId = authorId)) {
                     is YamiboResult.Success -> {
-                        updatePage(result.value)
+                        updatePage(pageLoader.displayPage(result.value, refresh = true))
                         loadSucceeded = true
                     }
 
@@ -2111,7 +2116,7 @@ internal fun ThreadReaderScreen(
                         feedbackController.post(i18n("刷新失敗: {}，嘗試讀取緩存", i18n(errorMessages.resolve(result))))
                         val cached = withContext(Dispatchers.Default) { pageLoader.cachedPage(page) }
                         if (cached != null) {
-                            updatePage(cached)
+                            updatePage(pageLoader.displayPage(cached, cacheOnly = true))
                             loadSucceeded = true
                         } else if (state is ReaderState.Loading || page == initialPage || page == 1) {
                             showPageError(i18n(errorMessages.resolve(result)))
@@ -2971,7 +2976,7 @@ internal fun ThreadReaderScreen(
                                     )
                                     val cached = downloaded ?: threadRepository.getCachedThread(tid, authorId, page)
                                     val result = cached ?: (threadRepository.fetchThread(tid, authorId, page) as? YamiboResult.Success)?.value
-                                    if (result != null) catalogPostsByPage[page] = result.posts
+                                    if (result != null) catalogPostsByPage[page] = pageLoader.displayPage(result).posts
                                     result != null
                                 }
                             },
@@ -3413,12 +3418,7 @@ internal fun ThreadReaderScreen(
                                                         navigator.navigate(
                                                             ICommentReaderScreen(
                                                                 tid = tid,
-                                                                postTitle = post.title.ifEmpty {
-                                                                    i18n(
-                                                                        "第{}樓",
-                                                                        post.floor
-                                                                    )
-                                                                },
+                                                                postTitle = post.commentTitle(),
                                                                 oPostId = post.pid,
                                                                 authorId = authorId ?: post.author.uid
                                                             )
@@ -3798,12 +3798,7 @@ internal fun ThreadReaderScreen(
                                                                 navigator.navigate(
                                                                     ICommentReaderScreen(
                                                                         tid = tid,
-                                                                        postTitle = post.title.ifEmpty {
-                                                                            i18n(
-                                                                                "第{}樓",
-                                                                                post.floor
-                                                                            )
-                                                                        },
+                                                                        postTitle = post.commentTitle(),
                                                                         oPostId = post.pid,
                                                                         authorId = authorId ?: post.author.uid
                                                                     )
@@ -3894,12 +3889,7 @@ internal fun ThreadReaderScreen(
                                                                 navigator.navigate(
                                                                     ICommentReaderScreen(
                                                                         tid = tid,
-                                                                        postTitle = post.title.ifEmpty {
-                                                                            i18n(
-                                                                                "第{}樓",
-                                                                                post.floor
-                                                                            )
-                                                                        },
+                                                                        postTitle = post.commentTitle(),
                                                                         oPostId = post.pid,
                                                                         authorId = authorId ?: post.author.uid
                                                                     )
@@ -3974,12 +3964,7 @@ internal fun ThreadReaderScreen(
                                                         navigator.navigate(
                                                             ICommentReaderScreen(
                                                                 tid = tid,
-                                                                postTitle = post.title.ifEmpty {
-                                                                    i18n(
-                                                                        "第{}樓",
-                                                                        post.floor
-                                                                    )
-                                                                },
+                                                                postTitle = post.commentTitle(),
                                                                 oPostId = post.pid,
                                                                 authorId = authorId ?: post.author.uid
                                                             )

@@ -8,6 +8,10 @@ import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.Logger
 
 /** A parser's successful empty snapshot is not evidence of an empty discussion. */
 fun ThreadPage.isValidThreadPage(
@@ -39,6 +43,58 @@ fun YamiboResult<ThreadPage>.validatedThreadPage(
 
 data class ScopedReaderPage(val page: ThreadPage, val author: UserId?)
 
+/** Keep one copy per pin in the display list. Never store this projection in the page or PID caches. */
+internal fun ThreadPage.withPinnedReplies(fullPage: ThreadPage = this, author: UserId? = null): ThreadPage {
+    if ((pageNav?.currentPage ?: 1) != 1 || fullPage.posts.none { it.isPinned }) return this
+    val root = posts.firstOrNull { it.floor == 1 } ?: return this
+    if (fullPage !== this) {
+        // Discuz omits pins in its author filter. Only borrow replies from the same thread and author.
+        if (root.author.uid != author || !fullPage.isValidThreadPage(thread.tid, page = 1)) return this
+        if (fullPage.posts.firstOrNull { it.floor == 1 && it.author.uid == author }?.pid != root.pid) return this
+    }
+    val pinned = fullPage.posts.filter { it.isPinned && (author == null || it.author.uid == author) && it.pid != root.pid }
+        .distinctBy { it.pid }
+    if (pinned.isEmpty()) return this
+    val byId = posts.filter { it.floor > 0 }.associateBy { it.pid }
+    val pins = pinned.map { post ->
+        // Floor numbers in the two views are independent. Prefer the local chapter and its offline images.
+        byId[post.pid]?.copy(isPinned = true) ?: post.copy(floor = 0)
+    }
+    val pinnedIds = pins.mapTo(mutableSetOf()) { it.pid }
+    val ordered = buildList {
+        add(root)
+        addAll(pins)
+        posts.filterTo(this) { it.pid != root.pid && it.pid !in pinnedIds }
+    }
+    return if (ordered == posts) this else copy(posts = ordered)
+}
+
+suspend fun ThreadRepository.readerPageWithPins(
+    page: ThreadPage,
+    author: UserId?,
+    refresh: Boolean = false,
+    cacheOnly: Boolean = false,
+): ThreadPage {
+    if ((page.pageNav?.currentPage ?: 1) != 1) return page
+    if (author == null || page.posts.any { it.isPinned }) return page.withPinnedReplies()
+    return withContext(Dispatchers.Default) {
+        val tid = page.thread.tid
+        try {
+            val cached = if (refresh) null else getCachedThread(tid, null, 1)
+            val full = cached ?: if (cacheOnly) null else when (val result = fetchThread(tid)) {
+                is YamiboResult.Success -> result.value
+                is YamiboResult.Failure, YamiboResult.Maintenance -> if (refresh) getCachedThread(tid, null, 1) else null
+                else -> null
+            }
+            if (full == null) page else page.withPinnedReplies(full, author)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            Logger.w("Reader", "Could not load pinned replies", error)
+            page
+        }
+    }
+}
+
 /** Page numbers in the author's view and the full discussion are independent. */
 suspend fun DownloadRepository.getDownloadedReaderPage(
     tid: ThreadId, authorId: UserId?, number: Int, allowFullView: Boolean = false,
@@ -58,6 +114,17 @@ suspend fun ThreadRepository.fetchReaderStartPage(
     downloadRepository: DownloadRepository? = null,
 ): YamiboResult<ThreadPage> {
     val indexed = downloadRepository?.downloadedPageForPost(tid, authorId, target) ?: knownPageForPost(tid, authorId, target)
+    if (initialPage == 1 && authorId != null && indexed != 1) {
+        // A pin on the first page can also have a later, numbered copy in the author's PID index.
+        val full = getCachedThread(tid, null, 1)
+        if (full != null && full.posts.any { it.isPinned && it.pid == target && it.author.uid == authorId }) {
+            val first = downloadRepository?.getDownloadedReaderPage(tid, authorId, 1)?.page ?: getCachedThread(tid, authorId, 1)
+            val projected = first?.withPinnedReplies(full, authorId)
+            if (projected != null && projected.isValidThreadPage(tid, target, 1, authorId)) {
+                return YamiboResult.Success(projected)
+            }
+        }
+    }
     val pageHint = indexed ?: initialPage
     val downloaded = downloadRepository?.getDownloadedPage(ThreadPageDownloadKey(tid.value, pageHint, authorId?.value))
         ?.takeIf { it.isValidThreadPage(tid, target = target, page = pageHint, authorId = authorId) }

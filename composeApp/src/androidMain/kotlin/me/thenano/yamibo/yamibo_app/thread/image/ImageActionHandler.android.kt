@@ -13,6 +13,14 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import android.graphics.Bitmap
+import android.graphics.BitmapRegionDecoder
+import android.media.ExifInterface
+import android.os.Build
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toAndroidRect
+import androidx.compose.ui.unit.IntSize
+import okio.BufferedSource
 import coil3.imageLoader
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
@@ -28,6 +36,28 @@ import me.thenano.yamibo.yamibo_app.util.imageErrorForDiagnostics
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
 
 private const val ImageActionLogTag = "YamiboImageAction"
+
+internal actual fun decodeReaderRegion(source: BufferedSource, visible: Rect, preview: IntSize): ReaderImageRegion? {
+    // BitmapRegionDecoder works in encoded orientation. Keep Coil's oriented preview for rotated JPEGs.
+    if (source.request(2) && source.buffer[0] == 0xff.toByte() && source.buffer[1] == 0xd8.toByte()) {
+        val exif = ExifInterface(source.peek().inputStream())
+        if (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) > 1) return null
+    }
+    val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        BitmapRegionDecoder.newInstance(source.inputStream())
+    } else {
+        @Suppress("DEPRECATION")
+        BitmapRegionDecoder.newInstance(source.inputStream(), false)
+    } ?: return null
+    try {
+        val size = IntSize(decoder.width, decoder.height)
+        val crop = size.readerCrop(visible, preview) ?: return null
+        val bitmap = decoder.decodeRegion(crop.toAndroidRect(), null) ?: return null
+        return ReaderImageRegion(bitmap.asImageBitmap(), crop, size)
+    } finally {
+        decoder.recycle()
+    }
+}
 
 private fun logImageRequestFailure(result: Any, url: String) {
     if (result is ErrorResult) {

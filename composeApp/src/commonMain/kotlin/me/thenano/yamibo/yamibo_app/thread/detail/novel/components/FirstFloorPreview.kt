@@ -30,7 +30,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 @Composable
 internal fun FirstFloorPreview(post: Post) {
     val colors = YamiboTheme.colors
-    val convertedHtml = rememberConvertedText(post.contentHtml)
+    val convertedHtml = rememberConvertedText(post.contentHtml, isHtml = true)
 
     /** Strip HTML tags for plain text display */
     val plainText = remember(convertedHtml) {

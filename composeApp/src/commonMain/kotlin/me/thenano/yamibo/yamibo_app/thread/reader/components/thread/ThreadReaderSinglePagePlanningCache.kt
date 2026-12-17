@@ -24,6 +24,7 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlBlock
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlParser
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.applyFirstLineIndent
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.firstLineIndentPlaceholders
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.htmlTextLineHeight
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.normalizeHtmlBlocks
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.sliceParagraphStartOffsets
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
@@ -72,10 +73,7 @@ internal class SinglePageBodyPlanner(
     private val width = (generation.viewportWidthPx * generation.contentWidthFraction).toInt().coerceAtLeast(1)
     private val constraints = Constraints(maxWidth = width)
     private val extraHeight = with(density) { 8.dp.roundToPx() }
-    private val style = TextStyle(
-        fontSize = generation.fontSize.sp,
-        lineHeight = (generation.fontSize * generation.lineSpacing).sp,
-    )
+    private val style = TextStyle(fontSize = generation.fontSize.sp)
 
     private fun textHeight(block: HtmlBlock.Text, start: Int, end: Int): Int {
         workerContext?.ensureActive()
@@ -96,7 +94,15 @@ internal class SinglePageBodyPlanner(
         val height = measurer.measure(
             text = text,
             placeholders = firstLineIndentPlaceholders(text),
-            style = style.copy(textAlign = block.textAlign),
+            style = style.copy(
+                textAlign = block.textAlign,
+                lineHeight = htmlTextLineHeight(
+                    generation.fontSize.toFloat(),
+                    generation.lineSpacing,
+                    text,
+                    hasRuby = block.rubies.any { it.start < end && it.end > start },
+                ),
+            ),
             constraints = constraints,
         ).size.height
         return (height * 104 + 99) / 100 + extraHeight

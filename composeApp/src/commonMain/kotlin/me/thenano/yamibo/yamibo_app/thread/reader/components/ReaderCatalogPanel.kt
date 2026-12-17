@@ -54,6 +54,7 @@ import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 import me.thenano.yamibo.yamibo_app.thread.components.catalogDownloadLabel
 import me.thenano.yamibo.yamibo_app.thread.components.chapterPercentProgressLabel
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFloorLabel
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Catalog drawer panel showing pages and post-entries */
@@ -492,12 +493,12 @@ internal fun ReaderCatalogPanel(
                                         ),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${post.floor}#",
+                                    PostFloorLabel(
+                                        post = post,
                                         color = if (isCurrentPost) colors.textStrong else colors.brownPrimary,
                                         fontWeight = if (isCurrentPost) FontWeight.ExtraBold else FontWeight.Bold,
                                         fontSize = if (isCurrentPost) 16.sp else 14.sp,
-                                        modifier = Modifier.width(if (isCurrentPost) 48.dp else 40.dp)
+                                        modifier = Modifier.widthIn(min = if (isCurrentPost) 48.dp else 40.dp).padding(end = 6.dp)
                                     )
                                     if (isBookmarked) {
                                         Icon(

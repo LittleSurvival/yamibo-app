@@ -1,5 +1,8 @@
 package me.thenano.yamibo.yamibo_app.thread.image
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.unit.IntSize
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.ErrorResult
@@ -14,6 +17,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import platform.Photos.*
 import kotlinx.coroutines.withContext
+import okio.BufferedSource
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
@@ -122,6 +127,25 @@ private fun coil3.Image.toPngByteArray(): ByteArray? {
 }
 
 private const val TAG = "ImageActionHandler"
+
+internal actual fun decodeReaderRegion(source: BufferedSource, visible: Rect, preview: IntSize): ReaderImageRegion? {
+    // Skia needs contiguous encoded bytes and may decode the entire source internally.
+    if (source.request(32L * 1024 * 1024 + 1)) return null
+    return Image.makeFromEncoded(source.readByteArray()).use { image ->
+        val size = IntSize(image.width, image.height)
+        if (size.width.toLong() * size.height > 32_000_000L) return@use null
+        val crop = size.readerCrop(visible, preview) ?: return@use null
+        val bitmap = Bitmap()
+        if (!bitmap.allocN32Pixels(crop.width, crop.height) ||
+            !image.readPixels(null, bitmap, crop.left, crop.top, cache = false)
+        ) {
+            bitmap.close()
+            return@use null
+        }
+        bitmap.setImmutable()
+        ReaderImageRegion(bitmap.asComposeImageBitmap(), crop, size)
+    }
+}
 
 @OptIn(ExperimentalForeignApi::class)
 private fun ByteArray.toUIImage(): UIImage? {

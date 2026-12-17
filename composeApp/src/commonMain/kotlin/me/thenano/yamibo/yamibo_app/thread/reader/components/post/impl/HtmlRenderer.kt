@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.takeOrElse
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.github.littlesurvival.dto.value.ThreadId
@@ -62,6 +64,7 @@ import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepos
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.components.theme.contrastAgainst
 import me.thenano.yamibo.yamibo_app.components.theme.ensureContrastOn
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -301,6 +304,8 @@ private fun AnnotatedString.adjustDarkText(defaultText: Color, pageBackground: C
             background != null && foreground?.isVisuallySameAs(background) == true -> text // Tap-to-reveal spoiler
             background != null -> text.ensureContrastOn(background.compositeOver(pageBackground), 4.5)
             text.red <= 0.2f && text.green <= 0.2f && text.blue <= 0.2f && text.alpha > 0f -> Color.White.copy(alpha = 0.9f)
+            foreground != null && text.alpha > 0f && text.contrastAgainst(pageBackground) < 3.0 ->
+                lerp(text, Color.White.copy(alpha = text.alpha), 0.45f)
             else -> text
         }
         if (adjusted != text) {
@@ -311,21 +316,24 @@ private fun AnnotatedString.adjustDarkText(defaultText: Color, pageBackground: C
     return builder?.toAnnotatedString() ?: this
 }
 
-private fun htmlTextLineHeightSp(
+internal fun htmlTextLineHeight(
     baseFontSizeSp: Float,
     lineSpacing: Float,
     text: AnnotatedString,
     hasRuby: Boolean = false,
-): Float {
-    val largestSpanFontSizeSp = text.spanStyles
-        .mapNotNull { it.item.fontSize.toAbsoluteSpOrNull(baseFontSizeSp) }
-        .maxOrNull()
-        ?: baseFontSizeSp
-    val largestFontSizeSp = maxOf(baseFontSizeSp, largestSpanFontSizeSp)
-    val configuredLineHeightSp = baseFontSizeSp * lineSpacing
-    val requiredLineHeightSp = largestFontSizeSp * maxOf(lineSpacing, 1.2f)
-    val rubyLineHeightSp = if (hasRuby) largestFontSizeSp * maxOf(lineSpacing, 2.15f) else 0f
-    return maxOf(configuredLineHeightSp, requiredLineHeightSp, rubyLineHeightSp)
+): TextUnit {
+    var largestFontSizeSp = baseFontSizeSp
+    for (span in text.spanStyles) {
+        val size = span.item.fontSize.toAbsoluteSpOrNull(baseFontSizeSp) ?: continue
+        if (span.start >= span.end || size <= largestFontSizeSp) continue
+        // A fixed height stretches every ordinary line in a mixed-size paragraph.
+        // Let the platform measure each line if an inline heading exceeds the normal line box.
+        if (!hasRuby && size > baseFontSizeSp * lineSpacing && span.end - span.start < text.length) {
+            return TextUnit.Unspecified
+        }
+        largestFontSizeSp = size
+    }
+    return (largestFontSizeSp * maxOf(lineSpacing, if (hasRuby) 2.15f else 1.2f)).sp
 }
 
 private fun TextUnit.toAbsoluteSpOrNull(baseFontSizeSp: Float): Float? {
@@ -430,7 +438,7 @@ fun HtmlRenderer(
     if (isThreadReaderPerfDebugEnabled()) {
         DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
     }
-    val convertedHtml = rememberConvertedText(html)
+    val convertedHtml = rememberConvertedText(html, isHtml = true)
     val blocks = remember(convertedHtml) {
         normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml))
     }
@@ -770,8 +778,8 @@ private fun HtmlBlockRenderer(
                     defaultTextColor = colors.htmlTextDark,
                 )
             }
-            val lineHeightSp = remember(adjustedAnnotatedString, fontSize, lineSpacing) {
-                htmlTextLineHeightSp(
+            val lineHeight = remember(adjustedAnnotatedString, fontSize, lineSpacing, block.rubies.isNotEmpty()) {
+                htmlTextLineHeight(
                     baseFontSizeSp = fontSize.toFloat(),
                     lineSpacing = lineSpacing,
                     text = adjustedAnnotatedString,
@@ -874,7 +882,7 @@ private fun HtmlBlockRenderer(
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(with(density) { lineHeightSp.sp.toDp() })
+                        .height(with(density) { lineHeight.takeOrElse { (fontSize * lineSpacing).sp }.toDp() })
                 )
             } else if (block.rubies.isNotEmpty()) {
                 RubyTextBlock(
@@ -883,7 +891,7 @@ private fun HtmlBlockRenderer(
                     textAlign = block.textAlign,
                     fontFamily = settings.fontFamily,
                     fontSizeSp = fontSize.toFloat(),
-                    lineHeightSp = lineHeightSp,
+                    lineHeightSp = lineHeight.value,
                     textColor = colors.htmlTextDark,
                     fontWeight = settings.fontWeight,
                     fontStyle = settings.fontStyle,
@@ -897,7 +905,7 @@ private fun HtmlBlockRenderer(
                         color = colors.htmlTextDark,
                         fontFamily = settings.fontFamily,
                         fontSize = fontSize.sp,
-                        lineHeight = lineHeightSp.sp,
+                        lineHeight = lineHeight,
                         fontWeight = settings.fontWeight,
                         fontStyle = settings.fontStyle,
                         textAlign = block.textAlign
@@ -1414,7 +1422,7 @@ private fun HtmlBlockRenderer(
                                                         is HtmlBlock.Text -> {
                                                             val tableFontSize = (settings.fontSize - 3).coerceAtLeast(10)
                                                             val adjustedTableText = adjustAnnotatedString(innerBlock.annotatedString)
-                                                            val tableLineHeightSp = htmlTextLineHeightSp(
+                                                            val tableLineHeight = htmlTextLineHeight(
                                                                 baseFontSizeSp = tableFontSize.toFloat(),
                                                                 lineSpacing = settings.lineSpacing,
                                                                 text = adjustedTableText,
@@ -1425,7 +1433,7 @@ private fun HtmlBlockRenderer(
                                                                     color = cellTextColor,
                                                                     fontFamily = settings.fontFamily,
                                                                     fontSize = tableFontSize.sp,
-                                                                    lineHeight = tableLineHeightSp.sp,
+                                                                    lineHeight = tableLineHeight,
                                                                     fontWeight = if (cell.isHeader || settings.defaultBold) FontWeight.Bold else FontWeight.Normal,
                                                                     fontStyle = settings.fontStyle,
                                                                     textAlign = innerBlock.textAlign
