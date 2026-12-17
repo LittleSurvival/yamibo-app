@@ -244,10 +244,10 @@ internal fun ThreadHeader(
                         color = colors.brownDeep.copy(alpha = 0.12f)
                     ) {
                         Text(
-                            text = "#${thread.forum.name}",
+                            text = "#${rememberConvertedText(thread.forum.name)}",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             fontSize = 11.sp,
-                            color = colors.brownDeep
+                            color = colors.textOnTint
                         )
                     }
                 }
@@ -267,7 +267,7 @@ internal fun ThreadHeader(
                     FavoriteActionButton(
                         onClick = onFavorite,
                         onLongClick = onFavoriteLongPress,
-                        tint = colors.brownDeep,
+                        tint = colors.textOnTint,
                         iconSize = 22,
                         modifier = Modifier.size(42.dp),
                         filled = isFavorited
@@ -284,7 +284,7 @@ internal fun ThreadHeader(
                             imageVector = YamiboIcons.Share,
                             contentDescription = i18n("分享"),
                             modifier = Modifier.size(22.dp),
-                            tint = colors.brownDeep
+                            tint = colors.textOnTint
                         )
                     }
                 }
@@ -311,7 +311,7 @@ internal fun ThreadHeader(
                         if (readingProgressText != null) {
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = readingProgressText,
+                                text = rememberConvertedText(readingProgressText),
                                 modifier = Modifier.weight(1f),
                                 color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 11.sp,

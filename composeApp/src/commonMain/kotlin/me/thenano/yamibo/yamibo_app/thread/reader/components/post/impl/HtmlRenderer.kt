@@ -430,7 +430,7 @@ fun HtmlRenderer(
     if (isThreadReaderPerfDebugEnabled()) {
         DebugRecomposeProbe("HtmlRenderer", html.hashCode().toString())
     }
-    val convertedHtml = rememberConvertedText(html)
+    val convertedHtml = rememberConvertedText(html, isHtml = true)
     val blocks = remember(convertedHtml) {
         normalizeHtmlBlocks(HtmlParser.parseHtml(convertedHtml))
     }

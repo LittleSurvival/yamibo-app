@@ -15,8 +15,7 @@ import me.thenano.yamibo.yamibo_app.repository.chineseconversion.ChineseConversi
  *
  * Current implementation policy:
  * - Android uses the bundled OpenCC-style JVM dictionary library.
- * - iOS returns the original text for now, keeping the common API ready until a native OpenCC
- *   backend is added.
+ * - iOS uses the built-in Core Foundation Hans-Hant and Hant-Hans transforms.
  */
 interface ChineseConversionRepository {
     val currentMode: StateFlow<ChineseConversionMode?>

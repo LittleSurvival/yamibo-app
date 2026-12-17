@@ -74,6 +74,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.systembars.SystemBarsEffect
+import me.thenano.yamibo.yamibo_app.components.text.convertReaderHtml
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.tracking.ReadingTimeTracker
 import me.thenano.yamibo.yamibo_app.favorite.*
@@ -174,7 +175,7 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
             bodies[pid] = if (old != null && old.sourceHtml == post.contentHtml && old.hasImages == hasImages) {
                 old
             } else {
-                val html = if (mode == null) post.contentHtml else convert(post.contentHtml, mode)
+                val html = if (mode == null) post.contentHtml else convertReaderHtml(post.contentHtml, mode)
                 // LazyColumn measures the first row before restoring a saved or targeted post.
                 val prepareOpeningBody = prepareOpeningSinglePageBodies ||
                     (openingScrollPostId != null && (posts.isEmpty() || pid == openingScrollPostId))
