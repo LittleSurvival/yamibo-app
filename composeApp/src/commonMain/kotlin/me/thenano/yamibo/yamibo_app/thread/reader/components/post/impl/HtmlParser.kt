@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 import me.thenano.yamibo.yamibo_app.repository.thread.visibleReaderHtml
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.components.text.hasOnlyTextAndBreaks
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import androidx.compose.ui.graphics.Color
@@ -13,14 +14,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
 
 object HtmlParser {
-    private val fontSizePattern = Regex("^([\\d.]+)\\s*(px|pt|em)$")
+    private val fontSizePattern = Regex("^([\\d.]+)\\s*(px|pt|em|%)$", RegexOption.IGNORE_CASE)
 
     private data class ParsedAttachment(
         val url: String,
@@ -48,6 +48,7 @@ object HtmlParser {
         var rubyCounter = 0
         var lastCommitIndex = 0
         var currentLinkHref: String? = null
+        var currentSize: SpanStyle? = null
         var blockCounter = 0
         var currentAlign = TextAlign.Start
         var explicitBreaksSinceCommit = 0
@@ -83,6 +84,7 @@ object HtmlParser {
         }
 
         fun appendTextNodeText(text: String, from: Int = 0, until: Int = text.length) {
+            val textStart = globalBuilder.length
             if (currentLinkHref != null && text.any { !it.isWhitespace() }) {
                 // All anchor boundaries lie between text nodes.
                 lastNonWhitespace = globalBuilder.length
@@ -105,6 +107,11 @@ object HtmlParser {
                 rubyTextBuffer?.appendRange(text, start, until)
                 lastChar = text[until - 1]
                 tailNewlines = 0
+            }
+            // Overlapping em spans multiply on Android. Emit exactly one resolved size per run.
+            val size = currentSize
+            if (size != null && globalBuilder.length > textStart) {
+                globalBuilder.addStyle(size, textStart, globalBuilder.length)
             }
         }
 
@@ -350,29 +357,24 @@ object HtmlParser {
                             }
                             currentLinkHref = prevLink
                         }
-                        "font" -> {
-                            val colorAttr = node.attr("color")
-                            val sizeAttr = node.attr("size")
-                            val styleAttr = node.attr("style")
-                            
-                            var spanStyle = SpanStyle()
-                            parseColor(colorAttr)?.let { spanStyle = spanStyle.copy(color = it) }
-                            if (sizeAttr.isNotEmpty()) {
-                                spanStyle = spanStyle.copy(fontSize = fontSizeToSp(sizeAttr))
+                        "font", "span" -> {
+                            val inherited = currentSize
+                            val css = parseStyleDeclarations(node.attr("style"))
+                            val scale = css["font-size"]?.let { cssFontScale(it, inherited?.fontSize?.value ?: 1f) }
+                                ?: if (tag == "font") htmlFontScale(node.attr("size")) else null
+                            if (scale != null) currentSize = SpanStyle(fontSize = scale.em)
+                            val color = parseColor(css["color"]) ?: parseColor(node.attr("color"))
+                            val background = parseColor(css["background-color"])
+                            if (color == null && background == null) {
+                                node.childNodes().forEach { parseNode(it, parentAlign) }
+                            } else {
+                                val style = SpanStyle(
+                                    color = color ?: Color.Unspecified,
+                                    background = background ?: Color.Unspecified,
+                                )
+                                globalBuilder.withStyle(style) { node.childNodes().forEach { parseNode(it, parentAlign) } }
                             }
-                            if (styleAttr.isNotEmpty()) {
-                                spanStyle = parseStylesFromStyleAttr(styleAttr, spanStyle)
-                            }
-                            
-                            globalBuilder.withStyle(spanStyle) { node.childNodes().forEach { parseNode(it, parentAlign) } }
-                        }
-                        "span" -> {
-                            val styleAttr = node.attr("style")
-                            var spanStyle = SpanStyle()
-                            if (styleAttr.isNotEmpty()) {
-                                spanStyle = parseStylesFromStyleAttr(styleAttr, spanStyle)
-                            }
-                            globalBuilder.withStyle(spanStyle) { node.childNodes().forEach { parseNode(it, parentAlign) } }
+                            currentSize = inherited
                         }
                         else -> { node.childNodes().forEach { parseNode(it, parentAlign) } }
                     }
@@ -416,21 +418,6 @@ object HtmlParser {
         commitText()
 
         return blocks
-    }
-
-    private fun hasOnlyTextAndBreaks(html: String): Boolean {
-        var index = 0
-        while (index < html.length) {
-            when (html[index]) {
-                '<' -> {
-                    if (!html.startsWith("<br>", index)) return false
-                    index += 4
-                }
-                '&', '\r', '\u0000', '\uffff' -> return false
-                else -> index++
-            }
-        }
-        return true
     }
 
     private fun decodeCloudflareEmail(encoded: String): String? {
@@ -550,8 +537,8 @@ object HtmlParser {
     /** Standard HTML base font size in sp (font size="3") */
     private const val HTML_BASE_FONT_SIZE_SP = 16f
 
-    private fun fontSizeToSp(size: String?): TextUnit {
-        val absoluteSp = when (size) {
+    private fun htmlFontScale(size: String): Float? {
+        val absoluteSp = when (size.trim()) {
             "1" -> 12f
             "2" -> 14f
             "3" -> 16f // Standard base
@@ -559,40 +546,26 @@ object HtmlParser {
             "5" -> 24f
             "6" -> 32f
             "7" -> 48f // Huge
-            else -> 16f
+            else -> return null
         }
-        return (absoluteSp / HTML_BASE_FONT_SIZE_SP).em
+        return absoluteSp / HTML_BASE_FONT_SIZE_SP
     }
 
-    private fun parseStylesFromStyleAttr(styleAttr: String, spanStyle: SpanStyle): SpanStyle {
-        var current = spanStyle
-        val declarations = parseStyleDeclarations(styleAttr)
-        declarations["color"]?.let { colorStr ->
-            parseColor(colorStr)?.let { current = current.copy(color = it) }
+    private fun cssFontScale(size: String, parent: Float): Float? {
+        val match = fontSizePattern.matchEntire(size) ?: return null
+        val value = match.groupValues[1].toFloatOrNull() ?: return null
+        val scale = when (match.groupValues[2].lowercase()) {
+            "px" -> value / HTML_BASE_FONT_SIZE_SP
+            "pt" -> value * 4f / 3f / HTML_BASE_FONT_SIZE_SP
+            "em" -> value * parent
+            "%" -> value / 100f * parent
+            else -> return null
         }
-        declarations["background-color"]?.let { bgStr ->
-            parseColor(bgStr)?.let { current = current.copy(background = it) }
-        }
-
-        // Support font-size: Npx / Npt / Nem
-        val fontSizeMatch = declarations["font-size"]?.let(fontSizePattern::find)
-        fontSizeMatch?.let { match ->
-            val value = match.groupValues[1].toFloatOrNull()
-            val unit = match.groupValues[2]
-            if (value != null) {
-                val emValue = when (unit) {
-                    "px" -> value / HTML_BASE_FONT_SIZE_SP
-                    "pt" -> (value * 4f / 3f) / HTML_BASE_FONT_SIZE_SP // 1pt ≈ 1.333px
-                    "em" -> value
-                    else -> null
-                }
-                emValue?.let { current = current.copy(fontSize = it.em) }
-            }
-        }
-        return current
+        return scale.takeIf { it.isFinite() && it > 0f }
     }
 
     private fun parseStyleDeclarations(styleAttr: String): Map<String, String> {
+        if (styleAttr.isEmpty()) return emptyMap()
         return styleAttr.split(";")
             .mapNotNull { declaration ->
                 val separatorIndex = declaration.indexOf(':')
