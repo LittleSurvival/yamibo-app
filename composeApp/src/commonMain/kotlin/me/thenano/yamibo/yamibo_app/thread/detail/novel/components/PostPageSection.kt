@@ -36,6 +36,7 @@ import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.thread.components.chapterPercentProgressLabel
 import me.thenano.yamibo.yamibo_app.thread.components.catalogDownloadLabel
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFloorLabel
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
 
@@ -85,7 +86,7 @@ internal fun PostPageSection(
                     text = i18n("第 {} 頁", page),
                     fontSize = 14.sp,
                     fontWeight = if (isFirstPage) FontWeight.Bold else FontWeight.Medium,
-                    color = colors.brownDeep
+                    color = colors.textOnTint
                 )
 
                 /** Expand / collapse chevron, or ">" for future reader nav */
@@ -201,12 +202,12 @@ private fun PostTitleRow(
         ) {
             /** Floor number badge */
             Surface(shape = RoundedCornerShape(6.dp), color = colors.brownDeep.copy(alpha = 0.1f)) {
-                Text(
-                    text = "${post.floor}#",
+                PostFloorLabel(
+                    post = post,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = colors.brownDeep
+                    color = colors.textOnTint
                 )
             }
             Spacer(Modifier.width(10.dp))

@@ -40,12 +40,16 @@ class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserI
     val complete: Boolean get() = nextPage() == null
 
     fun commentsFor(chapter: PostId): List<Post> {
-        val entries = pages.entries.sortedBy { it.key }.flatMap { it.value }
-            .distinctBy { it.post.pid }.sortedBy { it.post.floor }
+        val pageEntries = pages.entries.sortedBy { it.key }.flatMap { it.value }
+        val pins = pageEntries.mapNotNullTo(linkedSetOf()) { if (it.post.isPinned) it.post.pid else null }
+        // A sticky copy can have no floor. Use the numbered original for chapter attribution.
+        val entries = pageEntries.sortedBy { if (it.post.floor > 0) it.post.floor else Int.MAX_VALUE }
+            .distinctBy { it.post.pid }
         val byId = entries.associateBy { it.post.pid }
         val chronological = mutableMapOf<PostId, PostId?>()
         var previousAuthor: PostId? = null
         for (entry in entries) {
+            if (entry.post.floor <= 0) continue
             if (entry.post.author.uid == authorId) previousAuthor = entry.post.pid
             else chronological[entry.post.pid] = previousAuthor
         }
@@ -70,10 +74,13 @@ class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserI
             if (result != null) memo[id] = result
             return result
         }
-        return entries.filter { entry ->
+        val comments = entries.filter { entry ->
             entry.post.author.uid != authorId &&
                 (resolve(entry.post.pid, emptySet(), intArrayOf(256)) ?: chronological[entry.post.pid]) == chapter
         }.map { it.post }
+        if (pins.isEmpty()) return comments
+        val byPid = comments.associateBy { it.pid }
+        return pins.mapNotNull { byPid[it]?.copy(isPinned = true) } + comments.filterNot { it.pid in pins }
     }
 }
 

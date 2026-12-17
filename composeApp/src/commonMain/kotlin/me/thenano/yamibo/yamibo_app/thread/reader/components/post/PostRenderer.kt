@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -74,6 +75,36 @@ data class PostFooterRenderOptions(
     val rateRange: IntRange? = null,
     val commentRange: IntRange? = null,
 )
+
+/** Discuz can omit the original floor of a pinned reply. */
+@Composable
+internal fun PostFloorLabel(
+    post: Post,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+) {
+    if (!post.isPinned) {
+        Text("${post.floor}#", modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight)
+        return
+    }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = YamiboIcons.Pin,
+            contentDescription = i18n("置頂帖"),
+            modifier = Modifier.size(15.dp),
+            tint = color,
+        )
+        if (post.floor > 0) {
+            Text("${post.floor}#", color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1)
+        }
+    }
+}
 
 @Composable
 fun PostRenderer(
@@ -286,16 +317,11 @@ fun PostRenderer(
                         }
                     }
 
-                    if (post.isPinned) {
-                        Icon(
-                            imageVector = YamiboIcons.Pin,
-                            contentDescription = i18n("置頂帖"),
-                            modifier = Modifier.size(15.dp),
-                            tint = YamiboTheme.colors.textDark.copy(alpha = 0.55f),
-                        )
-                        Spacer(Modifier.width(3.dp))
-                    }
-                    Text("${post.floor}#", fontSize = 12.sp, color = YamiboTheme.colors.textDark.copy(alpha = 0.5f))
+                    PostFloorLabel(
+                        post = post,
+                        color = YamiboTheme.colors.textDark.copy(alpha = if (post.isPinned) 0.55f else 0.5f),
+                        fontSize = 12.sp,
+                    )
                 }
             }
 

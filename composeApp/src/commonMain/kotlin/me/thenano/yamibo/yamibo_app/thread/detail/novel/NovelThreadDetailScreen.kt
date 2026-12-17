@@ -34,6 +34,7 @@ import me.thenano.yamibo.yamibo_app.repository.contentcover.findThreadCoverCandi
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.readerPageWithPins
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.detail.components.DetailNoteCard
@@ -213,9 +214,13 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
         loadingPages[page] = true
         pageErrors.remove(page)
         val key = ThreadPageDownloadKey(tid.value, page, authorId?.value)
-        fun showPage(value: ThreadPage) {
+        suspend fun showPage(value: ThreadPage) {
             pagePostsCache[page] = value.posts
-            if (page == 1) state = ThreadState.Success(value)
+            if (page == 1) {
+                state = ThreadState.Success(value)
+                // Make the synopsis readable while the optional full-thread request is in flight.
+                pagePostsCache[page] = threadRepository.readerPageWithPins(value, authorId, refresh = !useLocal).posts
+            }
         }
         try {
             if (useLocal) {

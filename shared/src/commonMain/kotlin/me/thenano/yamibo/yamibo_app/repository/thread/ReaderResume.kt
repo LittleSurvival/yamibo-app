@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
@@ -157,14 +158,24 @@ class TextReaderPageLoader(
     fun cachedPage(page: Int) = threadRepository.getCachedThread(tid, authorId, page)
         ?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
 
-    suspend fun readPage(page: Int, snapshot: ThreadPage? = null): YamiboResult<ThreadPage> {
+    suspend fun displayPage(page: ThreadPage, refresh: Boolean = false, cacheOnly: Boolean = false): ThreadPage {
+        if (threadType != ThreadEntryType.Novel || offlineOnly) return page.withPinnedReplies()
+        return threadRepository.readerPageWithPins(page, authorId, refresh, cacheOnly)
+    }
+
+    suspend fun readPage(page: Int, snapshot: ThreadPage? = null, anchor: PostId? = targetPid): YamiboResult<ThreadPage> {
         val local = snapshot?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
             ?: downloadedPage(page)
-        if (local != null) return YamiboResult.Success(local)
-        if (offlineOnly) return YamiboResult.Failure("這一頁尚未下載")
-        cachedPage(page)?.let { return YamiboResult.Success(it) }
+        if (local == null && offlineOnly) return YamiboResult.Failure("這一頁尚未下載")
+        val available = local ?: cachedPage(page)
+        if (available != null) {
+            // A normal local read should not wait for the network. A saved pin may need the full first page.
+            val needPin = anchor != null && available.posts.none { it.pid == anchor }
+            return YamiboResult.Success(displayPage(available, cacheOnly = !needPin))
+        }
         return threadRepository.fetchThread(tid, authorId, page)
             .validatedThreadPage(tid, page = page, authorId = authorId)
+            .mapSuccess { displayPage(it) }
     }
 
     suspend fun readOpeningPage(
@@ -200,7 +211,7 @@ class TextReaderPageLoader(
             TextReaderStart(history, snapshot)
         }
         val number = start.pageNumber(initialPage)
-        return start to readPage(number, start.snapshot ?: visiblePages[number])
+        return start to readPage(number, start.snapshot ?: visiblePages[number], targetPid ?: start.history?.postId)
     }
 
     private fun ReadHistoryRepository.TagCatalogReadingHistory.toThreadReadingHistory(): ThreadReadingHistory {
