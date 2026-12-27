@@ -1,7 +1,5 @@
 ﻿package me.thenano.yamibo.yamibo_app.userspace
 
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -24,18 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.dto.page.ProfilePage
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
-import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
-import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
+import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 
 @Composable
 internal fun UserSpaceProfileHeader(
@@ -43,6 +37,7 @@ internal fun UserSpaceProfileHeader(
     isSelf: Boolean,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
+    onOpenPrivateMessage: () -> Unit,
     onAddFriend: (ProfilePage) -> Unit,
     onOpenWebView: (String, String) -> Unit,
 ) {
@@ -55,27 +50,22 @@ internal fun UserSpaceProfileHeader(
                 .background(colors.brownPrimary.copy(alpha = 0.35f)),
             contentAlignment = Alignment.Center,
         ) {
-            val backgroundUrl = profile.avatarBackgroundUrl
-            if (!backgroundUrl.isNullOrBlank()) {
-                SubcomposeAsyncImage(
-                    model = rememberImageRequest(backgroundUrl),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                UserAvatar(profile.avatarUrl, size = 64)
+                UserAvatar(profile.user.avatarUrl, size = 64)
                 Spacer(Modifier.height(10.dp))
-                Text(profile.username, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    profile.user.name,
+                    color = colors.textOnBackground,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
         StatPanel(profile)
-        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onAddFriend)
-        if (!profile.signatureHtml.isNullOrBlank()) {
-            ProfileSignatureCard(profile.signatureHtml)
+        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onOpenPrivateMessage, onAddFriend)
+        if (profile.profile.signatureHtml.isNotBlank()) {
+            ProfileSignatureCard(profile.profile.signatureHtml)
         }
         ProfileInfoTable(profile, onOpenHomepage = { url -> onOpenWebView(i18n("個人主頁"), url) })
     }
@@ -83,6 +73,9 @@ internal fun UserSpaceProfileHeader(
 
 @Composable
 private fun StatPanel(profile: ProfilePage) {
+    fun credit(vararg titles: String) = profile.profile.extendedCredits.firstOrNull { it.title.trim() in titles }?.value
+    val points = credit("積分", "积分")
+    val partner = credit("對象", "对象")
     val colors = YamiboTheme.colors
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).offset(y = (-24).dp),
@@ -91,9 +84,9 @@ private fun StatPanel(profile: ProfilePage) {
         border = BorderStroke(0.5.dp, colors.brownLight.copy(alpha = 0.45f)),
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            ProfileStat(i18n("總積分"), profile.totalPoints.toString(), Modifier.weight(1f))
-            ProfileStat(i18n("積分"), i18n("{} 點", profile.points.toString()), Modifier.weight(1f))
-            ProfileStat(i18n("對象"), profile.partner.toString(), Modifier.weight(1f))
+            ProfileStat(i18n("總積分"), profile.profile.credits.toString(), Modifier.weight(1f))
+            ProfileStat(i18n("積分"), points?.let { i18n("{} 點", it.toString()) } ?: "-", Modifier.weight(1f))
+            ProfileStat(i18n("對象"), partner?.toString() ?: "-", Modifier.weight(1f))
         }
     }
 }
@@ -108,11 +101,8 @@ private fun ProfileStat(label: String, value: String, modifier: Modifier) {
 }
 
 private data class SpaceAction(
-    val group: UserSpaceSection?,
-    val initialTab: UserSpaceSubPage,
     val label: String,
-    val opensMessageCenter: Boolean = false,
-    val addsFriend: Boolean = false,
+    val onClick: () -> Unit,
 )
 
 @Composable
@@ -121,21 +111,24 @@ private fun ActionGrid(
     profile: ProfilePage,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
+    onOpenPrivateMessage: () -> Unit,
     onAddFriend: (ProfilePage) -> Unit,
 ) {
+    val canInteract = profile.viewer.isLoggedIn && !profile.permissions.isSelf
     val actions = if (isSelf) {
         listOf(
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Threads, i18n("我的主題")),
-            SpaceAction(UserSpaceSection.Blogs, UserSpaceSubPage.FriendBlogs, i18n("我的日志")),
-            SpaceAction(UserSpaceSection.Friends, UserSpaceSubPage.Friends, i18n("我的好友")),
-            SpaceAction(null, UserSpaceSubPage.Profile, i18n("消息提醒"), opensMessageCenter = true),
+            SpaceAction(i18n("我的主題")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Threads) },
+            SpaceAction(i18n("我的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.FriendBlogs) },
+            SpaceAction(i18n("我的好友")) { onNavigateSection(UserSpaceSection.Friends, UserSpaceSubPage.Friends) },
+            SpaceAction(i18n("消息提醒"), onOpenMessageCenter),
         )
     } else {
-        listOf(
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Threads, i18n("Ta的主題")),
-            SpaceAction(UserSpaceSection.Blogs, UserSpaceSubPage.MyBlogs, i18n("Ta的日志")),
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Replies, i18n("Ta的回覆")),
-            SpaceAction(null, UserSpaceSubPage.Profile, i18n("加為好友"), addsFriend = true),
+        listOfNotNull(
+            SpaceAction(i18n("Ta的主題")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Threads) },
+            SpaceAction(i18n("Ta的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.MyBlogs) },
+            SpaceAction(i18n("Ta的回覆")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Replies) },
+            if (canInteract && !profile.permissions.isFriend) SpaceAction(i18n("加為好友")) { onAddFriend(profile) } else null,
+            if (canInteract && profile.permissions.canSendPrivateMessage) SpaceAction(i18n("發消息"), onOpenPrivateMessage) else null,
         )
     }
     val colors = YamiboTheme.colors
@@ -151,13 +144,7 @@ private fun ActionGrid(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { action ->
                         Surface(
-                            onClick = {
-                                when {
-                                    action.opensMessageCenter -> onOpenMessageCenter()
-                                    action.addsFriend -> onAddFriend(profile)
-                                    action.group != null -> onNavigateSection(action.group, action.initialTab)
-                                }
-                            },
+                            onClick = action.onClick,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(6.dp),
                             color = colors.creamBackground,
@@ -170,7 +157,6 @@ private fun ActionGrid(
                             )
                         }
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -178,7 +164,7 @@ private fun ActionGrid(
 }
 
 @Composable
-private fun ProfileSignatureCard(signatureHtml: String?) {
+private fun ProfileSignatureCard(signatureHtml: String) {
     val colors = YamiboTheme.colors
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
@@ -190,7 +176,7 @@ private fun ProfileSignatureCard(signatureHtml: String?) {
         Column(Modifier.padding(16.dp)) {
             Text(i18n("個人簽名"), color = colors.textStrong, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
-            HtmlRenderer(html = signatureHtml.orEmpty(), modifier = Modifier.fillMaxWidth())
+            HtmlRenderer(html = signatureHtml, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -203,20 +189,25 @@ private data class ProfileInfoRow(
 
 @Composable
 private fun ProfileInfoTable(profile: ProfilePage, onOpenHomepage: (String) -> Unit) {
+    val fields = profile.profileFields.associate { it.id to it.valueText.trim() }
+    fun field(id: String) = fields[id]?.takeUnless { it.isBlank() || it == "-" }
+    val birthplace = field("birthplace") ?: listOfNotNull(
+        field("birthprovince"), field("birthcity"), field("birthdist"), field("birthcommunity"),
+    ).joinToString(" ").ifBlank { null }
+    val homepage = field("site")?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
     val rows = listOfNotNull(
-        ProfileInfoRow("UID", profile.uid.value.toString()),
-        ProfileInfoRow(i18n("用戶組"), profile.userGroup),
-        profile.adminGroup?.let { ProfileInfoRow(i18n("管理組"), it) },
-        ProfileInfoRow(i18n("性別"), profile.gender ?: "-"),
-        ProfileInfoRow(i18n("生日"), profile.birthday ?: "-"),
-        profile.birthplace?.let { ProfileInfoRow(i18n("出生地"), it) },
-        profile.education?.let { ProfileInfoRow(i18n("學歷"), it) },
-        
-        profile.customTitle?.let { ProfileInfoRow(i18n("自定義頭銜"), it) },
-        profile.homepage?.let { ProfileInfoRow(i18n("個人主頁"), it, it) },
-        ProfileInfoRow(i18n("在線時間"), i18n("{} 小時", profile.onlineHours.toString())),
-        ProfileInfoRow(i18n("注冊時間"), profile.registerTime?.text ?: "-"),
-        ProfileInfoRow(i18n("最後訪問"), profile.lastVisit?.text ?: "-"),
+        ProfileInfoRow("UID", profile.user.uid.value.toString()),
+        ProfileInfoRow(i18n("用戶組"), profile.profile.group.title),
+        profile.profile.group.adminGroup.takeIf { it.isNotBlank() }?.let { ProfileInfoRow(i18n("管理組"), it) },
+        ProfileInfoRow(i18n("性別"), field("gender") ?: "-"),
+        ProfileInfoRow(i18n("生日"), field("birthday") ?: "-"),
+        birthplace?.let { ProfileInfoRow(i18n("出生地"), it) },
+        field("education")?.let { ProfileInfoRow(i18n("學歷"), it) },
+        profile.profile.customTitle.takeIf { it.isNotBlank() }?.let { ProfileInfoRow(i18n("自定義頭銜"), it) },
+        homepage?.let { ProfileInfoRow(i18n("個人主頁"), it, it) },
+        ProfileInfoRow(i18n("在線時間"), i18n("{} 小時", profile.stats.onlineHours.toString())),
+        ProfileInfoRow(i18n("注冊時間"), profile.activity.registered.text.ifBlank { "-" }),
+        ProfileInfoRow(i18n("最後訪問"), profile.activity.lastVisit.text.ifBlank { "-" }),
     )
     val colors = YamiboTheme.colors
     Card(

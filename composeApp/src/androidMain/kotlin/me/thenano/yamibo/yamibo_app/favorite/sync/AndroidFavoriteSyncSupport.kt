@@ -6,12 +6,12 @@ import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
 import me.thenano.yamibo.yamibo_app.network.AndroidYamiboClientProvider
 import me.thenano.yamibo.yamibo_app.repository.AndroidAuthRepository
-import me.thenano.yamibo.yamibo_app.repository.AndroidFavoriteRepository
-import me.thenano.yamibo.yamibo_app.repository.AndroidThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.appsync.favoriteStoreRepository
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.thread.ThreadRepositoryImpl
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
@@ -37,9 +37,9 @@ internal object AndroidFavoriteSyncSupport {
         return FavoriteSyncRepositoryImpl(
             db = db,
             authRepository = authRepository,
-            favoriteRepository = AndroidFavoriteRepository(cookieStore, yamiboClient),
+            favoriteRepository = FavoriteRepositoryImpl(cookieStore, yamiboClient),
             localFavoriteRepository = appSyncService.favoriteStoreRepository(db),
-            threadRepository = AndroidThreadRepository(cookieStore, yamiboClient, diskCacheFactory),
+            threadRepository = ThreadRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory),
         )
     }
 }

@@ -2,7 +2,7 @@ package me.thenano.yamibo.yamibo_app.network
 
 import android.webkit.CookieManager
 import io.github.littlesurvival.YamiboClient
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.util.auth.composeYamiboClientCookieHeader
 
@@ -13,7 +13,7 @@ internal object AndroidYamiboClientProvider {
     fun get(cookieStore: CookieStore): YamiboClient {
         val cookieHeader = composeYamiboClientCookieHeader(
             authenticationCookieHeader = cookieStore.load(),
-            platformCookieHeader = CookieManager.getInstance().getCookie(YamiboRoute.Domain.build()),
+            platformCookieHeader = CookieManager.getInstance().getCookie(YAMIBO_SITE),
         )
         client.setCookie(cookieHeader, importNox = true)
         return client

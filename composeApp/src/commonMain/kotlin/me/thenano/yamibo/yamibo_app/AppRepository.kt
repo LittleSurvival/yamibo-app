@@ -37,7 +37,6 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.FontRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
 import me.thenano.yamibo.yamibo_app.repository.InAppLinkNavigationRepository
-import me.thenano.yamibo.yamibo_app.repository.NovelPrePostCommentsCacheRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.SignRepository
@@ -159,9 +158,6 @@ val LocalFontRepository =
 
 val LocalBackgroundAccessRepository =
     compositionLocalOf<BackgroundAccessRepository> { error("LocalBackgroundAccessRepository not provided") }
-
-val LocalNovelThreadCacheRepository =
-    compositionLocalOf<NovelPrePostCommentsCacheRepository> { error("LocalNovelThreadCacheRepository not provided") }
 
 val LocalReadHistoryRepository =
     compositionLocalOf<ReadHistoryRepository> { error("LocalReadHistoryRepository not provided") }

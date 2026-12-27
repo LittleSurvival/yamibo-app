@@ -17,34 +17,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.PrivateMessageItem
+import io.github.littlesurvival.dto.page.Conversation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.userspace.components.SmallBadge
 
 @Composable
-internal fun PrivateMessageCard(item: PrivateMessageItem, onUserClick: () -> Unit, onAction: () -> Unit) {
+internal fun PrivateMessageCard(item: Conversation, onUserClick: () -> Unit, onAction: () -> Unit) {
     val colors = YamiboTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.clickable(onClick = onUserClick)) {
-            UserAvatar(item.user.avatarUrl, size = 42)
+            UserAvatar(item.target.avatarUrl, size = 42)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.title, color = colors.textStrong, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                item.unreadCount?.let {
+                Text(item.title.ifBlank { item.target.name }, color = colors.textStrong, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (item.unreadCount > 0) {
                     Spacer(Modifier.width(6.dp))
-                    SmallBadge(it.toString())
+                    SmallBadge(item.unreadCount.toString())
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(item.message, color = colors.brownPrimary.copy(alpha = 0.65f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.lastMessage, color = colors.brownPrimary.copy(alpha = 0.65f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(item.timeInfo.text, color = colors.brownLight, fontSize = 12.sp)
+        Text(item.lastUpdate.text, color = colors.brownLight, fontSize = 12.sp)
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
 }

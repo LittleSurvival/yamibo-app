@@ -46,27 +46,30 @@ import me.thenano.yamibo.yamibo_app.profile.settings.access.AndroidBackgroundAcc
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.AndroidBackupScheduler
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.AndroidSignReminderScheduler
 import me.thenano.yamibo.yamibo_app.repository.*
-import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
-import me.thenano.yamibo.yamibo_app.repository.tag.TagRepositoryImpl
-import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.repository.appsync.*
 import me.thenano.yamibo.yamibo_app.repository.appupdate.DefaultAppUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.chineseconversion.createChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.repository.download.AndroidDownloadStorageProvider
-import me.thenano.yamibo.yamibo_app.util.readerDownloadImageFetcher
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadRuntime
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.font.AndroidFontPlatform
 import me.thenano.yamibo.yamibo_app.repository.font.DefaultFontRepository
+import me.thenano.yamibo.yamibo_app.repository.forum.ForumRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.DefaultInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.tag.TagRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.thread.ThreadRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.userspace.BlogRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.userspace.UserSpaceRepositoryImpl
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
+import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
 import me.thenano.yamibo.yamibo_app.update.AndroidAppUpdatePlatform
+import me.thenano.yamibo.yamibo_app.util.readerDownloadImageFetcher
 import me.thenano.yamibo.yamibo_app.util.state
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -206,14 +209,14 @@ class MainActivity : ComponentActivity() {
             }
             
             val forumRepository = remember {
-                AndroidForumRepository(cookieStore, yamiboClient, diskCacheFactory, forumFavoriteStore)
+                ForumRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, forumFavoriteStore)
             }
-            val threadRepository = remember { AndroidThreadRepository(cookieStore, yamiboClient, diskCacheFactory) }
-            val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
-            val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
+            val threadRepository = remember { ThreadRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
+            val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
+            val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
             val chineseConversionRepository = remember { createChineseConversionRepository() }
-            val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setCookie(it) } }
-            val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
+            val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
+            val remoteFavoriteRepository = remember { FavoriteRepositoryImpl(cookieStore, yamiboClient) }
             val repositories = remember {
                 AppRepositories(
                     appDatabase, appSyncService, authRepository, forumRepository,
@@ -303,9 +306,8 @@ class MainActivity : ComponentActivity() {
                 diskCacheFactory.backupStorageUsageProvider = { backupRepository.getBackupStorageBytes() }
             }
             val backgroundAccessRepository = remember { AndroidBackgroundAccessRepository(context) }
-            val novelCacheRepository = remember { AndroidNovelThreadCacheRepository(diskCacheFactory) }
             val inAppLinkNavigationRepository = remember {
-                DefaultInAppLinkNavigationRepository(threadRepository, novelCacheRepository) { fid ->
+                DefaultInAppLinkNavigationRepository(threadRepository) { fid ->
                     appSettingsRepository.forumReadingMode(fid).getValue()
                 }
             }
@@ -313,8 +315,6 @@ class MainActivity : ComponentActivity() {
                 SignRepositoryImpl(
                     signStatusStore = DatabaseSignStatusStore(appDatabase),
                     authRepository = authRepository,
-                    appSettingsRepository = appSettingsRepository,
-                    yamiboClient = yamiboClient,
                 )
             }
             val appUpdateRepository = remember {
@@ -342,7 +342,6 @@ class MainActivity : ComponentActivity() {
                 LocalFavoriteUpdateRunner provides favoriteUpdateRunner,
                 LocalFontRepository provides fontRepository,
                 LocalBackgroundAccessRepository provides backgroundAccessRepository,
-                LocalNovelThreadCacheRepository provides novelCacheRepository,
                 LocalSignRepository provides signRepository,
                 LocalDiskCacheFactory provides diskCacheFactory,
                 LocalSignReminderScheduler provides signReminderScheduler,

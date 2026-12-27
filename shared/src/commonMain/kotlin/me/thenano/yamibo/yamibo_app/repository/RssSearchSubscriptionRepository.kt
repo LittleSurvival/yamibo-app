@@ -1,8 +1,9 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.ListPagination
+import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,9 +30,9 @@ interface RssSearchSubscriptionRepository {
 
     data class CatalogPage(
         val subscription: SubscriptionSummary,
-        val tagPage: TagPage,
+        val threads: List<ThreadSummary>,
+        val pagination: ListPagination,
         val readThreadIds: Set<Long>,
-        val totalResults: Int,
     )
 
     data class RefreshSummary(

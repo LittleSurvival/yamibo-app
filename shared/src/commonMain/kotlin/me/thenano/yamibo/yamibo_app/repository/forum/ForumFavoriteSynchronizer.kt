@@ -2,24 +2,20 @@ package me.thenano.yamibo.yamibo_app.repository.forum
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
+import io.github.littlesurvival.dto.model.FavoriteTarget
 import io.github.littlesurvival.dto.page.FavoritePage
 import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.ForumId
-import io.github.littlesurvival.parse.util.ParseUtils
-import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 
 class ForumFavoriteSynchronizer(
     private val store: ForumFavoriteStore,
     private val fetchPage: suspend (Int) -> YamiboResult<FavoritePage>,
 ) {
     suspend fun applyHomePage(homePage: HomePage) {
-        val forumIds = homePage.categories
-            .firstOrNull { it.title == FAVORITE_FORUM_CATEGORY_TITLE }
-            ?.forums
-            .orEmpty()
-            .mapTo(linkedSetOf()) { it.fid }
+        val forumIds = homePage.favoriteForums.mapTo(linkedSetOf()) { it.fid }
         store.replaceMembership(forumIds)
     }
 
@@ -56,23 +52,19 @@ class ForumFavoriteSynchronizer(
             when (val result = fetchPage(page)) {
                 is YamiboResult.Success -> {
                     val favoriteId = result.value.items.firstNotNullOfOrNull { item ->
-                        item.favId.takeIf { ParseUtils.extractFid(item.url) == forumId }
+                        item.favoriteId.takeIf { item.target == FavoriteTarget.Forum(forumId) }
                     }
                     if (favoriteId != null) {
                         store.enrichFavoriteIds(mapOf(forumId to favoriteId))
                         return YamiboResult.Success(favoriteId)
                     }
-                    val pageNav = result.value.pageNav
-                    val totalPages = pageNav?.totalPages ?: page
-                    val hasNextPage = page < totalPages || pageNav?.nextUrl != null
-                    if (!hasNextPage) {
+                    val nav = result.value.pagination
+                    if (nav.page != page || result.value.items.isEmpty() || !(nav.hasMore ?: (page < (nav.totalPages ?: page)))) {
                         return YamiboResult.Success(null)
                     }
                     page += 1
                 }
-                is YamiboResult.NotLoggedIn,
-                is YamiboResult.NoPermission,
-                is YamiboResult.Maintenance,
+                is YamiboResult.ApiFailure,
                 is YamiboResult.WafChallenge,
                 is YamiboResult.Failure -> return result
             }
@@ -95,9 +87,5 @@ class ForumFavoriteSynchronizer(
             reason = "${failure.reason}\n$repairMessage",
             exception = failure.exception,
         )
-    }
-
-    companion object {
-        const val FAVORITE_FORUM_CATEGORY_TITLE = "我收藏的版块"
     }
 }

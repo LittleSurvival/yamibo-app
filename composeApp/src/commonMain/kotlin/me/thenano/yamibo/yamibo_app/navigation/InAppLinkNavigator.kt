@@ -1,11 +1,11 @@
 ﻿package me.thenano.yamibo.yamibo_app.navigation
 
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -22,8 +23,8 @@ import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.forum.IForumScreen
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
@@ -32,8 +33,8 @@ import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarg
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadTopBar
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
-import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.ICommentReaderScreen
+import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
@@ -246,8 +247,8 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
         is InAppLinkTarget.SmartComicPostTarget -> open(
             IImageReaderScreen(
                 tid = target.thread.tid, postId = target.pid, fid = target.thread.fid,
-                threadTitle = target.thread.title, authorId = target.thread.author?.uid,
-                smartSeed = target.thread, linkedForumPage = target.page,
+                threadTitle = target.thread.title, authorId = target.thread.author.uid,
+                smartSeed = ComicChapter(target.thread.tid, target.thread.title, null, 0, 1), linkedForumPage = target.page,
             ),
         )
 

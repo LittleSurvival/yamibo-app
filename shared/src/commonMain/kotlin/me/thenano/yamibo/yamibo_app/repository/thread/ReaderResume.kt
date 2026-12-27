@@ -7,12 +7,12 @@ import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadEntryType
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadingHistory
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 
 /** A remote or downloaded snapshot can satisfy the first render without a second page fetch. */
 data class TextReaderStart(
@@ -21,7 +21,7 @@ data class TextReaderStart(
     val preserveUntilMoved: Boolean = false,
 ) {
     fun pageNumber(initialPage: Int): Int =
-        snapshot?.let { it.pageNav?.currentPage ?: 1 } ?: history?.page ?: initialPage
+        snapshot?.pagination?.page ?: history?.page ?: initialPage
 }
 
 suspend fun ReadHistoryRepository.textReaderStart(
@@ -61,11 +61,11 @@ suspend fun ReadHistoryRepository.textReaderStart(
     } else threads.locateReaderFloor(tid, pid, author, pageHint, downloads))
         ?: return TextReaderStart(own, preserveUntilMoved = true)
     val post = located.posts.first { it.pid == pid }
-    val page = located.pageNav?.currentPage ?: 1
+    val page = located.pagination.page
     val history = if (fromImage) {
         ThreadReadingHistory(
             threadType = type, threadName = located.thread.title, threadId = tid, threadCover = own?.threadCover,
-            lastUpdatedTime = own?.lastUpdatedTime, forumName = located.thread.forum.name, forumId = located.thread.forum.fid,
+            lastUpdatedTime = own?.lastUpdatedTime, forumName = located.forum.name, forumId = located.forum.fid,
             authorId = author, page = page, postId = pid, postTitle = post.title, anchorPostId = pid.value.toLong(),
             lastVisitTime = image.lastVisitTime, floorAuthor = post.author.uid,
             imageSource = imageAnchor?.sourceId, imageOccurrence = imageAnchor?.occurrence,
@@ -85,8 +85,8 @@ private suspend fun ThreadRepository.locateReaderFloor(
     if (first.posts.any { it.pid == pid }) return first
     if (author == null) return null
     // findpost returns all-floor pagination. Search only this author's pages when no verified map exists.
-    for (page in 1..(first.pageNav?.totalPages ?: 1)) {
-        if (page == (first.pageNav?.currentPage ?: 1)) continue
+    for (page in 1..first.pagination.totalPages) {
+        if (page == first.pagination.page) continue
         val local = downloads.getDownloadedReaderPage(tid, author, page)?.page ?: getCachedThread(tid, author, page)
         val snapshot = local ?: (fetchThread(tid, author, page) as? YamiboResult.Success)?.value ?: return null
         if (snapshot.isValidThreadPage(tid, pid, page, author)) return snapshot

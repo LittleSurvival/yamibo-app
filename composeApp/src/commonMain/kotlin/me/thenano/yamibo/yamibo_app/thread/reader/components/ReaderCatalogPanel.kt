@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.thread.reader.components
+package me.thenano.yamibo.yamibo_app.thread.reader.components
 
 import YamiboIcons
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.value.PostId
 import me.thenano.yamibo.yamibo_app.LocalChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.forum.components.PagePickerDialog
@@ -61,6 +61,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 internal fun ReaderCatalogPanel(
     totalPages: Int,
+    pageSize: Int,
     loadedPostsByPage: Map<Int, List<Post>>,
     currentPage: Int,
     currentPid: PostId?,
@@ -188,14 +189,14 @@ internal fun ReaderCatalogPanel(
         keyboard?.hide()
         expandedPages = expandedPages + page
         navigationJob = scope.launch {
-            val existing = latestPosts[page]?.firstOrNull { it.floor.toLong() == floor }
+            val existing = latestPosts[page]?.firstOrNull { it.number.toLong() == floor }
             var key = existing?.let { "post_${page}_${it.pid.value}" } ?: "page_header_$page"
             locate(key)
             if (page !in latestPosts && !loadCatalogPage(page)) return@launch
             // An unloaded last page cannot align at the top until its rows exist.
             if (floor == null) locate(key)
             if (floor != null) {
-                val post = latestPosts[page]?.firstOrNull { it.floor.toLong() == floor }
+                val post = latestPosts[page]?.firstOrNull { it.number.toLong() == floor }
                 if (post == null) {
                     message = i18n("此頁找不到此樓層")
                     messagePage = page
@@ -214,7 +215,7 @@ internal fun ReaderCatalogPanel(
     fun submitFloor() {
         val floor = (parseCatalogQuery(query) as? CatalogQuery.Floor)?.value
         if (parseCatalogQuery(query) !is CatalogQuery.Floor) { keyboard?.hide(); return }
-        val estimate = catalogFloorPage(floor, totalPages)
+        val estimate = catalogFloorPage(floor, totalPages, pageSize)
         if (estimate == null) {
             cancelNavigation()
             message = i18n("找不到此樓層")
@@ -222,7 +223,7 @@ internal fun ReaderCatalogPanel(
             keyboard?.hide()
             navigationJob = scope.launch { locate("catalog_message") }
         } else {
-            val actual = latestPosts.entries.firstOrNull { (_, posts) -> posts.any { it.floor.toLong() == floor } }?.key
+            val actual = latestPosts.entries.firstOrNull { (_, posts) -> posts.any { it.number.toLong() == floor } }?.key
             navigate(actual ?: estimate, floor)
         }
     }

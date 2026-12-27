@@ -2,6 +2,8 @@ package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ComicChapter
+import io.github.littlesurvival.dto.page.ComicImage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
@@ -46,7 +48,10 @@ interface DownloadRepository {
     suspend fun getStatus(key: RssMangaChapterDownloadKey): DownloadStatus
     suspend fun getDownloadedPage(key: ThreadPageDownloadKey): ThreadPage?
     /** True for a verified complete author scope, false for a locally readable subset. */
-    suspend fun chapterAvailability(chapters: List<ThreadSummary>): Map<ThreadId, Boolean>
+    suspend fun chapterAvailability(
+        chapters: List<ComicChapter>,
+        authors: Map<ThreadId, UserId> = emptyMap(),
+    ): Map<ThreadId, Boolean>
     /** Pages already listed in the open legacy download folder, scoped to this thread and projection. */
     suspend fun listedReaderPages(tid: ThreadId, author: UserId?): List<Int>
     suspend fun downloadedPageForPost(tid: ThreadId, author: UserId?, pid: PostId): Int?
@@ -71,8 +76,8 @@ interface DownloadRepository {
     suspend fun enqueueRssMangaCurrentPage(subscriptionId: Long, title: String, query: String, threads: List<ThreadSummary>, page: Int): Result<Unit>
     suspend fun enqueueRssMangaAllPages(subscriptionId: Long, title: String, query: String): Result<Unit>
     suspend fun refreshPage(tid: ThreadId, title: String, authorId: UserId?, page: Int): YamiboResult<ThreadPage>
-    suspend fun refreshTagMangaChapter(key: TagMangaChapterDownloadKey): YamiboResult<List<String>>
-    suspend fun refreshRssMangaChapter(key: RssMangaChapterDownloadKey): YamiboResult<List<String>>
+    suspend fun refreshTagMangaChapter(key: TagMangaChapterDownloadKey): YamiboResult<List<ComicImage>>
+    suspend fun refreshRssMangaChapter(key: RssMangaChapterDownloadKey): YamiboResult<List<ComicImage>>
     suspend fun markThreadUpdateAvailable(tid: ThreadId, authorId: UserId? = null)
     suspend fun removeItems(keys: Set<DownloadTaskKey>, tasksOnly: Boolean, onProgress: (Int) -> Unit = {}): Map<DownloadTaskKey, Throwable>
     suspend fun clearPage(key: ThreadPageDownloadKey): Result<Unit>

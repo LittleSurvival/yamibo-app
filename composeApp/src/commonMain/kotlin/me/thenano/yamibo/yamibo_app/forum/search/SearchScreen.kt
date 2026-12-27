@@ -49,9 +49,9 @@ import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
-import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
@@ -135,9 +135,9 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
 
     fun navigateThread(thread: ThreadSummary) {
         dismissKeyboard()
-        val board = thread.fid ?: thread.tag?.let(YamiboForum::toForumId) ?: fid
+        val board = thread.fid
         val neighbors = (state as? SearchState.Success)?.page?.threads.orEmpty().filter {
-            (it.fid ?: it.tag?.let(YamiboForum::toForumId) ?: fid) == board
+            it.fid == board
         }
         threadOpener.open(thread.tid, thread.title, board, summary = thread, neighbors = neighbors)
     }
@@ -182,14 +182,15 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                     state = SearchState.Error(i18n("請先登入後再搜尋"))
                     return@launch
                 }
-                forumRepository.fetchSearchById(trimmed, searchId, page)
+                forumRepository.fetchSearchById(searchId, page)
             }
             state = when (result) {
                 is YamiboResult.Success -> {
                     if (result.value.threads.isEmpty()) {
                         SearchState.Error(i18n("沒有找到搜尋結果"))
                     } else {
-                        if (page == 1) currentSearchId = result.value.searchId
+                        currentSearchId = result.value.searchId
+                        currentPage = result.value.pagination.page
                         SearchState.Success(result.value)
                     }
                 }
@@ -528,7 +529,7 @@ private fun SearchResultContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = i18n("找到 {} 筆搜尋結果", searchPage.totalCount),
+                    text = searchPage.pagination.total?.let { i18n("找到 {} 筆搜尋結果", it) } ?: searchPage.query,
                     modifier = Modifier.weight(1f),
                     color = colors.brownPrimary.copy(alpha = 0.7f),
                     fontSize = 13.sp,
@@ -561,8 +562,6 @@ private fun SearchResultContent(
                 onAuthorClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
             )
         }
-        searchPage.pageNav?.let { nav ->
-            item { PageNavigation(pageNav = nav, onPageChange = onPageChange) }
-        }
+        item { YamiboPageNavigation(pageNav = searchPage.pagination, onPageChange = onPageChange) }
     }
 }

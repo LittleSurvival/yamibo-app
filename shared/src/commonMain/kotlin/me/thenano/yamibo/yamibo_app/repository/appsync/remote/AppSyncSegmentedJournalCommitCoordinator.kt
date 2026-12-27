@@ -1,8 +1,9 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.value.FormHash
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryMode
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoverySession
 import me.thenano.yamibo.yamibo_app.store.appsync.SqlDelightAppSyncRecoveryStore
 
@@ -29,7 +30,7 @@ internal class AppSyncSegmentedJournalCommitCoordinator(
         sessionId: String,
         canonicalEnvelope: String,
         identity: String,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentedJournalCommitResult {
         var session = recoveryStore.session(sessionId)

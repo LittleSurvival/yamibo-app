@@ -1,13 +1,10 @@
 package me.thenano.yamibo.yamibo_app.message
 
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -20,13 +17,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
+import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.page.PrivateMessage
-import io.github.littlesurvival.dto.page.PrivateMessageType
-import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
@@ -35,26 +33,28 @@ import me.thenano.yamibo.yamibo_app.components.input.YamiboMessageInputBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
+import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
-import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageController
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageSendEffect
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageState
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskResult
-import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.task.isActive
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 
 @Composable
 fun PrivateMessageScreen(
     toUser: UserId,
     titleHint: String? = null,
 ) {
-    key(toUser) { PrivateMessageContent(toUser, titleHint) }
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, toUser) { PrivateMessageContent(toUser, titleHint) }
 }
 
 @Composable
@@ -63,7 +63,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
-    val currentUser = authRepository.currentUser()
+    val currentUser = authRepository.currentUser()?.user
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
@@ -104,7 +104,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
         containerColor = colors.creamBackground,
         topBar = {
             PrivateMessageTopBar(
-                title = (state as? PrivateMessageState.Success)?.page?.title
+                title = (state as? PrivateMessageState.Success)?.page?.target?.name?.takeIf { it.isNotBlank() }
                     ?: titleHint?.let { i18n("正在與{}聊天中......", it) }
                     ?: i18n("聊天"),
                 onBack = { navigator.pop() },
@@ -122,7 +122,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                 onValueChange = { controller.input = it },
                 onSend = {
                     val page = current?.page ?: return@PrivateMessageInputBar
-                    val formHash = authRepository.currentUser()?.formHash
+                    val formHash = authRepository.currentFormHash()
                     val message = controller.input.trim()
                     when {
                         formHash == null -> {
@@ -134,7 +134,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                         else -> appTaskManager.submit(
                             key = requireNotNull(sendTaskKey),
                         ) {
-                            when (val result = repository.sendPrivateMessage(page.pmId, page.toUser, message, formHash)) {
+                            when (val result = repository.sendPrivateMessage(page.firstMessageId, page.target.uid, message, formHash)) {
                                 is YamiboResult.Success -> {
                                     repository.clearPrivateMessagePages(toUser)
                                     repository.clearMessagePages()
@@ -143,7 +143,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                                 else -> {
                                     val reason = i18n(errorMessages.resolve(result))
                                     AppTaskResult.Failure(
-                                        message = result.message(),
+                                        message = reason,
                                         feedback = AppFeedbackEvent(reason),
                                     )
                                 }
@@ -174,20 +174,13 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                         if (state.page.messages.isEmpty()) {
                             item { EmptyPrivateMessages() }
                         } else {
-                            itemsIndexed(
-                                items = state.page.messages,
-                                key = { index, message ->
-                                    "${message.messageType}_${message.timeInfo.text}_${message.contentHtml.hashCode()}_$index"
-                                },
-                            ) { _, message ->
+                            items(state.page.messages, key = { it.pmid.value }) { message ->
                                 PrivateMessageBubble(message, currentUser)
                             }
                         }
-                        state.page.pageNav?.let { nav ->
-                            item {
-                                PrivateMessagePageNavigation(nav, currentPage) { target ->
-                                    scope.launch { controller.loadPage(target) }
-                                }
+                        item {
+                            YamiboPageNavigation(pageNav = state.page.pagination) { target ->
+                                scope.launch { controller.loadPage(target) }
                             }
                         }
                     }
@@ -213,11 +206,11 @@ private fun PrivateMessageTopBar(title: String, onBack: () -> Unit, onRefresh: (
 }
 
 @Composable
-private fun PrivateMessageBubble(message: PrivateMessage, currentUser: ProfilePage?) {
+private fun PrivateMessageBubble(message: PrivateMessage, currentUser: User?) {
     val colors = YamiboTheme.colors
-    val isSelf = message.messageType == PrivateMessageType.Self
-    val displayName = if (isSelf) currentUser?.username ?: message.user.name else message.user.name
-    val avatarUrl = if (isSelf) currentUser?.avatarUrl ?: message.user.avatarUrl else message.user.avatarUrl
+    val isSelf = message.isSelf
+    val displayName = if (isSelf) currentUser?.name ?: message.author.name else message.author.name
+    val avatarUrl = if (isSelf) currentUser?.avatarUrl ?: message.author.avatarUrl else message.author.avatarUrl
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
@@ -257,7 +250,7 @@ private fun PrivateMessageBubble(message: PrivateMessage, currentUser: ProfilePa
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = message.timeInfo.text,
+                text = message.timeCreate.text,
                 color = colors.brownLight,
                 fontSize = 12.sp,
                 textAlign = if (isSelf) TextAlign.End else TextAlign.Start,
@@ -288,11 +281,6 @@ private fun PrivateMessageInputBar(
         onValueChange = onValueChange,
         onSend = onSend,
     )
-}
-
-@Composable
-private fun PrivateMessagePageNavigation(pageNav: PageNav, currentPage: Int, onPageChange: (Int) -> Unit) {
-    YamiboPageNavigation(pageNav = pageNav, currentPage = currentPage, onPageChange = onPageChange)
 }
 
 @Composable

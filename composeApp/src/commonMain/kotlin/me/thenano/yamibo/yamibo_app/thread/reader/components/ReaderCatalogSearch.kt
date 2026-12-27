@@ -19,9 +19,9 @@ internal fun parseCatalogQuery(input: String): CatalogQuery {
     return CatalogQuery.Text(value)
 }
 
-internal fun catalogFloorPage(floor: Long?, totalPages: Int): Int? {
-    if (floor == null || floor <= 0 || floor > totalPages.toLong() * 20L) return null
-    return ((floor - 1) / 20 + 1).toInt()
+internal fun catalogFloorPage(floor: Long?, totalPages: Int, pageSize: Int): Int? {
+    if (floor == null || floor <= 0 || pageSize <= 0 || floor > totalPages.toLong() * pageSize) return null
+    return ((floor - 1) / pageSize + 1).toInt()
 }
 
 /** Ranges use original UTF-16 offsets, also used by AnnotatedString. */

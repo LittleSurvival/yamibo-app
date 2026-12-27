@@ -1,39 +1,14 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import io.github.littlesurvival.dto.model.BlogClassSelection
+import io.github.littlesurvival.dto.model.ListPagination
 import io.github.littlesurvival.dto.page.BlogPage
 import io.github.littlesurvival.dto.page.UserSpaceBlogPage
+import io.github.littlesurvival.dto.response.BlogWriteResponse
 import io.github.littlesurvival.dto.value.BlogClassId
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudResult
-
-sealed interface AppSyncBlogClassSelection {
-    data class Existing(
-        val classId: BlogClassId,
-    ) : AppSyncBlogClassSelection
-
-    data class Create(
-        val className: String,
-    ) : AppSyncBlogClassSelection
-}
-
-data class AppSyncBlogWriteRequest(
-    val blogId: BlogId?,
-    val title: String,
-    val message: String,
-    val classSelection: AppSyncBlogClassSelection,
-    val formHash: FormHash,
-)
-
-data class AppSyncBlogDeleteRequest(
-    val blogId: BlogId,
-    val formHash: FormHash,
-)
-
-data class AppSyncPostAcknowledgement(
-    val messageText: String?,
-    val candidateBlogIds: List<BlogId>,
-)
 
 interface AppSyncBlogProvider {
     suspend fun fetchMyBlogs(
@@ -44,10 +19,26 @@ interface AppSyncBlogProvider {
     suspend fun fetchBlog(blogId: BlogId): AppSyncCloudResult<BlogPage>
 
     suspend fun submitBlog(
-        request: AppSyncBlogWriteRequest,
-    ): AppSyncCloudResult<AppSyncPostAcknowledgement>
+        blogId: BlogId?,
+        title: String,
+        message: String,
+        classSelection: BlogClassSelection,
+        formHash: FormHash,
+    ): AppSyncCloudResult<BlogWriteResponse>
 
     suspend fun deleteBlog(
-        request: AppSyncBlogDeleteRequest,
-    ): AppSyncCloudResult<AppSyncPostAcknowledgement>
+        blogId: BlogId,
+        formHash: FormHash,
+    ): AppSyncCloudResult<BlogWriteResponse>
+}
+
+internal fun ListPagination.nextBlogPage(requestedPage: Int): Int? {
+    val current = page.coerceAtLeast(1)
+    val last = totalPages ?: total?.takeIf { pageSize > 0 }?.let { if (it <= 0) 1 else (it - 1) / pageSize + 1 }
+    val next = when {
+        hasMore ?: (last != null && current < last) -> current + 1
+        last != null && requestedPage < last -> requestedPage + 1
+        else -> return null
+    }
+    return next.takeIf { it > requestedPage }
 }

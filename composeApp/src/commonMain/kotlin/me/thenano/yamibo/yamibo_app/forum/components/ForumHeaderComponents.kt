@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.forum.components
 
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -28,26 +26,37 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.model.ForumSummary
-import io.github.littlesurvival.dto.page.FilterType
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
+import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ForumAnnouncement
+import io.github.littlesurvival.dto.page.ForumClassification
+import io.github.littlesurvival.dto.page.ForumInfo
+import io.github.littlesurvival.dto.query.ForumOrder
+import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.i18n.i18n
+
+internal fun ForumOrder.label(): String = when (this) {
+    ForumOrder.LastPost -> i18n("最新回覆")
+    ForumOrder.Created -> i18n("最新發表")
+    ForumOrder.Replies -> i18n("回覆最多")
+    ForumOrder.Views -> i18n("瀏覽最多")
+    ForumOrder.Recommendations -> i18n("推薦")
+    ForumOrder.Heat -> i18n("熱門")
+}
 
 /** Forum stats bar (today/theme/rank with red accent) */
 @Composable
 fun ForumStatsBar(
-    forum: ForumSummary,
-    selectedOrderType: OrderType? = null,
-    selectedFilterType: FilterType? = null,
+    forum: ForumInfo,
+    selectedOrderType: ForumOrder? = null,
+    selectedFilterType: ForumClassification<ForumFilterTypeId>? = null,
     showOrder: Boolean = false,
     showFilter: Boolean = false,
     onOrderClick: () -> Unit = {},
     onFilterClick: () -> Unit = {},
 ) {
     val colors = YamiboTheme.colors
-    val hasStats = forum.todayCount != null || forum.themeCount != null || forum.rank != null
-    if (!hasStats && !showOrder && !showFilter) return
 
     Row(
         modifier =
@@ -68,13 +77,13 @@ fun ForumStatsBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            forum.todayCount?.let { count -> StatChip(label = i18n("今日"), value = "$count") }
-            forum.themeCount?.let { count -> StatChip(label = i18n("主題"), value = "$count") }
-            forum.rank?.let { rank -> StatChip(label = i18n("排名"), value = "$rank") }
+            StatChip(label = i18n("今日"), value = forum.stats.todayPosts.toString())
+            StatChip(label = i18n("主題"), value = forum.stats.threads.toString())
+            forum.stats.rank?.let { rank -> StatChip(label = i18n("排名"), value = "$rank") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showOrder) {
-                ForumFilterChip(i18n("排序: {}", (selectedOrderType?.name ?: i18n("全部"))), onOrderClick)
+                ForumFilterChip(i18n("排序: {}", (selectedOrderType?.label() ?: i18n("全部"))), onOrderClick)
             }
             if (showFilter) {
                 ForumFilterChip(i18n("分類: {}", (selectedFilterType?.name ?: i18n("全部"))), onFilterClick)
@@ -164,20 +173,21 @@ fun SubForumRow(subForums: List<ForumSummary>, onClick: (ForumId, String) -> Uni
 
 /** Pinned items section */
 @Composable
-fun PinnedSection(items: List<PinnedItem>, onItemClick: (PinnedItem) -> Unit) {
+fun PinnedSection(
+    announcement: ForumAnnouncement?,
+    threads: List<ThreadSummary>,
+    onAnnouncementClick: () -> Unit,
+    onThreadClick: (ThreadSummary) -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        items.forEach { item ->
-            when (item) {
-                is PinnedItem.Announcement -> AnnouncementRow(item, onClick = { onItemClick(item) })
-                is PinnedItem.Thread -> PinnedThreadRow(item, onClick = { onItemClick(item) })
-            }
-        }
+        if (announcement != null) AnnouncementRow(announcement, onAnnouncementClick)
+        threads.forEach { thread -> PinnedThreadRow(thread) { onThreadClick(thread) } }
     }
 }
 
 /** Announcement row */
 @Composable
-private fun AnnouncementRow(announcement: PinnedItem.Announcement, onClick: () -> Unit) {
+private fun AnnouncementRow(announcement: ForumAnnouncement, onClick: () -> Unit) {
     val colors = YamiboTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -223,7 +233,7 @@ private fun AnnouncementRow(announcement: PinnedItem.Announcement, onClick: () -
 
 /** Pinned thread row */
 @Composable
-private fun PinnedThreadRow(thread: PinnedItem.Thread, onClick: () -> Unit) {
+private fun PinnedThreadRow(thread: ThreadSummary, onClick: () -> Unit) {
     val colors = YamiboTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()

@@ -1,9 +1,6 @@
 package me.thenano.yamibo.yamibo_app.forum
 
 
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -20,24 +17,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.FilterType
+import io.github.littlesurvival.dto.page.ForumClassification
 import io.github.littlesurvival.dto.page.ForumPage
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
+import io.github.littlesurvival.dto.query.ForumOrder
+import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.IMainScreen
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalForumRepository
 import me.thenano.yamibo.yamibo_app.MainTab
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboSingleSelectDialog
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboDetailedErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.feedback.shimmer
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -48,7 +48,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
-import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadLinkForumId
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
@@ -63,8 +63,8 @@ private sealed interface ForumState {
 private data class ForumPageSnapshot(
     val state: ForumState,
     val currentPage: Int,
-    val filterType: FilterType?,
-    val orderType: OrderType?,
+    val filterType: ForumClassification<ForumFilterTypeId>?,
+    val orderType: ForumOrder?,
 )
 
 /** Main Forum Screen Entry */
@@ -84,8 +84,8 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
     var state by remember { mutableStateOf<ForumState>(ForumState.Loading) }
     var currentPage by remember { mutableIntStateOf(1) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var selectedOrderType by remember { mutableStateOf<OrderType?>(null) }
-    var selectedFilterType by remember { mutableStateOf<FilterType?>(null) }
+    var selectedOrderType by remember { mutableStateOf<ForumOrder?>(null) }
+    var selectedFilterType by remember { mutableStateOf<ForumClassification<ForumFilterTypeId>?>(null) }
     val threadOpener = rememberForumThreadOpener()
     var chooseMode by remember { mutableStateOf(false) }
     var showOrderDialog by remember { mutableStateOf(false) }
@@ -95,24 +95,24 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
 
     suspend fun loadPage(
         page: Int,
-        filterType: FilterType? = selectedFilterType,
-        orderType: OrderType? = selectedOrderType,
+        filterType: ForumClassification<ForumFilterTypeId>? = selectedFilterType,
+        orderType: ForumOrder? = selectedOrderType,
         requestGeneration: Int = loadGeneration,
     ) {
-        val cached = forumRepository.getCachedForumPage(fid, page, filterType, orderType)
+        val cached = forumRepository.getCachedForumPage(fid, page, filterType?.id, orderType)
         if (cached != null) {
             if (requestGeneration != loadGeneration) return
-            currentPage = cached.pageNav?.currentPage ?: page
+            currentPage = cached.pagination.page
             state = ForumState.Success(cached)
             return
         }
 
-        val result = forumRepository.fetchForum(fid, page, filterType, orderType)
+        val result = forumRepository.fetchForum(fid, page, filterType?.id, orderType)
         if (requestGeneration != loadGeneration) return
         state =
             when (result) {
                 is YamiboResult.Success -> {
-                    currentPage = result.value.pageNav?.currentPage ?: page
+                    currentPage = result.value.pagination.page
                     ForumState.Success(result.value)
                 }
 
@@ -173,6 +173,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                 }
             ForumTopBar(
                 title = forumName,
+                canPostThread = (state as? ForumState.Success)?.page?.let { it.viewer.isLoggedIn && it.permissions.canPostThread } == true,
                 onReadingMode = { chooseMode = true },
                 onBack = { if (!restorePreviousPage()) navigator.pop() },
                 onSearch = { navigator.navigate(ISearchScreen(fid)) },
@@ -180,7 +181,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                     navigator.navigate(
                         IActionWebView(
                             title = i18n("發表帖子"),
-                            initialUrl = YamiboRoute.PostThread(fid).build(),
+                            initialUrl = normalizeYamiboUrl("forum.php?mod=post&action=newthread&fid=${fid.value}&mobile=2"),
                             successCondition = { url -> url.contains("mod=forumdisplay") && url.contains("fid=") },
                             onSuccess = {
                                 scope.launch {
@@ -191,7 +192,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                     )
                 },
                 onStarClick = {
-                    val formHash = authRepository.currentUser()?.formHash
+                    val formHash = authRepository.currentFormHash()
                     if (formHash == null) {
                         feedbackController.post(
                             message = i18n("未登入，請先登入後再收藏"),
@@ -264,9 +265,10 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                             isRefreshing = true
                             scope.launch {
                                 when (val result =
-                                    forumRepository.fetchForum(fid, currentPage, selectedFilterType, selectedOrderType)
+                                    forumRepository.fetchForum(fid, currentPage, selectedFilterType?.id, selectedOrderType)
                                 ) {
                                     is YamiboResult.Success -> {
+                                        currentPage = result.value.pagination.page
                                         state = ForumState.Success(result.value)
                                     }
 
@@ -293,23 +295,11 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                             onSubForumClick = { subFid, subName ->
                                 navigator.navigate(IForumScreen(subFid, subName))
                             },
-                            onPinnedItemClick = { item ->
-                                when (item) {
-                                    is PinnedItem.Thread -> {
-                                        threadOpener.open(item.tid, item.title, threadLinkForumId(item.url))
-                                    }
-                                    is PinnedItem.Announcement -> {
-                                        scope.launch {
-                                            feedbackController.post(
-                                                i18n("暫不支持跳轉到公告頁"),
-                                                duration = AppFeedbackDuration.Short
-                                            )
-                                        }
-                                    }
-                                }
+                            onAnnouncementClick = {
+                                feedbackController.post(i18n("暫不支持跳轉到公告頁"), duration = AppFeedbackDuration.Short)
                             },
                             onThreadClick = { thread ->
-                                threadOpener.open(thread.tid, thread.title, summary = thread, neighbors = current.page.threads, listedIn = fid)
+                                threadOpener.open(thread.listing?.viewTid ?: thread.tid, thread.title, summary = thread, neighbors = current.page.threads, listedIn = fid)
                             },
                             onAuthorClick = { user ->
                                 navigator.navigate(IUserSpaceScreen(user.uid, user.name))
@@ -321,8 +311,8 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
     }
 
     fun selectFilterOrOrder(
-        newFilterType: FilterType? = selectedFilterType,
-        newOrderType: OrderType? = selectedOrderType,
+        newFilterType: ForumClassification<ForumFilterTypeId>? = selectedFilterType,
+        newOrderType: ForumOrder? = selectedOrderType,
     ) {
         pageHistory.clear()
         loadGeneration += 1
@@ -332,7 +322,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
         state = ForumState.Loading
         scope.launch {
             loadPage(
-                currentPage,
+                1,
                 newFilterType,
                 newOrderType,
                 requestGeneration = requestGeneration,
@@ -344,7 +334,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
     if (chooseMode) ForumReadingDialog(fid) { chooseMode = false }
     if (showOrderDialog && currentForumPage != null) {
         ForumOrderDialog(
-            options = currentForumPage.orderType.orEmpty(),
+            options = currentForumPage.orderOptions(),
             selected = selectedOrderType,
             onDismiss = { showOrderDialog = false },
             onSelect = { orderType ->
@@ -355,8 +345,8 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
     }
     if (showFilterDialog && currentForumPage != null) {
         ForumFilterTypeDialog(
-            options = currentForumPage.filterTypes.orEmpty(),
-            selected = selectedFilterType,
+            options = currentForumPage.forum.threadTypes,
+            selected = currentForumPage.forum.threadTypes.firstOrNull { it.id == selectedFilterType?.id },
             onDismiss = { showFilterDialog = false },
             onSelect = { filterType ->
                 showFilterDialog = false
@@ -370,6 +360,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
 private fun ForumTopBar(
     title: String,
     isFavorite: Boolean,
+    canPostThread: Boolean,
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onReadingMode: () -> Unit,
@@ -411,20 +402,22 @@ private fun ForumTopBar(
                         },
                         onClick = { showMenu = false; onReadingMode() },
                     )
-                    DropdownMenuItem(
-                        text = { Text(i18n("發表帖子"), color = colors.textStrong) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = YamiboIcons.EditOrSign,
-                                contentDescription = null,
-                                tint = colors.brownPrimary
-                            )
-                        },
-                        onClick = {
-                            showMenu = false
-                            onPostThread()
-                        }
-                    )
+                    if (canPostThread) {
+                        DropdownMenuItem(
+                            text = { Text(i18n("發表帖子"), color = colors.textStrong) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = YamiboIcons.EditOrSign,
+                                    contentDescription = null,
+                                    tint = colors.brownPrimary
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onPostThread()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -481,17 +474,22 @@ private fun ForumTopBar(
 @Composable
 private fun ForumContent(
     forumPage: ForumPage,
-    selectedOrderType: OrderType?,
-    selectedFilterType: FilterType?,
+    selectedOrderType: ForumOrder?,
+    selectedFilterType: ForumClassification<ForumFilterTypeId>?,
     onShowOrderDialog: () -> Unit,
     onShowFilterDialog: () -> Unit,
     onPageChange: (Int) -> Unit,
     onSubForumClick: (ForumId, String) -> Unit,
-    onPinnedItemClick: (PinnedItem) -> Unit,
+    onAnnouncementClick: () -> Unit,
     onThreadClick: (ThreadSummary) -> Unit,
     onAuthorClick: (User) -> Unit,
 ) {
-    key(forumPage.pageNav?.currentPage ?: 1) {
+    val (pinned, threads) = remember(forumPage) {
+        val sticky = forumPage.sections.stickyThreadIds.toSet()
+        forumPage.threads.partition { it.tid in sticky || it.listing?.isSticky == true }
+    }
+    val announcement = forumPage.announcement?.takeIf { it.displayedOnThisPage }
+    key(forumPage.pagination.page) {
         val topScrollState = rememberLazyListState()
         StatusBarScrollToTop { topScrollState.scrollToItem(0) }
         LazyColumn(state = topScrollState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -501,8 +499,8 @@ private fun ForumContent(
                     forum = forumPage.forum,
                     selectedOrderType = selectedOrderType,
                     selectedFilterType = selectedFilterType,
-                    showOrder = !forumPage.orderType.isNullOrEmpty(),
-                    showFilter = !forumPage.filterTypes.isNullOrEmpty(),
+                    showOrder = forumPage.orderOptions().isNotEmpty(),
+                    showFilter = forumPage.forum.threadTypes.isNotEmpty(),
                     onOrderClick = onShowOrderDialog,
                     onFilterClick = onShowFilterDialog,
                 )
@@ -514,12 +512,12 @@ private fun ForumContent(
             }
 
             /** pinned items */
-            if (forumPage.pinnedItems.isNotEmpty()) {
-                item { PinnedSection(items = forumPage.pinnedItems, onItemClick = onPinnedItemClick) }
+            if (announcement != null || pinned.isNotEmpty()) {
+                item { PinnedSection(announcement, pinned, onAnnouncementClick, onThreadClick) }
             }
 
             /** thread list */
-            items(forumPage.threads, key = { it.tid.value }) { thread ->
+            items(threads, key = { it.tid.value }) { thread ->
                 ThreadCard(
                     thread = thread,
                     onClick = { onThreadClick(thread) },
@@ -527,7 +525,7 @@ private fun ForumContent(
                 )
             }
 
-            if (forumPage.subForums.isEmpty() && forumPage.pinnedItems.isEmpty() && forumPage.threads.isEmpty()) {
+            if (forumPage.subForums.isEmpty() && announcement == null && forumPage.threads.isEmpty()) {
                 item {
                     YamiboEmptyContent(
                         message = i18n("版塊暫無內容"),
@@ -537,26 +535,34 @@ private fun ForumContent(
             }
 
             /** page navigation */
-            forumPage.pageNav?.let { pageNav ->
-                item { PageNavigation(pageNav = pageNav, onPageChange = onPageChange) }
-            }
+            item { YamiboPageNavigation(pageNav = forumPage.pagination, onPageChange = onPageChange) }
         }
     }
 }
 
+private fun ForumPage.orderOptions(): List<ForumOrder> = buildList {
+    val allowed = filters.allowedOrderBy
+    if ("lastpost" in allowed) add(ForumOrder.LastPost)
+    if ("dateline" in allowed) add(ForumOrder.Created)
+    if ("replies" in allowed) add(ForumOrder.Replies)
+    if ("views" in allowed) add(ForumOrder.Views)
+    if ("recommends" in allowed) add(ForumOrder.Recommendations)
+    if ("heats" in allowed) add(ForumOrder.Heat)
+}
+
 @Composable
 private fun ForumOrderDialog(
-    options: List<OrderType>,
-    selected: OrderType?,
+    options: List<ForumOrder>,
+    selected: ForumOrder?,
     onDismiss: () -> Unit,
-    onSelect: (OrderType?) -> Unit,
+    onSelect: (ForumOrder?) -> Unit,
 ) {
     ForumOptionDialog(
         title = i18n("排序"),
         defaultLabel = i18n("全部"),
         options = options,
         selected = selected,
-        optionLabel = { it.name },
+        optionLabel = { it.label() },
         onDismiss = onDismiss,
         onSelect = onSelect,
     )
@@ -564,10 +570,10 @@ private fun ForumOrderDialog(
 
 @Composable
 private fun ForumFilterTypeDialog(
-    options: List<FilterType>,
-    selected: FilterType?,
+    options: List<ForumClassification<ForumFilterTypeId>>,
+    selected: ForumClassification<ForumFilterTypeId>?,
     onDismiss: () -> Unit,
-    onSelect: (FilterType?) -> Unit,
+    onSelect: (ForumClassification<ForumFilterTypeId>?) -> Unit,
 ) {
     ForumOptionDialog(
         title = i18n("分類"),

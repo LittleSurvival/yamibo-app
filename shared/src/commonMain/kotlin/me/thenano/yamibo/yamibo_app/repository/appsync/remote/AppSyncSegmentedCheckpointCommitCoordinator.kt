@@ -1,8 +1,9 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.value.FormHash
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryMode
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
 import me.thenano.yamibo.yamibo_app.store.appsync.SqlDelightAppSyncRecoveryStore
 
 internal sealed interface AppSyncSegmentedCheckpointCommitResult {
@@ -24,7 +25,7 @@ internal class AppSyncSegmentedCheckpointCommitCoordinator(
         sessionId: String,
         checkpointId: String,
         canonicalEnvelope: String,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentedCheckpointCommitResult {
         var session = recoveryStore.session(sessionId)

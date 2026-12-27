@@ -3,20 +3,21 @@ package me.thenano.yamibo.yamibo_app.repository.thread
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.Post
+import io.github.littlesurvival.dto.page.ComicImage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
+import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ImageAnchor
+import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.download.ArchivedImage
 import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
 import okio.ByteString.Companion.encodeUtf8
-
-/** A displayed occurrence. A repeated URL may belong to another floor or occur twice on one floor. */
-data class ReaderImage(val postId: PostId, val url: String, val occurrence: Int) {
-    val sourceId = readerImageSourceId(url)
-}
 
 fun readerImageSourceId(url: String): String {
     ArchivedImage.parse(url)?.let { return it.sourceId }
@@ -28,36 +29,104 @@ fun matchesReaderImageSource(url: String?, sourceId: String?, savedId: String?):
     savedId != null && (sourceId == savedId || url?.let(ArchivedImage::parse)?.legacySourceId == savedId)
 
 /** A changed image list falls back to its floor before using the legacy numeric position. */
-fun List<ReaderImage>.positionOf(anchor: ImageAnchor): Int? {
-    val exact = indexOfFirst { it.postId == anchor.floorPid && matchesReaderImageSource(it.url, it.sourceId, anchor.sourceId) && it.occurrence == anchor.occurrence }
-    return if (exact >= 0) exact else indexOfFirst { it.postId == anchor.floorPid }.takeIf { it >= 0 }
+fun List<ComicImage>.positionOf(anchor: ImageAnchor): Int? {
+    val exact = indexOfFirst {
+        it.pid == anchor.floorPid && it.occurrence == anchor.occurrence &&
+            matchesReaderImageSource(it.url, readerImageSourceId(it.url), anchor.sourceId)
+    }
+    return if (exact >= 0) exact else indexOfFirst { it.pid == anchor.floorPid }.takeIf { it >= 0 }
+}
+
+/** A tag or RSS chapter is one ordered image list, independent of the forum's post pagination. */
+suspend fun ThreadRepository.fetchChapterImages(
+    tid: ThreadId,
+    author: UserId?,
+    beforePage: suspend () -> Unit = {},
+    onPage: suspend (List<ComicImage>) -> Unit = {},
+    fetchPostPage: (suspend (Int) -> YamiboResult<ThreadPage>)? = null,
+): YamiboResult<List<ComicImage>> = withContext(Dispatchers.Default) {
+    val images = mutableListOf<ComicImage>()
+    var number = 1
+    var expected: Int? = null
+    while (true) {
+        beforePage()
+        val result = fetchComicPages(tid, number)
+        if (number == 1 && result is YamiboResult.ApiFailure && result.code == "comic_thread_unsupported") {
+            // Ordinary threads may also be in a tag. Permission, payment and visibility failures are final.
+            val seen = mutableSetOf<PostId>()
+            while (true) {
+                val ordinary = fetchPostPage?.invoke(number) ?: fetchThread(tid, author, number)
+                val page = when (ordinary) {
+                    is YamiboResult.Success -> ordinary.value
+                    is YamiboResult.ApiFailure -> return@withContext ordinary
+                    is YamiboResult.Failure -> return@withContext ordinary
+                    is YamiboResult.WafChallenge -> return@withContext ordinary
+                }
+                if (!page.isValidThreadPage(tid, page = number, authorId = author)) return@withContext invalidReaderPage()
+                val rows = page.readerImages(author)
+                for (row in rows) if (row.pid !in seen) images.add(row.copy(number = images.size + 1))
+                seen += page.posts.map { it.pid }
+                if (!page.pagination.hasMore) break
+                number++
+            }
+            break
+        }
+        val page = when (result) {
+            is YamiboResult.Success -> result.value
+            is YamiboResult.ApiFailure -> return@withContext result
+            is YamiboResult.Failure -> return@withContext result
+            is YamiboResult.WafChallenge -> return@withContext result
+        }
+        val nav = page.pagination
+        if (page.tid != tid || nav.page != number || nav.totalItems < 0 ||
+            expected != null && expected != nav.totalItems
+        ) return@withContext invalidReaderPage()
+        expected = nav.totalItems
+        val batch = ArrayList<ComicImage>(page.images.size)
+        for (image in page.images) {
+            val url = visibleReaderImageSource(image.url)
+            if (image.number != images.size + batch.size + 1 || url == null ||
+                !(url.startsWith("https://") || url.startsWith("http://"))
+            ) return@withContext invalidReaderPage()
+            batch.add(if (image.url == url) image else image.copy(url = url))
+        }
+        onPage(batch)
+        images += batch
+        if (!nav.hasMore) {
+            if (images.size != nav.totalItems) return@withContext invalidReaderPage()
+            break
+        }
+        if (page.images.isEmpty() || images.size >= nav.totalItems) return@withContext invalidReaderPage()
+        number++
+    }
+    YamiboResult.Success(images)
 }
 
 private fun ThreadPage.readerPosts(authorId: UserId?): Sequence<Post> {
-    val author = authorId ?: posts.firstOrNull()?.author?.uid ?: return emptySequence()
-    return posts.asSequence().filter { it.author.uid == author }
+    val author = authorId ?: thread.author.uid.takeIf { it.value > 0 && thread.author.anonymous != true }
+    return posts.asSequence().distinctBy { it.pid }.filter { post ->
+        post.isReadable() && if (author == null) post.isFirst else post.author.uid == author
+    }
 }
 
 /** Download bookkeeping needs display order, while history additionally needs an occurrence and source ID. */
-internal fun ThreadPage.readerImageUrls(authorId: UserId?): Sequence<String> =
+fun ThreadPage.readerImageUrls(authorId: UserId?): Sequence<String> =
     readerPosts(authorId).flatMap { it.readerImageUrls() }
 
-fun ThreadPage.readerImages(authorId: UserId?): List<ReaderImage> {
+fun ThreadPage.readerImages(authorId: UserId?): List<ComicImage> {
     return buildList {
         for (post in readerPosts(authorId)) {
             val seen = mutableMapOf<String, Int>()
             for (url in post.readerImageUrls()) {
                 val occurrence = seen[url] ?: 0
-                add(ReaderImage(post.pid, url, occurrence))
+                add(ComicImage(post.pid, url, occurrence, size + 1))
                 seen[url] = occurrence + 1
             }
         }
     }
 }
 
-fun Post.readerImageUrls() = if (contentHtml.isBlank()) {
-    images.mapNotNull { visibleReaderImageSource(it.url) }
-} else readerImageUrls(contentHtml)
+fun Post.readerImageUrls(): List<String> = if (isReadable()) readerImageUrls(contentHtml) else emptyList()
 
 fun Element.readerImageAttribute(): String =
     when {
@@ -66,10 +135,15 @@ fun Element.readerImageAttribute(): String =
         else -> "src"
     }
 
-fun visibleReaderHtml(html: String): Document = Ksoup.parseBodyFragment(html.replace("\r", "")).apply {
-    select(".jammer").remove()
-    select("[style]").filter { it.attr("style").lowercase().replace(" ", "").contains("display:none") }
-        .forEach(Element::remove)
+fun visibleReaderHtml(html: String): Document =
+    Ksoup.parseBodyFragment(html.replace("\r", "")).retainReaderContent()
+
+private val hiddenStyle = Regex("""(?:display\s*:\s*none|visibility\s*:\s*hidden)""", RegexOption.IGNORE_CASE)
+
+internal fun Document.retainReaderContent(retainEditStatus: Boolean = false): Document = apply {
+    select(".jammer, script, style, template, noscript, [hidden], .aimg_tip, .locked img").remove()
+    if (!retainEditStatus) select(".pstatus").remove()
+    select("[style]").filter { hiddenStyle.containsMatchIn(it.attr("style")) }.forEach(Element::remove)
 }
 
 // Start at a literal punctuation mark so even a long inline payload can be searched without
@@ -84,7 +158,7 @@ private fun String.containsImageMarker(marker: String, punctuation: Int): Boolea
     return false
 }
 
-private fun visibleReaderImageSource(raw: String): String? {
+internal fun visibleReaderImageSource(raw: String): String? {
     if (raw.isBlank() || raw.containsImageMarker("none.gif", 4) || raw.containsImageMarker("static/image/", 6) ||
         raw.containsImageMarker("/smiley/", 0)) return null
     return normalizeDownloadImageUrl(raw)
@@ -110,10 +184,10 @@ fun readerImageUrls(html: String, fallback: List<String> = emptyList()): List<St
             var inCollapseTitle = false
             while (ancestor != null) {
                 val element = ancestor
-                if (element.hasClass("jammer") || element.hasAttr("style") &&
-                    element.attr("style").lowercase().replace(" ", "").contains("display:none")) break
+                if (element.hasClass("jammer") || element.hasClass("locked") || element.hasAttr("hidden") ||
+                    element.hasAttr("style") && hiddenStyle.containsMatchIn(element.attr("style"))) break
                 when (element.normalName()) {
-                    "rt", "rp" -> break
+                    "rt", "rp", "script", "template", "noscript" -> break
                     "div" -> if (element.hasClass("blockcode") || inCollapseTitle && element.hasClass("showcollapse_box")) break
                     "a" -> if (element.hasAttr("data-cfemail")) break
                     "ul" -> if (element.hasClass("post_attlist")) {
@@ -131,9 +205,7 @@ fun readerImageUrls(html: String, fallback: List<String> = emptyList()): List<St
 }
 
 private fun attachmentImageUrls(document: Document): List<String> {
-    document.select(".jammer").remove()
-    document.select("[style]").filter { it.attr("style").lowercase().replace(" ", "").contains("display:none") }
-        .forEach(Element::remove)
+    document.retainReaderContent()
     document.select("div.blockcode, rt, rp, div.showcollapse_box .showcollapse_title, a[data-cfemail]").remove()
     document.select("ul.post_attlist").forEach { list ->
         val link = list.selectFirst("a[href]")

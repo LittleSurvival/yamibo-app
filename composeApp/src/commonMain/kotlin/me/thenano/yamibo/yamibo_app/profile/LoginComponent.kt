@@ -28,17 +28,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.YamiboLevels
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.ProfilePage
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.event.AppEventBus
 import me.thenano.yamibo.yamibo_app.event.events.LoginSuccessEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.*
-import me.thenano.yamibo.yamibo_app.store.auth.UserStore
-import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.webview.PlatformWebViewScreen
@@ -65,9 +66,11 @@ class ILoginScreen : RestorableNavigatable {
 fun LoginScreen() {
     val navigator = LocalNavigator.current
     val authRepo = LocalAuthRepository.current
+    val feedback = LocalAppFeedbackController.current
+    val errors = LocalForumErrorMessageResolver.current
 
     PlatformWebViewScreen(
-        initialUrl = YamiboRoute.Login.build(),
+        initialUrl = normalizeYamiboUrl("member.php?mod=logging&action=login&mobile=2"),
         initialTitle = i18n("登入頁面"),
         showNavigation = false,
         useBackIcon = true,
@@ -80,10 +83,13 @@ fun LoginScreen() {
                 val status = authRepo.fetchStatus()
                 if (status is YamiboResult.Success) {
                     AppEventBus.emit(LoginSuccessEvent)
+                } else {
+                    feedback.post(errors.resolve(status))
                 }
                 navigator.pop()
             },
             onTimeOut = {
+                feedback.post(i18n("獲取登入資訊失敗，請重新登入"))
                 navigator.pop()
             }
         )
@@ -93,7 +99,7 @@ fun LoginScreen() {
 @Composable
 @Preview
 fun UserProfileCard(
-    userInfo: ProfilePage? = UserStore.Preview,
+    userInfo: ProfilePage? = null,
     isLoading: Boolean = false,
     onRefresh: suspend () -> Unit = {},
     onLogout: suspend () -> Unit = {},
@@ -175,27 +181,29 @@ private fun LoginContent() {
 /** Logged In */
 @Composable
 private fun UserInfoContent(
-    user: ProfilePage,
+    account: ProfilePage,
     onRefresh: suspend () -> Unit,
     onLogout: suspend () -> Unit,
 ) {
     val navigator = LocalNavigator.current
     val colors = YamiboTheme.colors
-    val currentLevel = YamiboLevels.getLevel(user.totalPoints)
-    val nextLevel = YamiboLevels.nextLevel(user.totalPoints)
+    val user = account.user
+    val credits = account.profile.credits
+    val currentLevel = YamiboLevels.getLevel(credits)
+    val nextLevel = YamiboLevels.nextLevel(credits)
     val targetPoint = nextLevel?.lowestPoint
     val progress = when {
         targetPoint == null -> 1f
         targetPoint <= 0 -> 0f
-        else -> (user.totalPoints.toFloat() / targetPoint.toFloat()).coerceIn(0f, 1f)
+        else -> (credits.toFloat() / targetPoint.toFloat()).coerceIn(0f, 1f)
     }
-    val pointsToNext = YamiboLevels.pointToNextLevel(user.totalPoints)
+    val pointsToNext = YamiboLevels.pointToNextLevel(credits)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .profilePressScaleClickable(pressedScale = 0.985f) {
-                navigator.navigate(IUserSpaceScreen(user.uid, user.username))
+                navigator.navigate(IUserSpaceScreen(user.uid, user.name))
             }
             .padding(18.dp)
     ) {
@@ -234,7 +242,7 @@ private fun UserInfoContent(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = user.username,
+                    text = user.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -256,13 +264,13 @@ private fun UserInfoContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     InfoChip(
-                        label = user.userGroup.ifBlank { currentLevel.levelName },
+                        label = account.profile.group.title.ifBlank { currentLevel.levelName },
                         modifier = Modifier.weight(0.85f, fill = false)
                     )
                     InfoChip(
                         label = i18n(
                             "總積分 {}",
-                            user.totalPoints.toString(),
+                            credits.toString(),
                         ),
                         modifier = Modifier.weight(1.45f, fill = false)
                     )
@@ -286,8 +294,8 @@ private fun UserInfoContent(
         ) {
             Text(
                 text = targetPoint?.let {
-                    i18n("{} / {} 積分", user.totalPoints.toString(), it.toString())
-                } ?: i18n("{} 積分", user.totalPoints.toString()),
+                    i18n("{} / {} 積分", credits.toString(), it.toString())
+                } ?: i18n("{} 積分", credits.toString()),
                 color = colors.textDark,
                 fontSize = 10.sp,
             )
