@@ -353,6 +353,7 @@ class AppSyncService(
     private val blogProvider = YamiboAppSyncBlogProvider(
         cookieStore = authRepository.cookieStore,
         yamiboClient = authRepository.yamiboClient,
+        currentUid = authRepository.userStore::currentUid,
     )
     private val remoteBlogStore = SqlDelightAppSyncRemoteBlogStore(db)
     private val recoveryStore = SqlDelightAppSyncRecoveryStore(db)
@@ -698,7 +699,7 @@ class AppSyncService(
 
     suspend fun deleteCloudData(): AppSyncServiceStatus {
         val binding = currentAccountBinding() ?: return pausedAuth("cloud_reset")
-        val formHash = authRepository.currentUser()?.formHash
+        val formHash = authRepository.currentFormHash()
             ?: return pausedAuth("cloud_reset")
 
         // Enter pull-only bootstrap before the first remote delete. If the process
@@ -794,7 +795,7 @@ class AppSyncService(
                 AppSyncForceFailureKind.AuthenticationExpired,
             )
         if (preview.direction == AppSyncForceDirection.Push &&
-            authRepository.currentUser()?.formHash == null
+            authRepository.currentFormHash() == null
         ) {
             return AppSyncForceApplyResult.Failed(
                 "登入狀態已過期，請先刷新登入狀態",
@@ -985,7 +986,7 @@ class AppSyncService(
         }
         val result = engine.synchronize(
             accountBinding = binding,
-            formHash = authRepository.currentUser()?.formHash,
+            formHash = authRepository.currentFormHash(),
             forceDiscovery = forceDiscovery,
             // Until Index commit, staged v2 data is intentionally invisible and the cloud can
             // still look empty. Resume the durable source set instead of seeding it again.
@@ -999,7 +1000,7 @@ class AppSyncService(
         var checkpointResult: CheckpointCreationResult? = null
         var retirementResult: AppSyncJournalRetirementMaintenanceResult? = null
         if (result is OperationSyncResult.Converged) {
-            authRepository.currentUser()?.formHash?.let { formHash ->
+            authRepository.currentFormHash()?.let { formHash ->
                 if (localSnapshotSource != null) {
                     checkpointResult = checkpointCoordinator.createIfNeeded(binding, formHash)
                 }
@@ -1269,7 +1270,7 @@ class AppSyncService(
         )
 
     private fun currentAccountBinding(): SyncAccountBinding? =
-        authRepository.currentUser()?.uid?.value?.toString()?.let {
+        authRepository.userStore.currentUid().takeIf { it > 0 }?.let {
             SyncAccountBinding(stableAppSyncFingerprint("yamibo-account:$it"))
         }
 

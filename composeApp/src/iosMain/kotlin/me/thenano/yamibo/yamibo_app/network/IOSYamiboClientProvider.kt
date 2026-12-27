@@ -3,7 +3,7 @@ package me.thenano.yamibo.yamibo_app.network
 import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 
 import io.github.littlesurvival.YamiboClient
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.util.auth.composeYamiboClientCookieHeader
 import platform.Foundation.NSHTTPCookie
@@ -15,7 +15,7 @@ internal object IOSYamiboClientProvider {
     private val client: YamiboClient by lazy { YamiboClient(timeoutMillis = 60_000L) }
 
     suspend fun get(cookieStore: CookieStore): YamiboClient {
-        val webViewCookieHeader = WKWebViewCookieBridge.cookieHeaderForUrl(YamiboRoute.Domain.build())
+        val webViewCookieHeader = WKWebViewCookieBridge.cookieHeaderForUrl(YAMIBO_SITE)
         return hydrate(
             authenticationCookieHeader = cookieStore.load(),
             platformCookieHeader = listOfNotNull(foundationCookieHeader(), webViewCookieHeader)
@@ -38,7 +38,7 @@ internal object IOSYamiboClientProvider {
     }
 
     private fun foundationCookieHeader(): String {
-        val url = NSURL.URLWithString(YamiboRoute.Domain.build()) ?: return ""
+        val url = NSURL.URLWithString(YAMIBO_SITE) ?: return ""
         return NSHTTPCookieStorage.sharedHTTPCookieStorage.cookiesForURL(url)
             .orEmpty()
             .filterIsInstance<NSHTTPCookie>()

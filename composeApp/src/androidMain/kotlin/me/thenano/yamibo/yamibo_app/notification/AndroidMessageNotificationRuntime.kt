@@ -8,6 +8,7 @@ import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 
 internal object AndroidMessageNotificationRuntime {
     fun createChecker(context: Context): MessageNotificationChecker {
@@ -19,10 +20,10 @@ internal object AndroidMessageNotificationRuntime {
         return MessageNotificationChecker(
             settings = AppSettingsRepository(rawSettings),
             deliveryStateStore = MessageNotificationDeliveryStateStore(rawSettings),
-            currentUserId = { userStore.load()?.uid?.value },
-            fetchHomePage = {
-                client.setCookie(cookieStore.load().orEmpty())
-                client.fetchHomePage()
+            currentUserId = { userStore.currentUid().takeIf { it > 0 } },
+            fetchSession = {
+                client.setNativeCookies(cookieStore.load().orEmpty())
+                client.home.spacecp.appsession.get()
             },
             notificationGateway = AndroidMessageNotificationGateway(appContext),
         )

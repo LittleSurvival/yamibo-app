@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.message.controller
 
-import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import androidx.compose.runtime.*
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.PrivateMessagePage
@@ -8,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.AppTaskState
 
@@ -27,12 +28,13 @@ internal class PrivateMessageController(
     private val initialPage = cachedPage(null)
     var state by mutableStateOf(initialPage?.let(PrivateMessageState::Success) ?: PrivateMessageState.Loading)
         private set
-    var currentPage by mutableIntStateOf(initialPage?.pageNav?.currentPage ?: 1)
-        private set
+    val currentPage get() = (state as? PrivateMessageState.Success)?.page?.pagination?.page
     var input by mutableStateOf("")
     var refreshing by mutableStateOf(false)
         private set
-    var sendTaskKey by mutableStateOf(initialPage?.let { AppTaskKey("message-send:${it.pmId}") })
+    private val accountRevision = UserStore.accountRevision
+    private fun taskKey(page: PrivateMessagePage) = AppTaskKey("message-send:$accountRevision:${page.target.uid.value}")
+    var sendTaskKey by mutableStateOf(initialPage?.let(::taskKey))
         private set
     private var handledSubmissionId: Long? = null
     private var requestId = 0L
@@ -53,8 +55,7 @@ internal class PrivateMessageController(
             if (id != requestId) return@coroutineScope
             when (result) {
                 is YamiboResult.Success -> {
-                    currentPage = result.value.pageNav?.currentPage ?: page ?: 1
-                    sendTaskKey = AppTaskKey("message-send:${result.value.pmId}")
+                    sendTaskKey = taskKey(result.value)
                     state = PrivateMessageState.Success(result.value)
                 }
                 else -> {

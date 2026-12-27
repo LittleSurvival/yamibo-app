@@ -2,81 +2,52 @@ package me.thenano.yamibo.yamibo_app.store
 
 import android.annotation.SuppressLint
 import android.content.Context
-import io.github.littlesurvival.dto.model.TimeInfo
 import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.value.FormHash
-import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
+import me.thenano.yamibo.yamibo_app.store.auth.storedProfile
 
 class AndroidUserStore(context: Context) : UserStore {
     private val prefs = context.encryptedSharedPreferences(prefName)
 
     @SuppressLint("UseKtx")
-    override fun save(userInfo: ProfilePage) {
-        val changed = prefs.getInt("uid", -1) != userInfo.uid.value
+    override fun save(userInfo: ProfilePage, formHash: FormHash) {
+        val uid = userInfo.user.uid.value
+        val changed = currentUid() != uid
+        val snapshot = UserStore.profileJson.encodeToString(ProfilePage.serializer(), userInfo)
         prefs.edit().apply {
-            putInt("uid", userInfo.uid.value)
-            putString("username", userInfo.username)
-            putString("userGroup", userInfo.userGroup)
-            putInt("points", userInfo.points)
-            putInt("partner", userInfo.partner)
-            putInt("totalPoints", userInfo.totalPoints)
-            putString("avatarUrl", userInfo.avatarUrl)
-            putString("avatarBackgroundUrl", userInfo.avatarBackgroundUrl)
-            putString("gender", userInfo.gender)
-            putString("birthday", userInfo.birthday)
-            putInt("onlineHours", userInfo.onlineHours)
-            putString("registerTime", userInfo.registerTime?.specialText ?: userInfo.registerTime?.text)
-            putString("lastVisit", userInfo.lastVisit?.specialText ?: userInfo.lastVisit?.text)
-            putString("formHash", userInfo.formHash?.value)
+            UserStore.legacyKeys.forEach { remove(it) }
+            putInt("uid", uid)
+            putString(UserStore.PROFILE_KEY, snapshot)
+            putString("formHash", formHash.value)
             apply()
         }
         if (changed) UserStore.accountChanged()
     }
 
-    fun currentUid(): Int = prefs.getInt("uid", 0).coerceAtLeast(0)
+    override fun currentUid(): Int = prefs.getInt("uid", 0).coerceAtLeast(0)
 
-    override fun load(): ProfilePage? =
-        with(prefs) {
-            val uid = getInt("uid", -1)
-            if (uid == -1) return@with null
+    override fun currentFormHash(): FormHash? = prefs.getString("formHash", null)
+        ?.takeIf { it.isNotBlank() && currentUid() > 0 }?.let(::FormHash)
 
-            val username = getString("username", null) ?: return@with null
-            val userGroup = getString("userGroup", null) ?: return@with null
-            val points = getInt("points", 0)
-            val partner = getInt("partner", 0)
-            val totalPoints = getInt("totalPoints", 0)
-            val avatarUrl = getString("avatarUrl", null)
-            val avatarBackgroundUrl = getString("avatarBackgroundUrl", null)
-            val gender = getString("gender", null)
-            val birthday = getString("birthday", null)
-            val onlineHours = getInt("onlineHours", 0)
-            val registerTime = getString("registerTime", null)
-            val lastVisit = getString("lastVisit", null)
-            val formHash = getString("formHash", null)
-
-            ProfilePage(
-                uid = UserId(uid),
-                username = username,
-                userGroup = userGroup,
-                points = points,
-                partner = partner,
-                totalPoints = totalPoints,
-                avatarUrl = avatarUrl,
-                avatarBackgroundUrl = avatarBackgroundUrl,
-                gender = gender,
-                birthday = birthday,
-                onlineHours = onlineHours,
-                registerTime = registerTime?.let(TimeInfo::parse),
-                lastVisit = lastVisit?.let(TimeInfo::parse),
-                formHash = formHash?.let { FormHash(it) }
-            )
-        }
+    override fun load(): ProfilePage? = storedProfile(
+        uid = currentUid(),
+        snapshot = prefs.getString(UserStore.PROFILE_KEY, null),
+        string = { prefs.getString(it, null) },
+        number = { prefs.getInt(it, 0) },
+    )
 
     @SuppressLint("UseKtx")
     override fun clear() {
         val changed = prefs.contains("uid")
-        prefs.edit().clear().apply()
+        // Authentication cookies share this preference file and belong to CookieStore.
+        prefs.edit().apply {
+            UserStore.legacyKeys.forEach { remove(it) }
+            remove(UserStore.PROFILE_KEY)
+            remove("uid")
+            remove("formHash")
+            apply()
+        }
         if (changed) UserStore.accountChanged()
     }
 }

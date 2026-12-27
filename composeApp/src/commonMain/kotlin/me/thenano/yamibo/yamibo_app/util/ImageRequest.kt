@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.util
 
+import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
@@ -32,8 +33,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
-import io.github.littlesurvival.YamiboRoute
-import io.github.littlesurvival.fetch.FetchFactory
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.factory.IMAGE_ACCEPT
 
@@ -41,7 +41,7 @@ import me.thenano.yamibo.yamibo_app.factory.IMAGE_ACCEPT
  * Converts an image source into the URL or URI passed to Coil.
  *
  * Absolute network URLs and local `data:`, `content://`, or `file://` URIs are preserved. Relative
- * forum attachment paths are resolved against [YamiboRoute.Domain].
+ * forum attachment paths are resolved against [YAMIBO_SITE].
  */
 fun normalizeImageUrl(url: String): String = normalizeDownloadImageUrl(url)
 
@@ -51,14 +51,14 @@ internal fun buildImageNetworkHeaders(
     referer: String,
 ): NetworkHeaders = NetworkHeaders.Builder().apply {
     if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) return@apply
-    add("User-Agent", FetchFactory.Device.MOBILE.userAgent)
+    add("User-Agent", FORUM_MOBILE_USER_AGENT)
     add("Accept", IMAGE_ACCEPT)
     val target = try {
         Url(normalizedUrl)
     } catch (_: Exception) {
         return@apply
     }
-    val forum = Url(YamiboRoute.Domain.build())
+    val forum = Url(YAMIBO_SITE)
     if (target.protocol == forum.protocol && target.host == forum.host && target.port == forum.port) {
         if (cookie.isNotBlank()) add("Cookie", cookie)
         add("Referer", referer)
@@ -106,7 +106,7 @@ internal suspend fun readFreshReaderImage(context: PlatformContext, url: String,
             // Coil does not store the original request headers used to select a Vary representation.
             if (response.code != 200 || headers["Content-Range"] != null || headers["Vary"] != null ||
                 response.requestMillis <= 0 || response.responseMillis < response.requestMillis) return@use null
-            val request = NetworkRequest(url = url, headers = buildImageNetworkHeaders(url, cookie, YamiboRoute.Domain.build()))
+            val request = NetworkRequest(url = url, headers = buildImageNetworkHeaders(url, cookie, YAMIBO_SITE))
             if (CacheControlCacheStrategy().read(response, request, Options(context)).response == null) return@use null
             val length = headers["Content-Length"]
             if (length != null && headers["Content-Encoding"] == null &&
@@ -120,7 +120,7 @@ fun buildImageRequest(
     context: PlatformContext,
     url: String,
     cookie: String = "",
-    referer: String = YamiboRoute.Domain.build(),
+    referer: String = YAMIBO_SITE,
     retryKey: Int = 0,
     enableCrossfade: Boolean = true,
 ): ImageRequest {

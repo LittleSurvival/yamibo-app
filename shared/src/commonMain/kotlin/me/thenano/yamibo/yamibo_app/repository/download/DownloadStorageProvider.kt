@@ -1,17 +1,17 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
-import no.synth.kmpzip.io.SeekableSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import me.thenano.yamibo.yamibo_app.Logger
 import io.github.littlesurvival.dto.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.Logger
+import no.synth.kmpzip.io.SeekableSource
 import okio.ByteString.Companion.encodeUtf8
 import okio.FileSystem
+import okio.Path
 import okio.SYSTEM
 import okio.buffer
 import okio.use
-import okio.Path
 
 /** Device-local store for immutable 256-bit keys. */
 interface LibraryKeys {
@@ -89,10 +89,10 @@ internal fun itemDirectoryNames(key: DownloadTaskKey) = listOf(key.itemDirectory
 
 private val threadDirectory = Regex("""thread_(-?[0-9]+)_page_([0-9]+)_author_(all|-?[0-9]+)""")
 internal fun ThreadPage.downloadManifest(key: ThreadPageDownloadKey): ThreadPageDownloadManifest {
-    val total = pageNav?.totalPages ?: 1
+    val total = pagination.totalPages
     return ThreadPageDownloadManifest(key, thread.title, currentTimeMillis(), total,
         if (key.page >= total) DownloadPageKind.LastAtDownloadTime else DownloadPageKind.Normal,
-        thread.forum.fid.value, thread.forum.name)
+        forum.fid.value, forum.name)
 }
 
 /** Keep a readable page discoverable by a rescan even when its manifest is lost. */
@@ -101,7 +101,7 @@ internal suspend fun DownloadStorageProvider.recoverListing(directory: String, j
     val author = parts[3].takeUnless { it == "all" }?.let { it.toIntOrNull() ?: return null }
     val key = ThreadPageDownloadKey(parts[1].toIntOrNull() ?: return null, parts[2].toIntOrNull() ?: return null, author)
     val bytes = readThreadPage(key) ?: return null
-    val page = runCatching { json.decodeFromString<ThreadPage>(bytes.decodeToString()) }.getOrNull() ?: return null
+    val page = runCatching { json.decodeDownloadedPage(key, bytes) }.getOrNull() ?: return null
     return page.takeIf { it.thread.tid.value == key.tid }?.downloadManifest(key)
 }
 private val chapterDirectory = Regex("""chapter_(-?[0-9]+)_author_(all|-?[0-9]+)""")

@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.userspace
 
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,13 +9,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.littlesurvival.dto.model.BlogSummary
-import io.github.littlesurvival.dto.model.PageNav
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.page.ProfilePage
+import io.github.littlesurvival.dto.value.PostId
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
+import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.MessageCenterTab
 import me.thenano.yamibo.yamibo_app.userspace.blog.components.BlogCard
 import me.thenano.yamibo.yamibo_app.userspace.components.FriendCard
@@ -28,7 +27,6 @@ internal fun UserSpaceSectionContent(
     content: UserSpaceScreenContent,
     isSelf: Boolean,
     selectedTab: UserSpaceSubPage,
-    currentPage: Int,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: (MessageCenterTab) -> Unit,
     onAddFriend: (ProfilePage) -> Unit,
@@ -37,8 +35,7 @@ internal fun UserSpaceSectionContent(
     onUserClick: (User) -> Unit,
     onOpenPrivateMessage: (User) -> Unit,
     onBlogClick: (BlogSummary) -> Unit,
-    onReplyQuoteClick: () -> Unit,
-    onMessageAction: () -> Unit,
+    onReplyQuoteClick: (ThreadSummary, PostId) -> Unit,
     onOpenWebView: (String, String) -> Unit,
 ) {
     LazyColumn(
@@ -53,6 +50,7 @@ internal fun UserSpaceSectionContent(
                         isSelf = isSelf,
                         onNavigateSection = onNavigateSection,
                         onOpenMessageCenter = { onOpenMessageCenter(MessageCenterTab.PrivateMessages) },
+                        onOpenPrivateMessage = { onOpenPrivateMessage(content.page.user) },
                         onAddFriend = onAddFriend,
                         onOpenWebView = onOpenWebView,
                     )
@@ -63,26 +61,25 @@ internal fun UserSpaceSectionContent(
                 items(content.page.threads, key = { it.tid.value }) { thread ->
                     ThreadCard(thread = thread, onClick = { onThreadClick(thread) }, onAuthorClick = onUserClick)
                 }
-                content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
             is UserSpaceScreenContent.Replies -> {
                 if (content.page.replies.isEmpty()) item { UserSpaceEmptyListMessage(emptyMessage(selectedTab, isSelf)) }
-                items(content.page.replies, key = { it.tId.value }) { reply ->
-                    ReplyGroupCard(reply, onThreadClick = { onThreadClick(it) }, onQuoteClick = onReplyQuoteClick)
+                items(content.page.replies, key = { it.thread.tid.value }) { reply ->
+                    ReplyGroupCard(reply, onThreadClick = onThreadClick, onQuoteClick = onReplyQuoteClick)
                 }
-                content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
             is UserSpaceScreenContent.Blogs -> {
                 if (content.page.blogs.isEmpty()) item { UserSpaceEmptyListMessage(emptyMessage(selectedTab, isSelf)) }
-                items(content.page.blogs, key = { it.bId.value }) { blog ->
+                items(content.page.blogs, key = { it.blogId.value }) { blog ->
                     BlogCard(
                         blog = blog,
                         onClick = { onBlogClick(blog) },
                         onUserClick = onUserClick,
-                        onActionClick = { action -> onOpenWebView(action.name, action.url) },
                     )
                 }
-                content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
             is UserSpaceScreenContent.Friends -> {
                 if (content.page.users.isEmpty()) item { UserSpaceEmptyListMessage(emptyMessage(selectedTab, isSelf)) }
@@ -90,11 +87,12 @@ internal fun UserSpaceSectionContent(
                     FriendCard(
                         item = item,
                         onUserClick = { onUserClick(item.user) },
-                        onMessageClick = item.pmUrl?.let { { onOpenPrivateMessage(item.user) } },
-                        onDeleteClick = onMessageAction,
+                        onMessageClick = if (item.canMessage && item.user.uid != content.page.viewer.uid) {
+                            { onOpenPrivateMessage(item.user) }
+                        } else null,
                     )
                 }
-                content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
         }
     }
@@ -116,9 +114,4 @@ private fun emptyMessage(tab: UserSpaceSubPage, isSelf: Boolean): String = when 
     UserSpaceSubPage.Online -> i18n("沒有找到在線成員")
     UserSpaceSubPage.Visitors -> i18n("沒有找到訪客")
     UserSpaceSubPage.Traces -> i18n("沒有找到足跡")
-}
-
-@Composable
-private fun UserSpacePageNavigation(pageNav: PageNav, currentPage: Int, onPageChange: (Int) -> Unit) {
-    YamiboPageNavigation(pageNav = pageNav, currentPage = currentPage, onPageChange = onPageChange)
 }

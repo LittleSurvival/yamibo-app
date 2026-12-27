@@ -13,7 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Attachment
+import io.github.littlesurvival.dto.model.Attachment
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
 @Composable
@@ -50,14 +50,18 @@ fun AttachmentRenderer(attachments: List<Attachment>, modifier: Modifier = Modif
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = attachment.name,
+                        text = attachment.filename,
                         color = colors.textDark,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = i18n("{} · {} 次下載", attachment.fileSize, attachment.downloadTimes),
+                        text = i18n(
+                            "{} · {} 次下載",
+                            attachment.fileSizeText?.takeIf { it.isNotBlank() } ?: "${attachment.fileSize} B",
+                            attachment.downloads,
+                        ),
                         color = colors.textDark.copy(alpha = 0.7f),
                         fontSize = 12.sp
                     )

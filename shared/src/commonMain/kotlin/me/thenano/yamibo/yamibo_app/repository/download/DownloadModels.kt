@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
+import io.github.littlesurvival.dto.page.ComicImage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
@@ -140,8 +141,8 @@ sealed interface DownloadManifest {
 
 internal fun DownloadManifest.orderedSources(): List<String> {
     val order = when (this) {
-        is TagMangaChapterManifest -> sourceOrder
-        is RssMangaChapterManifest -> sourceOrder
+        is TagMangaChapterManifest -> chapterImages.map { it.url }.ifEmpty { sourceOrder }
+        is RssMangaChapterManifest -> chapterImages.map { it.url }.ifEmpty { sourceOrder }
         is ThreadPageDownloadManifest -> emptyList()
     }
     return order.ifEmpty { images.map { it.sourceUrl } }
@@ -195,6 +196,8 @@ data class TagMangaChapterManifest(
     override val shared: Boolean = false,
     override val owner: Int? = null,
     override val missingImageCount: Int = 0,
+    /** Empty on older archives, which may only contain one page of posts. */
+    val chapterImages: List<ComicImage> = emptyList(),
 ) : DownloadManifest
 
 @Serializable
@@ -215,6 +218,8 @@ data class RssMangaChapterManifest(
     override val shared: Boolean = false,
     override val owner: Int? = null,
     override val missingImageCount: Int = 0,
+    /** Empty on older archives, which may only contain one page of posts. */
+    val chapterImages: List<ComicImage> = emptyList(),
 ) : DownloadManifest
 
 @Serializable

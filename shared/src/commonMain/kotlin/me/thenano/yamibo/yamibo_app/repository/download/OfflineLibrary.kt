@@ -1,16 +1,20 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import io.github.littlesurvival.dto.value.UserId
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
+import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import no.synth.kmpzip.crypto.Crypto
 import no.synth.kmpzip.okio.ZipOutputStream
 import no.synth.kmpzip.okio.asSource
@@ -49,10 +53,11 @@ internal fun DownloadManifest.sharedCopy(images: List<DownloadedImage>, owner: I
 }
 
 @Serializable
-private data class Floor(val pid: Int, val floor: Int, val pinned: Boolean)
+private data class Floor(val pid: Int, val floor: Int, val pinned: Boolean, val number: Int? = null)
 
+// Keep the stored header intact when a library mixes old and current downloads.
 @Serializable
-private data class Claim(val item: DownloadManifest, val header: ThreadPage?, val floors: List<Floor>, val localOnly: Boolean = false)
+private data class Claim(val item: DownloadManifest, val header: JsonObject?, val floors: List<Floor>, val localOnly: Boolean = false)
 
 private fun LibraryMembership.transferable(): Set<DownloadTaskKey> {
     // Claims in a thread share post batches. Do not expose a partially local thread.
@@ -228,7 +233,7 @@ internal class OfflineLibrary(
             target.install(to, dest + path, digest ?: input().checksum(), ::input)
         }
         val locations = state.locations()
-        require(state.claims.all { it.header == null || it.header.thread.tid.value == tid } &&
+        require(state.claims.all { it.header == null || it.header["thread"]?.jsonObject?.get("tid")?.jsonPrimitive?.intOrNull == tid } &&
             state.claims.flatMap { it.floors }.mapTo(mutableSetOf()) { it.pid } == state.hashes.keys &&
             locations.keys == state.hashes.keys) { "主題 $tid 的樓層清單不符" }
         for ((generation, pids) in locations.keys.groupBy(locations::getValue)) {
@@ -446,16 +451,20 @@ internal class OfflineLibrary(
 
     private fun page(storage: String, owner: Int, state: ThreadFile, claim: Claim): ThreadPage? {
         val header = claim.header ?: return null
-        val posts = mutableMapOf<Int, Post>()
+        val posts = mutableMapOf<Int, JsonObject>()
         val singleBatch = state.generation.takeIf { state.batches.isEmpty() }
         for ((batch, floors) in claim.floors.groupBy { singleBatch ?: state.batches.getValue(it.pid) }) {
             withPosts(storage, owner, claim.item.key.pageKey.tid, batch) { zip ->
                 for (floor in floors.distinctBy { it.pid }) {
-                    posts[floor.pid] = json.decodeFromString<Post>(checkNotNull(zip).bytes(floor.pid).decodeToString())
+                    val post = json.parseToJsonElement(checkNotNull(zip).bytes(floor.pid).decodeToString()).jsonObject
+                    require(post["pid"]?.jsonPrimitive?.intOrNull == floor.pid)
+                    posts[floor.pid] = post
                 }
             }
         }
-        return header.copy(posts = claim.floors.map { posts.getValue(it.pid).copy(floor = it.floor, isPinned = it.pinned) })
+        return json.decodeDownloadedPage(claim.item.key.pageKey, header, claim.floors.map { floor ->
+            posts.getValue(floor.pid).atFloor(floor.floor, floor.number ?: floor.floor, floor.pinned)
+        })
     }
 
     private suspend fun current(key: DownloadTaskKey): DownloadManifest? {
@@ -622,11 +631,11 @@ internal class OfflineLibrary(
             val edits = old.edits.toMutableMap()
             val observations = old.observations.toMutableMap()
             for (post in incoming) {
-                val bytes = json.encodeToString(post.copy(floor = 0, isPinned = false)).encodeToByteArray()
+                val bytes = json.encodeToString(post.copy(floor = 0, isPinned = false, number = 0)).encodeToByteArray()
                 val hash = bytes.digest()
                 val id = post.pid.value
                 val before = hashes.put(id, hash)
-                val lastEdit = post.lastEditedTime?.epoch ?: 0L
+                val lastEdit = post.lastEditedTime()?.epoch ?: 0L
                 if (before != null && before != hash) {
                     check(lastEdit >= (edits[id] ?: 0L) && (lastEdit > (edits[id] ?: 0L) ||
                         observedAt >= (observations[id] ?: 0L))) { "較新的樓層內容已儲存" }
@@ -638,7 +647,7 @@ internal class OfflineLibrary(
                     changed[post.pid.value] = bytes
                 }
             }
-            val incomingClaim = Claim(item, source?.copy(posts = emptyList()), incoming.map { Floor(it.pid.value, it.floor, it.isPinned) },
+            val incomingClaim = Claim(item, source?.let { json.storedHeader(it) }, incoming.map { Floor(it.pid.value, it.floor, it.isPinned, it.number) },
                 localOnly || old.claims.any { it.item.key == key && it.localOnly })
             val available = (old.claims.flatMap { it.item.images } + item.images).associateBy { it.sourceUrl }
             val byPid = incoming.associateBy { it.pid.value }
@@ -648,7 +657,7 @@ internal class OfflineLibrary(
                 if (!samePage && other.floors.none { it.pid in changed }) return@map other
                 val snapshot = if (samePage) source else {
                     val previous = checkNotNull(page(storage, owner, old, other))
-                    previous.copy(posts = previous.posts.map { p -> byPid[p.pid.value]?.copy(floor = p.floor, isPinned = p.isPinned) ?: p })
+                    previous.copy(posts = previous.posts.map { p -> byPid[p.pid.value]?.copy(floor = p.floor, isPinned = p.isPinned, number = p.number) ?: p })
                 }
                 val order = when (val otherKey = other.item.key) {
                     is ThreadPageDownloadKey -> snapshot.threadImageUrls().toList()
@@ -664,7 +673,7 @@ internal class OfflineLibrary(
                     is TagMangaChapterManifest -> m.copy(title = snapshot.thread.title, images = assets, missingImageCount = missing, imageCount = order.size, sourceOrder = explicitOrder)
                     is RssMangaChapterManifest -> m.copy(title = snapshot.thread.title, images = assets, missingImageCount = missing, imageCount = order.size, sourceOrder = explicitOrder)
                 }
-                Claim(updated, snapshot.copy(posts = emptyList()), snapshot.posts.map { Floor(it.pid.value, it.floor, it.isPinned) }, other.localOnly)
+                Claim(updated, json.storedHeader(snapshot), snapshot.posts.map { Floor(it.pid.value, it.floor, it.isPinned, it.number) }, other.localOnly)
             } + incomingClaim
             val live = claims.flatMapTo(mutableSetOf()) { it.floors.map(Floor::pid) }
             hashes.keys.retainAll(live)
@@ -689,7 +698,7 @@ internal class OfflineLibrary(
     override suspend fun updateThreadPage(key: ThreadPageDownloadKey, manifestBytes: ByteArray, threadPageBytes: ByteArray) {
         val item = json.decodeFromString<ThreadPageDownloadManifest>(manifestBytes.decodeToString())
         if (!item.shared) return legacy.updateThreadPage(key, manifestBytes, threadPageBytes)
-        save(checkNotNull(getStorageKey()), item, json.decodeFromString<ThreadPage>(threadPageBytes.decodeToString()))
+        save(checkNotNull(getStorageKey()), item, json.decodeDownloadedPage(key, threadPageBytes))
     }
 
     override suspend fun groupKeys(storageKey: String, group: DownloadTaskKey): Set<DownloadTaskKey> = writer.withLock {

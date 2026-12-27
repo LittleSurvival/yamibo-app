@@ -1,8 +1,10 @@
 package me.thenano.yamibo.yamibo_app.repository.favorite
 
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import io.github.littlesurvival.core.YamiboResult
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isLoginRequired
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isMaintenance
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 
 internal data class FavoriteSyncFailureMessages(
     val notLoggedIn: String,
@@ -24,9 +26,11 @@ internal fun favoriteSyncDeleteFailureMessages(): FavoriteSyncFailureMessages =
 internal fun YamiboResult<*>.favoriteSyncFailureMessage(
     messages: FavoriteSyncFailureMessages,
 ): String = when (this) {
-    is YamiboResult.NotLoggedIn -> messages.notLoggedIn
-    is YamiboResult.NoPermission -> message()
-    is YamiboResult.Maintenance -> messages.maintenance
+    is YamiboResult.ApiFailure -> when {
+        isLoginRequired -> messages.notLoggedIn
+        isMaintenance -> messages.maintenance
+        else -> message()
+    }
     is YamiboResult.WafChallenge -> message()
     is YamiboResult.Failure -> truncateFavoriteMessage(message())
     is YamiboResult.Success -> error("Success result has no failure message")
@@ -47,9 +51,11 @@ internal fun YamiboResult<*>.favoriteUpdateFailureReason(
     itemTitle: String,
     messages: FavoriteUpdateFailureMessages = favoriteUpdateFailureMessages(),
 ): String = when (this) {
-    is YamiboResult.NotLoggedIn -> messages.notLoggedIn(itemTitle)
-    is YamiboResult.NoPermission -> message()
-    is YamiboResult.Maintenance -> messages.maintenance(itemTitle)
+    is YamiboResult.ApiFailure -> when {
+        isLoginRequired -> messages.notLoggedIn(itemTitle)
+        isMaintenance -> messages.maintenance(itemTitle)
+        else -> message()
+    }
     is YamiboResult.WafChallenge -> message()
     is YamiboResult.Failure -> message()
     is YamiboResult.Success -> error("Success result has no failure reason")

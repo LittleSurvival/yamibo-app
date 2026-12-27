@@ -10,7 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
+import io.github.littlesurvival.dto.model.Pagination
 import io.github.littlesurvival.dto.model.ThreadSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +109,7 @@ fun RssSearchSubscriptionDetailScreen(
     }.collectAsState(null)
 
     fun rssMangaKey(thread: ThreadSummary): RssMangaChapterDownloadKey =
-        RssMangaChapterDownloadKey(subscriptionId, thread.tid.value, thread.author?.uid?.value)
+        RssMangaChapterDownloadKey(subscriptionId, thread.tid.value, thread.author.uid.value.takeIf { it > 0 })
 
     val rssDownloadEntries = remember(downloadQueue, subscriptionId) {
         downloadQueue
@@ -187,7 +187,10 @@ fun RssSearchSubscriptionDetailScreen(
         state = RssDetailState.Loading
         val cached = if (preferCache) repository.getCachedCatalogPage(subscriptionId, page) else null
         val catalog = cached ?: repository.getCatalogPage(subscriptionId, page)
-        state = catalog?.let { RssDetailState.Success(it) }
+        state = catalog?.let {
+            currentPage = it.pagination.page
+            RssDetailState.Success(it)
+        }
             ?: RssDetailState.Error(i18n("RSS 訂閱不存在或無法載入"))
     }
 
@@ -217,7 +220,7 @@ fun RssSearchSubscriptionDetailScreen(
         }
     }
 
-    fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: PageNav?) {
+    fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: Pagination?) {
         val fid = thread.fid
         val isManga = isCatalogMangaThread(thread)
         if (isMangaMode && isManga) {
@@ -240,13 +243,13 @@ fun RssSearchSubscriptionDetailScreen(
                     imageList = emptyList(),
                     initialPage = initialImagePage.coerceAtLeast(1),
                     loadHistory = !isCompleted && (threadHistory != null || threadState?.lastPageIndex != null),
-                    authorId = thread.author?.uid,
+                    authorId = thread.author.uid.takeIf { it.value > 0 },
                     rssSubscriptionId = subscriptionId,
                     rssTitle = currentTitle(),
                     rssQuery = currentQuery(),
                     rssThreads = threads,
                     rssPage = currentPage,
-                    rssTotalPages = pageNav?.totalPages ?: 1,
+                    rssTotalPages = pageNav?.totalPages,
                 )
             )
         } else {
@@ -265,7 +268,7 @@ fun RssSearchSubscriptionDetailScreen(
         }
     }
 
-    fun handleContinueRead(threads: List<ThreadSummary>, pageNav: PageNav?) {
+    fun handleContinueRead(threads: List<ThreadSummary>, pageNav: Pagination?) {
         val history = rssHistory
         if (history != null && isMangaMode) {
             scope.launch {
@@ -273,13 +276,11 @@ fun RssSearchSubscriptionDetailScreen(
                     threads
                 } else {
                     repository.getCachedCatalogPage(subscriptionId, history.subscriptionPage)
-                        ?.tagPage
-                        ?.threadSummaries
+                        ?.threads
                         .orEmpty()
                         .ifEmpty {
                             repository.getCatalogPage(subscriptionId, history.subscriptionPage)
-                                ?.tagPage
-                                ?.threadSummaries
+                                ?.threads
                                 .orEmpty()
                         }
                         .ifEmpty { threads }
@@ -296,13 +297,13 @@ fun RssSearchSubscriptionDetailScreen(
                             imageList = emptyList(),
                             initialPage = 1,
                             loadHistory = true,
-                            authorId = historyThread.author?.uid,
+                            authorId = historyThread.author.uid.takeIf { it.value > 0 },
                             rssSubscriptionId = subscriptionId,
                             rssTitle = currentTitle(),
                             rssQuery = currentQuery(),
                             rssThreads = historyThreads,
                             rssPage = history.subscriptionPage,
-                            rssTotalPages = pageNav?.totalPages ?: 1,
+                            rssTotalPages = pageNav?.totalPages,
                         )
                     )
                 } else {
@@ -385,9 +386,10 @@ fun RssSearchSubscriptionDetailScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    val page = currentState.page.tagPage
+                    val page = currentState.page
                     CatalogDetailContent(
-                        tagPage = page,
+                        threads = page.threads,
+                        pagination = page.pagination,
                         tagName = currentTitle(),
                         displayTitle = "#${currentTitle()}",
                         badgeText = rssBadgeText(),
@@ -404,7 +406,7 @@ fun RssSearchSubscriptionDetailScreen(
                         },
                         hasReadingHistory = activeReadingHistory != null,
                         readingProgressText = readingProgressText,
-                        onContinueRead = { handleContinueRead(page.threadSummaries, page.pageNav) },
+                        onContinueRead = { handleContinueRead(page.threads, page.pagination) },
                         isFavorited = isFavorited,
                         onFavorite = {
                             scope.launch {
@@ -454,7 +456,7 @@ fun RssSearchSubscriptionDetailScreen(
                         onPageChange = { pageIndex ->
                             scope.launch { loadPage(pageIndex) }
                         },
-                        onThreadClick = { thread -> navigateToThread(thread, page.threadSummaries, page.pageNav) },
+                        onThreadClick = { thread -> navigateToThread(thread, page.threads, page.pagination) },
                         bookmarkedThreadIds = threadBookMarkEntries.values.filter { it.bookmarked }.mapTo(mutableSetOf()) { it.targetId },
                         readThreadIds = currentState.page.readThreadIds,
                         downloadEntries = rssDownloadEntries,
@@ -605,7 +607,7 @@ fun RssSearchSubscriptionDetailScreen(
 
     if (showDownloadSheet) {
         val currentState = state as? RssDetailState.Success
-        val currentThreads = currentState?.page?.tagPage?.threadSummaries.orEmpty()
+        val currentThreads = currentState?.page?.threads.orEmpty()
         val currentPageHasDownloads = currentThreads.any { rssDownloadEntries.containsKey(it.tid.value.toLong()) }
         CatalogDownloadActionSheet(
             title = i18n("RSS 漫畫下載"),

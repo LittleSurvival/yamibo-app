@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,7 +52,7 @@ data class ReaderSinglePageProgress(
 fun ReaderBottomBar(
     visible: Boolean,
     isFavorited: Boolean,
-    onReply: () -> Unit,
+    onReply: (() -> Unit)?,
     onFavorite: () -> Unit,
     onFavoriteLongPress: (() -> Unit)? = null,
     onShare: () -> Unit,
@@ -146,7 +147,9 @@ fun ReaderBottomBar(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
+                    if (onReply == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else Surface(
                         onClick = onReply,
                         color = colors.creamSurface.copy(alpha = 0.92f),
                         shape = RoundedCornerShape(50),

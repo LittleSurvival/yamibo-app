@@ -1,20 +1,5 @@
 package me.thenano.yamibo.yamibo_app.thread.reader
 
-import androidx.compose.foundation.gestures.scrollBy
-import io.github.littlesurvival.dto.model.ThreadSummary
-import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
-import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
-import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
-import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
-import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
-import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderPageLoader
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
-import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
-
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -23,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -31,8 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,18 +34,18 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.SuccessResult
 import coil3.size.Dimension
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadInfo
+import io.github.littlesurvival.dto.model.Poll
+import io.github.littlesurvival.dto.model.Post
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.page.ThreadPage
+import io.github.littlesurvival.dto.payload.CreditScore
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -73,37 +59,54 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.LocalScreenVisibility
+import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
 import me.thenano.yamibo.yamibo_app.components.systembars.SystemBarsEffect
 import me.thenano.yamibo.yamibo_app.components.text.convertReaderHtml
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.tracking.ReadingTimeTracker
 import me.thenano.yamibo.yamibo_app.favorite.*
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
+import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
 import me.thenano.yamibo.yamibo_app.i18n.i18n
-import me.thenano.yamibo.yamibo_app.LocalScreenVisibility
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.repository.BookMarkRepository
-import me.thenano.yamibo.yamibo_app.repository.chineseconversion.ChineseConversionMode
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.repository.ChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadingHistory
+import me.thenano.yamibo.yamibo_app.repository.chineseconversion.ChineseConversionMode
 import me.thenano.yamibo.yamibo_app.repository.contentcover.ThreadCoverResolver
 import me.thenano.yamibo.yamibo_app.repository.contentcover.toCoverTargetType
+import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
+import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonDisplayMode
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonJumpTarget
 import me.thenano.yamibo.yamibo_app.repository.settings.ThreadReaderMode
+import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderPageLoader
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrl
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.repository.thread.readerPoll
+import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadLoadingSkeleton
 import me.thenano.yamibo.yamibo_app.thread.image.*
-import me.thenano.yamibo.yamibo_app.thread.reader.components.CommentBanner
 import me.thenano.yamibo.yamibo_app.thread.reader.components.CatalogBookMarkActionDialog
+import me.thenano.yamibo.yamibo_app.thread.reader.components.CommentBanner
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderCatalogPanel
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderDownloadSheet
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderOverlayMenu
@@ -138,7 +141,7 @@ internal sealed interface ReaderState {
 
 internal data class PreparedReaderBody(
     val sourceHtml: String,
-    val hasImages: Boolean,
+    val imageUrls: List<String>,
     val displayHtml: String,
     val segments: List<ReaderBodySegment>?,
 )
@@ -175,8 +178,7 @@ private suspend fun ChineseConversionRepository.projectReaderPosts(
             val pid = post.pid.value.toLong()
             if (pid in postIndex) continue
             val old = previous[pid]
-            val hasImages = post.images.isNotEmpty()
-            bodies[pid] = if (old != null && old.sourceHtml == post.contentHtml && old.hasImages == hasImages) {
+            bodies[pid] = if (old != null && old.sourceHtml == post.contentHtml) {
                 old
             } else {
                 val html = if (mode == null) post.contentHtml else convertReaderHtml(post.contentHtml, mode)
@@ -267,7 +269,7 @@ private fun buildReaderEntries(
         val segmentedBody = preparedBodies.getValue(postId).segments
 
         if (segmentedBody.isNullOrEmpty()) {
-            val separateHeavyFooter = !isSinglePageMode && post.floor > 1 && post.images.isEmpty() &&
+            val separateHeavyFooter = !isSinglePageMode && post.number > 1 && preparedBodies.getValue(postId).imageUrls.isEmpty() &&
                 (restoredSectionLayouts[postId] ?: (post.rateBlock.rates.size >= 10))
             add(
                 ReaderListEntry(
@@ -328,7 +330,7 @@ private fun buildReaderEntries(
             )
         }
 
-        if (post.floor == 1 && postPage == 1 && showRegularFirstPostTagBanner) {
+        if (post.isFirst && postPage == 1 && showRegularFirstPostTagBanner) {
             add(
                 ReaderListEntry(
                     key = "post-$postId-regular-tag-banner",
@@ -341,7 +343,7 @@ private fun buildReaderEntries(
         }
 
         if (isNovelThread) {
-            if (post.floor == 1 && postPage == 1 && showNovelFirstPostTagBanner) {
+            if (post.isFirst && postPage == 1 && showNovelFirstPostTagBanner) {
                 add(
                     ReaderListEntry(
                         key = "post-$postId-novel-tag-banner",
@@ -430,11 +432,16 @@ private fun HtmlBlock.readerTextLength(): Int = when (this) {
     else -> 0
 }
 
-private fun readerImagePositions(entries: List<ReaderListEntry>): List<Pair<Int, String>> =
+private fun readerImagePositions(
+    entries: List<ReaderListEntry>,
+    preparedBodies: Map<Long, PreparedReaderBody>,
+): List<Pair<Int, String>> =
     buildList {
         entries.forEachIndexed { index, entry ->
             if (entry.kind == ReaderEntryKind.WholePost) {
-                for (image in entry.post.images) add(index to normalizeImageUrl(image.url))
+                for (url in preparedBodies[entry.post.pid.value.toLong()]?.imageUrls.orEmpty()) {
+                    add(index to normalizeImageUrl(url))
+                }
             } else {
                 for (block in entry.bodyBlocks) {
                     when (block) {
@@ -531,7 +538,7 @@ private inline fun prepareReaderBody(
     prepareOpeningBody: Boolean,
     onParsed: (List<HtmlBlock>, segmented: Boolean) -> Unit,
 ): PreparedReaderBody {
-    val shouldSegmentImages = post.images.isNotEmpty() || contentHtml.hasReaderImageTag()
+    val shouldSegmentImages = contentHtml.hasReaderImageTag()
     val shouldSegmentLongText = contentHtml.length >= LONG_READER_HTML_THRESHOLD
     val shouldSegment = shouldSegmentImages || shouldSegmentLongText
     val blocks = if (shouldSegment || prepareOpeningBody) {
@@ -549,7 +556,7 @@ private inline fun prepareReaderBody(
     if (blocks != null) onParsed(blocks, segments != null)
     return PreparedReaderBody(
         sourceHtml = post.contentHtml,
-        hasImages = post.images.isNotEmpty(),
+        imageUrls = if (shouldSegmentImages) post.readerImageUrls() else emptyList(),
         displayHtml = contentHtml,
         segments = segments,
     )
@@ -722,8 +729,11 @@ internal fun ThreadReaderScreen(
     var postIndexByPid by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var pageByPid by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var pageIndexBounds by remember { mutableStateOf<Map<Int, IntRange>>(emptyMap()) }
-    var threadInfo by remember { mutableStateOf<ThreadInfo?>(null) }
+    var currentThreadPage by remember { mutableStateOf<ThreadPage?>(null) }
+    val threadInfo by remember { derivedStateOf { currentThreadPage?.thread } }
+    val threadForum by remember { derivedStateOf { currentThreadPage?.forum } }
     var loadedPageSnapshots by remember { mutableStateOf(emptyMap<Int, ThreadPage>()) }
+    val threadPoll by remember { derivedStateOf { loadedPageSnapshots[1]?.readerPoll() } }
     val loadedPages by remember { derivedStateOf { loadedPageSnapshots.keys } }
     var currentPageFetching by remember { mutableStateOf(1) }
     var totalPages by remember { mutableStateOf(1) }
@@ -893,17 +903,17 @@ internal fun ThreadReaderScreen(
 
     fun favoriteTarget(coverOverride: String? = coverUrl): FavoriteTargetPayload.Thread {
         val currentTitle = threadInfo?.title ?: title
-        val firstPost = loadedPostsByPage[1]?.firstOrNull { it.floor == 1 } ?: posts.firstOrNull { it.floor == 1 }
+        val firstPost = loadedPostsByPage[1]?.firstOrNull { it.isFirst } ?: posts.firstOrNull { it.isFirst }
         return FavoriteTargetPayload.Thread(
             tid = tid,
             title = currentTitle,
             threadType = threadType,
             authorId = authorId,
             coverUrl = coverOverride,
-            lastUpdatedTime = firstPost?.lastEditedTime?.epochMillisOrNull()
+            lastUpdatedTime = firstPost?.lastEditedTime()?.epochMillisOrNull()
                 ?: firstPost?.timeCreate?.epochMillisOrNull(),
-            forumId = threadInfo?.forum?.fid,
-            forumName = threadInfo?.forum?.name,
+            forumId = threadForum?.fid,
+            forumName = threadForum?.name,
         )
     }
 
@@ -938,8 +948,8 @@ internal fun ThreadReaderScreen(
         authorId,
         coverUrl,
         threadInfo != null,
-        threadInfo?.forum?.fid,
-        threadInfo?.forum?.name,
+        threadForum?.fid,
+        threadForum?.name,
         title,
         favoriteActions.refreshToken,
     ) {
@@ -948,14 +958,14 @@ internal fun ThreadReaderScreen(
     }
 
     fun getFormHash(): FormHash? {
-        return authRepo.currentUser()?.formHash
+        return authRepo.currentFormHash()
     }
 
     var refreshThreadAfterVote: (suspend () -> Unit)? = null
 
     val handleVote: suspend (List<PollOptionId>) -> Boolean = { optionIds ->
         val formHash = getFormHash()
-        val fId = threadInfo?.forum?.fid
+        val fId = threadForum?.fid
         if (formHash == null || fId == null) {
             feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
             false
@@ -975,13 +985,13 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val handleRate: (PostId, Int, String, Boolean) -> Unit = { pid, score, reason, noticeAuthor ->
+    val handleRate: (PostId, List<CreditScore>, String, Boolean) -> Unit = { pid, scores, reason, noticeAuthor ->
         val formHash = getFormHash()
         if (formHash == null) {
             feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
         } else {
             scope.launch {
-                when (val res = threadRepository.ratePost(tid, pid, score, reason, formHash, noticeAuthor)) {
+                when (val res = threadRepository.ratePost(tid, pid, scores, reason, formHash, noticeAuthor)) {
                     is YamiboResult.Success -> feedbackController.post(i18n("評分成功，刷新後更新評分/點評狀態"))
                     else -> feedbackController.post(i18n("評分失敗: {}", i18n(errorMessages.resolve(res))))
                 }
@@ -1003,8 +1013,9 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val handleReply: (PostId) -> Unit = { pid ->
-        val replyPageUrl = YamiboRoute.PostReply(tid, pid).build()
+    val handleReply: (PostId?) -> Unit = { pid ->
+        val replyPageUrl = if (pid == null) normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&reppost=0&page=${loadedPages.maxOrNull() ?: 1}&mobile=2")
+        else normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&repquote=${pid.value}&page=1&mobile=2")
         navigator.navigate(
             IActionWebView(
                 title = i18n("發表回復"),
@@ -1048,7 +1059,11 @@ internal fun ThreadReaderScreen(
             singlePagePlanningCache.seedNormalizedBlocks(projected.newlyParsedBlocks)
             preparedBodies = projected.bodies
             if (pageNumber != null) loadedPostsByPage[pageNumber] = incoming
-            posts = projected.posts
+            // Hide the network-only action row in both the page planner and the actual footer.
+            // The cached page must retain the viewer's original permissions.
+            posts = if (offlineOnly) projected.posts.map {
+                it.copy(permissions = it.permissions.copy(canRate = false, canComment = false, canReply = false))
+            } else projected.posts
             postIndexByPid = projected.postIndexByPid
             pageByPid = projected.pageByPid
             pageIndexBounds = projected.pageIndexBounds
@@ -1059,15 +1074,10 @@ internal fun ThreadReaderScreen(
 
     LaunchedEffect(chineseConversionMode) { prepareReaderPosts() }
 
-    val expectedImageUrlsByPost = remember(posts) {
-        posts.associate { post ->
-            post.pid.value.toLong() to post.images
-                .asSequence()
-                .map { normalizeImageUrl(it.url) }
-                .toSet()
-        }
+    val expectedImageUrlsByPost = remember(preparedBodies) {
+        preparedBodies.mapValues { (_, body) -> body.imageUrls.map { normalizeImageUrl(it) }.toSet() }
     }
-    val forumId = threadInfo?.forum?.fid
+    val forumId = threadForum?.fid
     val htmlLinkContext = remember(tid, title, forumId, authorId, threadType) {
         InAppLinkContext(
             currentTid = tid,
@@ -1111,7 +1121,9 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val scrollImagePositions = remember(readerEntries) { readerImagePositions(readerEntries) }
+    val scrollImagePositions = remember(readerEntries, preparedBodies) {
+        readerImagePositions(readerEntries, preparedBodies)
+    }
     // A text-only continuous reader needs neither pagination nor a prefetch size.
     val readerViewportWidthPx = if (isSinglePageMode || scrollImagePositions.isNotEmpty()) measuredViewportWidthPx else 0
     LaunchedEffect(
@@ -1233,6 +1245,7 @@ internal fun ThreadReaderScreen(
     var singlePageMeasuredHeightVersion by remember { mutableIntStateOf(0) }
     val candidateSinglePageLayoutResult = remember(
         isSinglePageMode,
+        threadPoll,
         readerEntries,
         preparedBodies,
         pageByPid,
@@ -1294,6 +1307,7 @@ internal fun ThreadReaderScreen(
             density = density,
             readerEntries = readerEntries,
             preparedBodies = preparedBodies,
+            poll = threadPoll,
             lastPostIndex = posts.lastIndex,
             pageByPid = pageByPid,
             initialPage = initialPage,
@@ -1323,6 +1337,7 @@ internal fun ThreadReaderScreen(
     }
     val singlePageLayoutKey = remember(
         readerEntries,
+        threadPoll,
         singlePageContentHeightPx,
         readerFontSize,
         readerLineSpacing,
@@ -1336,6 +1351,7 @@ internal fun ThreadReaderScreen(
     ) {
         listOf(
             readerEntries.size,
+            threadPoll,
             readerEntries.firstOrNull()?.key,
             readerEntries.lastOrNull()?.key,
             singlePageContentHeightPx,
@@ -1647,7 +1663,7 @@ internal fun ThreadReaderScreen(
         val centerReaderEntry = position.entry
         val centerPost = centerReaderEntry.post
         val postPage = position.forumPage ?: pageByPid[centerPost.pid.value.toLong()] ?: initialPage
-        val forumInfo = threadInfo?.forum
+        val forumInfo = threadForum
         Logger.i("ThreadReaderScreen", "$title : ${coverUrl?.let(::imageSourceForDiagnostics)}")
         return ThreadReadingHistory(
             threadType = threadType,
@@ -1655,8 +1671,8 @@ internal fun ThreadReaderScreen(
             threadId = tid,
             threadCover = coverUrl,
             lastUpdatedTime = loadedPostsByPage[1]
-                ?.firstOrNull { it.floor == 1 }
-                ?.let { it.lastEditedTime?.epochMillisOrNull() ?: it.timeCreate.epochMillisOrNull() },
+                ?.firstOrNull { it.isFirst }
+                ?.let { it.lastEditedTime()?.epochMillisOrNull() ?: it.timeCreate.epochMillisOrNull() },
             forumName = forumInfo?.name,
             forumId = forumInfo?.fid,
             authorId = authorId,
@@ -2096,10 +2112,10 @@ internal fun ThreadReaderScreen(
 
         suspend fun updatePage(result: ThreadPage) {
             if (!prepareReaderPosts(page, result.posts, openingProjection)) return
-            totalPages = result.pageNav?.totalPages ?: 1
+            totalPages = result.pagination.totalPages
             loadedPageSnapshots = loadedPageSnapshots + (page to result)
             failedAutoLoadPages.remove(page)
-            threadInfo = result.thread
+            currentThreadPage = result
             markPageLoadSucceeded()
         }
 
@@ -2731,8 +2747,8 @@ internal fun ThreadReaderScreen(
     }
 
     val screenVisibility = LocalScreenVisibility.current
-    val singlePageImagePositions = remember(singlePageEntries) {
-        readerImagePositions(singlePageEntries.map { it.renderEntry })
+    val singlePageImagePositions = remember(singlePageEntries, preparedBodies) {
+        readerImagePositions(singlePageEntries.map { it.renderEntry }, preparedBodies)
     }
     LaunchedEffect(
         state, scrollImagePositions, singlePageImagePositions, isSinglePageMode, screenVisibility,
@@ -2926,7 +2942,9 @@ internal fun ThreadReaderScreen(
         if (isSinglePageMode) {
             ThreadReaderMeasureHost(
                 specs = singlePageFooterMeasurementSpecs,
+                poll = threadPoll,
                 widthPx = readerViewportWidthPx,
+                networkActions = !offlineOnly,
                 linkContext = htmlLinkContext,
                 onMeasured = { measurements ->
                     val changed = measurements.filter { (key, height) ->
@@ -2966,6 +2984,7 @@ internal fun ThreadReaderScreen(
                                 )
                             },
                             totalPages = totalPages,
+                            pageSize = currentThreadPage?.pagination?.pageSize ?: 0,
                             loadedPostsByPage = catalogPostsByPage + loadedPostsByPage,
                             onLoadPage = { page ->
                                 if (page in loadedPostsByPage || page in catalogPostsByPage) {
@@ -3028,8 +3047,11 @@ internal fun ThreadReaderScreen(
             val handleImageDoubleTap: (String) -> Unit = { url ->
                 val cleanUrl = normalizeImageUrl(url)
                 val target = posts.firstNotNullOfOrNull { post ->
-                    val images = post.readerImageUrls()
-                    val index = images.indexOf(cleanUrl)
+                    val pageImages = preparedBodies[post.pid.value.toLong()]?.imageUrls.orEmpty()
+                    val images = if (post.isFirst) {
+                        pageImages + threadPoll?.options.orEmpty().mapNotNull { it.readerImageUrl() }
+                    } else pageImages
+                    val index = images.indexOfFirst { normalizeImageUrl(it) == cleanUrl }
                     if (index >= 0) Triple(post, images, index) else null
                 }
                 if (target != null) {
@@ -3039,7 +3061,7 @@ internal fun ThreadReaderScreen(
                         IImageReaderScreen(
                             tid = tid,
                             postId = post.pid,
-                            fid = threadInfo?.forum?.fid,
+                            fid = threadForum?.fid,
                             authorId = authorId,
                             threadTitle = title,
                             imageList = imageList,
@@ -3229,9 +3251,11 @@ internal fun ThreadReaderScreen(
                                     ReaderEntryKind.WholePost -> {
                                         PostRenderer(
                                             post = post,
-                                            threadTitle = if (post.floor == 1) title else null,
-                                            totalViews = threadInfo?.totalViews.takeIf { post.floor == 1 },
-                                            totalReplies = threadInfo?.totalReplies.takeIf { post.floor == 1 },
+                                            viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                            poll = threadPoll,
+                                            threadTitle = if (post.isFirst) title else null,
+                                            totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
+                                            totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                             linkContext = htmlLinkContext,
                                             cachedHeightPx = postHeightCache[postId],
                                             imageErrorMessageFor = { imageUrl ->
@@ -3256,9 +3280,11 @@ internal fun ThreadReaderScreen(
                                     ReaderEntryKind.SegmentedHeader -> {
                                         PostRenderer(
                                             post = post,
-                                            threadTitle = if (post.floor == 1) title else null,
-                                            totalViews = threadInfo?.totalViews.takeIf { post.floor == 1 },
-                                            totalReplies = threadInfo?.totalReplies.takeIf { post.floor == 1 },
+                                            viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                            poll = threadPoll,
+                                            threadTitle = if (post.isFirst) title else null,
+                                            totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
+                                            totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                             linkContext = htmlLinkContext,
                                             bodyBlocks = emptyList(),
                                             showFooter = false,
@@ -3310,9 +3336,11 @@ internal fun ThreadReaderScreen(
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             PostRenderer(
                                                 post = post,
-                                                threadTitle = if (showSegmentHeader && post.floor == 1) title else null,
-                                                totalViews = threadInfo?.totalViews.takeIf { showSegmentHeader && post.floor == 1 },
-                                                totalReplies = threadInfo?.totalReplies.takeIf { showSegmentHeader && post.floor == 1 },
+                                                viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                poll = threadPoll,
+                                                threadTitle = if (showSegmentHeader && post.isFirst) title else null,
+                                                totalViews = threadInfo?.viewCount.takeIf { showSegmentHeader && post.isFirst },
+                                                totalReplies = threadInfo?.replyCount.takeIf { showSegmentHeader && post.isFirst },
                                                 bodyBlocks = entry.bodyBlocks,
                                                 linkContext = htmlLinkContext,
                                                 showHeader = showSegmentHeader,
@@ -3344,6 +3372,8 @@ internal fun ThreadReaderScreen(
                                             if (showSegmentFooter) {
                                                 PostRenderer(
                                                     post = post,
+                                                    viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                    poll = threadPoll,
                                                     bodyBlocks = emptyList(),
                                                     linkContext = htmlLinkContext,
                                                     showHeader = false,
@@ -3351,7 +3381,8 @@ internal fun ThreadReaderScreen(
                                                     footerSections = segmentFooterSections - PostFooterSection.Navigation,
                                                     footerRenderOptions = entry.footerRenderOptions,
                                                     verticalPadding = 0.dp,
-                                                    onVote = { optionIds -> handleVote(optionIds) },
+                                                    networkActions = !offlineOnly,
+                                                    onVote = handleVote,
                                                     onLoadRateOptions = {
                                                         threadRepository.fetchRatePopoutPage(
                                                             tid,
@@ -3428,6 +3459,8 @@ internal fun ThreadReaderScreen(
                                             }
                                             PostRenderer(
                                                 post = post,
+                                                viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                poll = threadPoll,
                                                 bodyBlocks = emptyList(),
                                                 showHeader = false,
                                                 showFooter = true,
@@ -3435,7 +3468,8 @@ internal fun ThreadReaderScreen(
                                                 footerRenderOptions = entry.footerRenderOptions,
                                                 linkContext = htmlLinkContext,
                                                 verticalPadding = 0.dp,
-                                                onVote = { optionIds -> handleVote(optionIds) },
+                                                networkActions = !offlineOnly,
+                                                onVote = handleVote,
                                                 onLoadRateOptions = {
                                                     threadRepository.fetchRatePopoutPage(
                                                         tid,
@@ -3563,17 +3597,20 @@ internal fun ThreadReaderScreen(
                                                 }
                                                 PostRenderer(
                                                     post = post,
+                                                    viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                    poll = threadPoll,
                                                     bodyBlocks = body,
                                                     showFooter = !entry.separateHeavyFooter,
                                                     bottomPadding = if (entry.separateHeavyFooter) 0.dp else 8.dp,
                                                     modifier = Modifier.onSizeChanged { size ->
                                                         progressCoordinator.updateItemHeight(entry.key, size.height)
                                                     },
-                                                    threadTitle = if (post.floor == 1) title else null,
-                                                    totalViews = threadInfo?.totalViews.takeIf { post.floor == 1 },
-                                                    totalReplies = threadInfo?.totalReplies.takeIf { post.floor == 1 },
+                                                    threadTitle = if (post.isFirst) title else null,
+                                                    totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
+                                                    totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                                     linkContext = htmlLinkContext,
-                                                    onVote = { optionIds -> handleVote(optionIds) },
+                                                    networkActions = !offlineOnly,
+                                                    onVote = handleVote,
                                                     onLoadRateOptions = {
                                                         threadRepository.fetchRatePopoutPage(
                                                             tid,
@@ -3650,12 +3687,14 @@ internal fun ThreadReaderScreen(
                                             ReaderEntryKind.SegmentedHeader -> {
                                                 PostRenderer(
                                                     post = post,
+                                                    viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                    poll = threadPoll,
                                                     modifier = Modifier.onSizeChanged { size ->
                                                         progressCoordinator.updateItemHeight(entry.key, size.height)
                                                     },
-                                                    threadTitle = if (post.floor == 1) title else null,
-                                                    totalViews = threadInfo?.totalViews.takeIf { post.floor == 1 },
-                                                    totalReplies = threadInfo?.totalReplies.takeIf { post.floor == 1 },
+                                                    threadTitle = if (post.isFirst) title else null,
+                                                    totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
+                                                    totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                                     linkContext = htmlLinkContext,
                                                     bodyBlocks = emptyList(),
                                                     showFooter = false,
@@ -3733,9 +3772,11 @@ internal fun ThreadReaderScreen(
                                                 ) {
                                                     PostRenderer(
                                                         post = post,
-                                                        threadTitle = if (showSegmentHeader && post.floor == 1) title else null,
-                                                        totalViews = threadInfo?.totalViews.takeIf { showSegmentHeader && post.floor == 1 },
-                                                        totalReplies = threadInfo?.totalReplies.takeIf { showSegmentHeader && post.floor == 1 },
+                                                        viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                        poll = threadPoll,
+                                                        threadTitle = if (showSegmentHeader && post.isFirst) title else null,
+                                                        totalViews = threadInfo?.viewCount.takeIf { showSegmentHeader && post.isFirst },
+                                                        totalReplies = threadInfo?.replyCount.takeIf { showSegmentHeader && post.isFirst },
                                                         bodyBlocks = entry.bodyBlocks,
                                                         linkContext = htmlLinkContext,
                                                         showHeader = showSegmentHeader,
@@ -3809,6 +3850,8 @@ internal fun ThreadReaderScreen(
                                                     if (showSegmentFooter) {
                                                         PostRenderer(
                                                             post = post,
+                                                            viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                            poll = threadPoll,
                                                             bodyBlocks = emptyList(),
                                                             showHeader = false,
                                                             showFooter = true,
@@ -3816,7 +3859,8 @@ internal fun ThreadReaderScreen(
                                                             footerRenderOptions = entry.footerRenderOptions,
                                                             linkContext = htmlLinkContext,
                                                             verticalPadding = 0.dp,
-                                                            onVote = { optionIds -> handleVote(optionIds) },
+                                                            networkActions = !offlineOnly,
+                                                            onVote = handleVote,
                                                             onLoadRateOptions = {
                                                                 threadRepository.fetchRatePopoutPage(
                                                                     tid,
@@ -3899,6 +3943,8 @@ internal fun ThreadReaderScreen(
                                                     }
                                                     PostRenderer(
                                                         post = post,
+                                                        viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
+                                                        poll = threadPoll,
                                                         bodyBlocks = emptyList(),
                                                         showHeader = false,
                                                         showFooter = true,
@@ -3907,7 +3953,8 @@ internal fun ThreadReaderScreen(
                                                         linkContext = htmlLinkContext,
                                                         verticalPadding = 0.dp,
                                                         bottomPadding = if (entry.separateHeavyFooter) 8.dp else 0.dp,
-                                                        onVote = { optionIds -> handleVote(optionIds) },
+                                                        networkActions = !offlineOnly,
+                                                        onVote = handleVote,
                                                         onLoadRateOptions = {
                                                             threadRepository.fetchRatePopoutPage(
                                                                 tid,
@@ -4232,22 +4279,10 @@ internal fun ThreadReaderScreen(
                             }
                         },
                         onShare = {
-                            val url = YamiboRoute.Thread(tid).build()
+                            val url = normalizeYamiboUrl("forum.php?mod=viewthread&tid=${tid.value}&mobile=2")
                             shareText(platformContext, url, title)
                         },
-                        onReply = {
-                            val replyUrl = YamiboRoute.ThreadReply(tid, loadedPages.maxOrNull() ?: 1).build()
-                            navigator.navigate(
-                                IActionWebView(
-                                    title = i18n("發表回復"),
-                                    initialUrl = replyUrl,
-                                    successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-                                    onSuccess = {
-                                        feedbackController.post(i18n("回復已發表，請刷新頁面查看"))
-                                    },
-                                )
-                            )
-                        },
+                        onReply = if (currentThreadPage?.permissions?.canReplyThread == true && !offlineOnly) ({ handleReply(null) }) else null,
                         // Reload the current page
                         onRefresh = {
                             scope.launch {
@@ -4330,24 +4365,16 @@ internal fun ThreadReaderScreen(
             ReaderModeDialog(i18n("閱讀模式"), mode, { showReadingMode = false }) { target ->
                 showReadingMode = false
                 if (target != mode) scope.launch {
-                    val author = authorId ?: posts.firstOrNull { it.floor == 1 }?.author?.uid
-                        ?: run {
-                            val firstKey = ThreadPageDownloadKey(tid.value, 1, null)
-                            val first = downloadRepository.getDownloadedPage(firstKey)
-                                ?: withContext(Dispatchers.Default) { threadRepository.getCachedThread(tid, null, 1) }
-                                ?: if (offlineOnly) null else (threadRepository.fetchThread(tid, null, 1) as? YamiboResult.Success)?.value
-                            first?.posts?.firstOrNull { it.floor == 1 }?.author?.uid
-                        }
                     val info = threadInfo ?: return@launch
+                    val author = authorId ?: info.author.uid.takeIf { it.value > 0 && info.author.anonymous != true }
                     if (author == null && target != ForumReadingMode.Forum) {
                         feedbackController.post(i18n("目前無法定位跳轉位置"))
                         return@launch
                     }
                     persistCurrentReadingState(flush = true)
                     val destination = if (target == ForumReadingMode.SmartComic) {
-                        val user = posts.firstOrNull { it.author.uid == author }?.author
-                        val seed = ThreadSummary(tid, info.title, info.forum.fid, hasPoll = false, url = "", author = user)
-                        IImageReaderScreen(tid, null, info.forum.fid, info.title, smartSeed = seed, authorId = author,
+                        val seed = ComicChapter(tid, info.title, null, 0, 1)
+                        IImageReaderScreen(tid, null, info.fid, info.title, smartSeed = seed, authorId = author,
                             loadHistory = true, offlineOnly = offlineOnly, offlinePage = offlinePage, fromModeSwitch = true)
                     } else {
                         val novel = target == ForumReadingMode.Novel
@@ -4718,6 +4745,7 @@ private fun ReaderCatalogPanelWithPosition(
     initialPage: Int,
     singlePageCurrentPosition: ReaderCatalogCurrentPosition? = null,
     totalPages: Int,
+    pageSize: Int,
     loadedPostsByPage: Map<Int, List<Post>>,
     bookmarkedPostIds: Set<Long>,
     readPostIds: Set<Long>,
@@ -4743,6 +4771,7 @@ private fun ReaderCatalogPanelWithPosition(
 
     ReaderCatalogPanel(
         totalPages = totalPages,
+        pageSize = pageSize,
         loadedPostsByPage = loadedPostsByPage,
         currentPage = currentPosition.page,
         currentPid = currentPosition.pid,
@@ -4774,7 +4803,9 @@ private fun calculateReaderCatalogCurrentPosition(
 @Composable
 private fun ThreadReaderMeasureHost(
     specs: List<SinglePageFooterMeasurementSpec>,
+    poll: Poll?,
     widthPx: Int,
+    networkActions: Boolean,
     linkContext: InAppLinkContext,
     onMeasured: (Map<String, Int>) -> Unit,
 ) {
@@ -4821,6 +4852,7 @@ private fun ThreadReaderMeasureHost(
                         if (footerSections.isNotEmpty()) {
                             PostRenderer(
                                 post = spec.post,
+                                poll = poll,
                                 bodyBlocks = emptyList(),
                                 showHeader = false,
                                 showFooter = true,
@@ -4828,7 +4860,10 @@ private fun ThreadReaderMeasureHost(
                                 footerRenderOptions = spec.renderOptions,
                                 linkContext = linkContext,
                                 verticalPadding = 0.dp,
+                                networkActions = networkActions,
                                 onVote = { true },
+                                onLoadRateResults = { error("Measurement does not load ratings") },
+                                onLoadVoters = { _, _ -> error("Measurement does not load voters") },
                                 onRate = { _, _, _ -> },
                                 onComment = {},
                                 onReply = {},

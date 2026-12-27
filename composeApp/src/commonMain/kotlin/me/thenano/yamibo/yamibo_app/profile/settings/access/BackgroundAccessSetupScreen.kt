@@ -82,7 +82,7 @@ internal fun BackgroundAccessSetupScreen() {
             Spacer(Modifier.height(6.dp))
             SettingsToggleRow(
                 title = i18n("定時檢查新消息"),
-                subtitle = i18n("在背景讀取首頁的消息紅點，發現新消息時顯示系統通知。"),
+                subtitle = i18n("在背景檢查未讀私訊及提醒，有新消息時顯示系統通知。"),
                 checked = messageNotificationsEnabled,
                 onCheckedChange = appSettings.messageNotificationEnabled::setValue,
             )

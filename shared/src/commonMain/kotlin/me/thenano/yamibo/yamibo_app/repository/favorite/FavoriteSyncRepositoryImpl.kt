@@ -1,27 +1,29 @@
 ﻿package me.thenano.yamibo.yamibo_app.repository.favorite
 
-import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.page.FavoriteType
+import io.github.littlesurvival.dto.model.FavoriteTarget
+import io.github.littlesurvival.dto.model.FavoriteType
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ThreadId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.FavoriteSyncTask
+import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteRepository
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncActionResult
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncBulkDeleteResult
@@ -30,12 +32,14 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSy
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncSnapshot
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncStatus
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.contentcover.findThreadCoverCandidate
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isLoginRequired
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isMaintenance
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.util.time.epochMillisOrNull
-import me.thenano.yamibo.yamibo_app.FavoriteSyncTask
 import kotlin.random.Random
 
 class FavoriteSyncRepositoryImpl(
@@ -174,11 +178,11 @@ class FavoriteSyncRepositoryImpl(
             is YamiboResult.Success -> {
                 upsertRemoteMapping(
                     threadId = threadId,
-                    remoteFavoriteId = addResult.value.favId,
-                    remoteFavoritedOrder = addResult.value.favId?.value?.toLong(),
+                    remoteFavoriteId = addResult.value.favoriteId,
+                    remoteFavoritedOrder = addResult.value.favoriteId?.value?.toLong(),
                     itemId = item.id,
                 )
-                return if (addResult.value.favId != null) {
+                return if (addResult.value.favoriteId != null) {
                     FavoriteSyncActionResult(true, i18n("已同步至百合會"))
                 } else {
                     FavoriteSyncActionResult(true, i18n("百合會已收藏，但未取得收藏識別碼"))
@@ -271,14 +275,14 @@ class FavoriteSyncRepositoryImpl(
 
             when (val result = favoriteRepository.fetchFavorites(type = FavoriteType.Thread, page = page)) {
                 is YamiboResult.Success -> {
-                    val pageTotal = result.value.pageNav?.totalPages
+                    val pageTotal = result.value.pagination.totalPages
                     if (totalPages != null && pageTotal != null && totalPages != pageTotal) {
                         warnings += truncateFavoriteMessage(i18n("同步期間網站收藏頁數發生變動，建議再同步一次。"))
                     }
-                    totalPages = pageTotal ?: totalPages ?: page
+                    totalPages = pageTotal ?: totalPages
 
                     result.value.items.forEach { remote ->
-                        val threadId = remote.toThreadId()
+                        val threadId = (remote.target as? FavoriteTarget.Thread)?.id
                         if (threadId == null) {
                             warnings += truncateFavoriteMessage(i18n("收藏項目缺少帖子 ID：{}", remote.name))
                             return@forEach
@@ -288,12 +292,12 @@ class FavoriteSyncRepositoryImpl(
                         }
                         remoteItems[threadId] = RemoteFavoriteItem(
                             threadId = threadId,
-                            favoriteId = remote.favId,
+                            favoriteId = remote.favoriteId,
                             title = remote.name,
                         )
                     }
 
-                    appendLog(logs, i18n("頁數 {}/{} 頁", page, totalPages))
+                    appendLog(logs, i18n("頁數 {}/{} 頁", page, totalPages?.toString() ?: "…"))
                     appendLog(logs, i18n("已取得 {} 項收藏", remoteItems.size))
                     current = updateSnapshot(
                         current.copy(
@@ -306,27 +310,26 @@ class FavoriteSyncRepositoryImpl(
                         logs = logs,
                     )
 
-                    val reachedLastPage = page >= totalPages
-                    val hasMoreByNav = result.value.pageNav?.nextUrl != null
-                    if (reachedLastPage || (!hasMoreByNav && result.value.items.isEmpty())) {
+                    val hasMore = result.value.pagination.hasMore ?: (page < (totalPages ?: page))
+                    if (!hasMore || result.value.items.isEmpty()) {
                         break
                     }
                     page += 1
                 }
 
-                is YamiboResult.NotLoggedIn -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
-                    return
-                }
-
-                is YamiboResult.NoPermission -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), result.reason)
-                    return
-                }
-
-                is YamiboResult.Maintenance -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
-                    return
+                is YamiboResult.ApiFailure -> when {
+                    result.isLoginRequired -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
+                        return
+                    }
+                    result.isMaintenance -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
+                        return
+                    }
+                    else -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), result.reason)
+                        return
+                    }
                 }
 
                 is YamiboResult.WafChallenge -> {
@@ -416,24 +419,24 @@ class FavoriteSyncRepositoryImpl(
                                 ?.id
                         }
 
-                        is YamiboResult.NotLoggedIn -> {
-                            failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
-                            return
-                        }
-
-                        is YamiboResult.NoPermission -> {
-                            warnings += importFailureMessage(remoteItem, threadResult.reason)
-                            current = updateSnapshot(
-                                current.copy(failedCount = current.failedCount + 1),
-                                warnings = warnings,
-                                logs = logs,
-                            )
-                            null
-                        }
-
-                        is YamiboResult.Maintenance -> {
-                            failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
-                            return
+                        is YamiboResult.ApiFailure -> when {
+                            threadResult.isLoginRequired -> {
+                                failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
+                                return
+                            }
+                            threadResult.isMaintenance -> {
+                                failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
+                                return
+                            }
+                            else -> {
+                                warnings += importFailureMessage(remoteItem, threadResult.reason)
+                                current = updateSnapshot(
+                                    current.copy(failedCount = current.failedCount + 1),
+                                    warnings = warnings,
+                                    logs = logs,
+                                )
+                                null
+                            }
                         }
 
                         is YamiboResult.WafChallenge -> {
@@ -473,19 +476,19 @@ class FavoriteSyncRepositoryImpl(
 
         val formHash = when (val formHashResult = ensureFormHash()) {
             is YamiboResult.Success -> formHashResult.value
-            is YamiboResult.NotLoggedIn -> {
-                failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
-                return
-            }
-
-            is YamiboResult.NoPermission -> {
-                failRun(current, formHashResult.reason)
-                return
-            }
-
-            is YamiboResult.Maintenance -> {
-                failRun(current, i18n("百合會目前維護中，請稍後再試。"))
-                return
+            is YamiboResult.ApiFailure -> when {
+                formHashResult.isLoginRequired -> {
+                    failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
+                    return
+                }
+                formHashResult.isMaintenance -> {
+                    failRun(current, i18n("百合會目前維護中，請稍後再試。"))
+                    return
+                }
+                else -> {
+                    failRun(current, formHashResult.reason)
+                    return
+                }
             }
 
             is YamiboResult.WafChallenge -> {
@@ -530,23 +533,23 @@ class FavoriteSyncRepositoryImpl(
                     )
                 }
 
-                is YamiboResult.NotLoggedIn -> {
-                    failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
-                    return
-                }
-
-                is YamiboResult.NoPermission -> {
-                    warnings += uploadFailureMessage(title, threadId, addResult.reason)
-                    current = updateSnapshot(
-                        current.copy(failedCount = current.failedCount + 1),
-                        warnings = warnings,
-                        logs = logs,
-                    )
-                }
-
-                is YamiboResult.Maintenance -> {
-                    failRun(current, i18n("百合會目前維護中，請稍後再試。"))
-                    return
+                is YamiboResult.ApiFailure -> when {
+                    addResult.isLoginRequired -> {
+                        failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
+                        return
+                    }
+                    addResult.isMaintenance -> {
+                        failRun(current, i18n("百合會目前維護中，請稍後再試。"))
+                        return
+                    }
+                    else -> {
+                        warnings += uploadFailureMessage(title, threadId, addResult.reason)
+                        current = updateSnapshot(
+                            current.copy(failedCount = current.failedCount + 1),
+                            warnings = warnings,
+                            logs = logs,
+                        )
+                    }
                 }
 
                 is YamiboResult.WafChallenge -> {
@@ -678,8 +681,8 @@ class FavoriteSyncRepositoryImpl(
     }
 
     private suspend fun persistRemoteThreadIntoLocal(threadPage: ThreadPage, categoryId: Long) {
-        val isNovel = YamiboForum.isNovelForum(threadPage.thread.forum.fid)
-        val authorId = threadPage.posts.firstOrNull()?.author?.uid
+        val isNovel = YamiboForum.isNovelForum(threadPage.forum.fid)
+        val authorId = threadPage.thread.author.uid.takeIf { it.value > 0 }
         val coverUrl = findThreadCoverCandidate(threadPage)
         val lastUpdatedTime = extractLastUpdatedTime(threadPage)
         if (isNovel) {
@@ -689,8 +692,8 @@ class FavoriteSyncRepositoryImpl(
                 authorId = authorId,
                 coverUrl = coverUrl,
                 lastUpdatedTime = lastUpdatedTime,
-                forumId = threadPage.thread.forum.fid,
-                forumName = threadPage.thread.forum.name,
+                forumId = threadPage.forum.fid,
+                forumName = threadPage.forum.name,
                 categoryIds = listOf(categoryId),
             )
         } else {
@@ -699,8 +702,8 @@ class FavoriteSyncRepositoryImpl(
                 title = threadPage.thread.title,
                 coverUrl = coverUrl,
                 lastUpdatedTime = lastUpdatedTime,
-                forumId = threadPage.thread.forum.fid,
-                forumName = threadPage.thread.forum.name,
+                forumId = threadPage.forum.fid,
+                forumName = threadPage.forum.name,
                 categoryIds = listOf(categoryId),
             )
         }
@@ -720,16 +723,16 @@ class FavoriteSyncRepositoryImpl(
     }
 
     private suspend fun ensureFormHash(): YamiboResult<FormHash> {
-        authRepository.currentUser()?.formHash?.let { return YamiboResult.Success(it) }
+        authRepository.currentFormHash()?.let { return YamiboResult.Success(it) }
         return authRepository.fetchStatus().flatMapSuccess {
-            authRepository.currentUser()?.formHash?.let { YamiboResult.Success(it) }
+            authRepository.currentFormHash()?.let { YamiboResult.Success(it) }
                 ?: YamiboResult.Failure(i18n("登入狀態已更新，但仍無法取得 formHash。"))
         }
     }
 
     private fun extractLastUpdatedTime(threadPage: ThreadPage): Long? {
         val firstPost = threadPage.posts.firstOrNull { it.floor == 1 } ?: threadPage.posts.firstOrNull()
-        return firstPost?.lastEditedTime?.epochMillisOrNull() ?: firstPost?.timeCreate?.epochMillisOrNull()
+        return firstPost?.lastEditedTime()?.epochMillisOrNull() ?: firstPost?.timeCreate?.epochMillisOrNull()
     }
 
     private suspend fun fetchThreadSummary(threadId: ThreadId): YamiboResult<ThreadPage> {
@@ -750,19 +753,18 @@ class FavoriteSyncRepositoryImpl(
         while (true) {
             when (val result = favoriteRepository.fetchFavorites(type = FavoriteType.Thread, page = page)) {
                 is YamiboResult.Success -> {
-                    totalPages = result.value.pageNav?.totalPages ?: totalPages ?: page
+                    totalPages = result.value.pagination.totalPages ?: totalPages
                     result.value.items.forEach { remote ->
-                        val threadId = remote.toThreadId() ?: return@forEach
+                        val threadId = (remote.target as? FavoriteTarget.Thread)?.id ?: return@forEach
                         items[threadId] = RemoteFavoriteItem(
                             threadId = threadId,
-                            favoriteId = remote.favId,
+                            favoriteId = remote.favoriteId,
                             title = remote.name,
                         )
                     }
 
-                    val reachedLastPage = page >= totalPages
-                    val hasMoreByNav = result.value.pageNav?.nextUrl != null
-                    if (reachedLastPage || (!hasMoreByNav && result.value.items.isEmpty())) {
+                    val hasMore = result.value.pagination.hasMore ?: (page < (totalPages ?: page))
+                    if (!hasMore || result.value.items.isEmpty()) {
                         return RemoteFetchResult.Success(items, page, totalPages)
                     }
                     page += 1

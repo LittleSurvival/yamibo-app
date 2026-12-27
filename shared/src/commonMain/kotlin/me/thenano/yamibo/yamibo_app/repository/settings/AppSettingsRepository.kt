@@ -1,13 +1,11 @@
 package me.thenano.yamibo.yamibo_app.repository.settings
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
-
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.dto.value.ForumId
-import me.thenano.yamibo.yamibo_app.repository.settings.core.EnumSetting
-
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import me.thenano.yamibo.yamibo_app.repository.scheme.YamiboColorScheme
+import me.thenano.yamibo.yamibo_app.repository.settings.core.EnumSetting
 import me.thenano.yamibo.yamibo_app.repository.settings.core.SettingsRegistry
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 import me.thenano.yamibo.yamibo_app.util.time.FixedScheduleInterval
@@ -120,11 +118,6 @@ enum class BackupInterval(
 
     val hours: Long?
         get() = fixedInterval?.duration?.inWholeHours
-}
-
-enum class SignInMode(val label: String) {
-    SEMI_AUTOMATIC("semi_automatic"),
-    FULL_MANUAL("full_manual"),
 }
 
 enum class SignReminderFrequency(val label: String, val timesPerDay: Int) {
@@ -383,12 +376,6 @@ class AppSettingsRepository(store: SettingsStore) : SettingsRegistry(store, pref
         default = "",
     )
 
-    /** 簽到行為 */
-    val signInMode by enumSetting(
-        name = "sign_in_mode",
-        default = SignInMode.SEMI_AUTOMATIC,
-    )
-
     /** 啟動時簽到提醒 */
     val signInLaunchReminderEnabled by boolSetting(
         name = "sign_in_launch_reminder_enabled",
@@ -407,12 +394,6 @@ class AppSettingsRepository(store: SettingsStore) : SettingsRegistry(store, pref
         default = true,
     )
 
-    /** 自動進行補簽 */
-    val signInAllowRepair by boolSetting(
-        name = "sign_in_allow_repair",
-        default = false,
-    )
-
     /** 簽到提醒頻率 */
     val signInReminderFrequency by enumSetting(
         name = "sign_in_reminder_frequency",
@@ -425,18 +406,6 @@ class AppSettingsRepository(store: SettingsStore) : SettingsRegistry(store, pref
         default = true,
     )
 
-    /** 簽到 */
-    val signPageHtmlCache by stringSetting(
-        name = "sign_page_html_cache",
-        default = "",
-    )
-
-    /** 簽到 */
-    val signPageHtmlCacheUpdatedAt by stringSetting(
-        name = "sign_page_html_cache_updated_at",
-        default = "",
-    )
-
     @Suppress("unused")
     companion object {
         val themeModeOptions = AppThemeMode.entries.map { it to it.label }
@@ -446,7 +415,6 @@ class AppSettingsRepository(store: SettingsStore) : SettingsRegistry(store, pref
         val favoriteUpdateIntervalOptions = FavoriteUpdateInterval.entries.map { it to it.label }
         val appUpdateLaunchCheckThresholdOptions = AppUpdateLaunchCheckThreshold.entries.map { it to it.label }
         val backupIntervalOptions = BackupInterval.entries.map { it to it.label }
-        val signInModeOptions = SignInMode.entries.map { it to it.label }
         val signInReminderFrequencyOptions = SignReminderFrequency.entries.map { it to it.label }
         val messageNotificationDailyLimitOptions = MessageNotificationDailyLimit.entries.map { it to it.label }
         val languageOptions = AppLanguage.entries.map { it to it.label }

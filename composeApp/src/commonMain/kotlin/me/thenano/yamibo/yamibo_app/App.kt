@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app
 
-import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -61,7 +60,6 @@ import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackResult
 import me.thenano.yamibo.yamibo_app.event.AppEventBus
-import me.thenano.yamibo.yamibo_app.event.events.SignStatusChangedEvent
 import me.thenano.yamibo.yamibo_app.factory.HttpClientFactory
 import me.thenano.yamibo.yamibo_app.home.HomePageScreen
 import me.thenano.yamibo.yamibo_app.i18n.AppLocaleProvider
@@ -76,19 +74,14 @@ import me.thenano.yamibo.yamibo_app.profile.settings.update.AppUpdatePromptConte
 import me.thenano.yamibo.yamibo_app.profile.sign.ISignWebView
 import me.thenano.yamibo.yamibo_app.profile.sign.LaunchSignReminderState
 import me.thenano.yamibo.yamibo_app.profile.sign.shouldDismissSignReminderFor
-import me.thenano.yamibo.yamibo_app.profile.sign.shouldEmitSignStatusChanged
-import me.thenano.yamibo.yamibo_app.profile.sign.signActionFeedbackMessage
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
-import me.thenano.yamibo.yamibo_app.repository.SignRepository
 import me.thenano.yamibo.yamibo_app.repository.appupdate.AppUpdateCheckResult
 import me.thenano.yamibo.yamibo_app.repository.appupdate.AppUpdateDownloadState
 import me.thenano.yamibo.yamibo_app.repository.appupdate.AppUpdateRelease
 import me.thenano.yamibo.yamibo_app.repository.chineseconversion.ChineseConversionMode
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderChineseConversionOption
-import me.thenano.yamibo.yamibo_app.repository.settings.SignInMode
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
-import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentLocalDateKey
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
@@ -141,7 +134,6 @@ fun HomeScreenContent(
 @Composable
 @OptIn(coil3.annotation.ExperimentalCoilApi::class)
 fun App() {
-    val errorMessages = LocalForumErrorMessageResolver.current
     val downloads = LocalDownloadRepository.current
     val imageLoaderFactory = remember(downloads) {
         { context: PlatformContext ->
@@ -370,15 +362,7 @@ fun App() {
                 },
                 onGoSign = {
                     signReminder.suppress()
-                    navigateToSignWebViewOrProfile(
-                        errorMessages = errorMessages,
-                        navigator = navigator,
-                        appSettingsRepository = appSettingsRepository,
-                        authRepository = authRepository,
-                        signRepository = signRepository,
-                        appTaskManager = appTaskManager,
-                        feedbackController = feedbackController,
-                    )
+                    navigateToSignWebViewOrProfile(navigator, appSettingsRepository, authRepository)
                 },
             )
             LaunchUpdateAvailableDialog(
@@ -409,7 +393,7 @@ fun App() {
         val dismissToday = appSettingsRepository.signInLaunchReminderDismissToday.getValue()
         if (dismissToday && appSettingsRepository.signInLaunchReminderDismissedDate.getValue() == today) return@LaunchedEffect
         if (authRepository.currentUser() == null) return@LaunchedEffect
-        signReminder.onStatusChecked(signedToday = signRepository.isSignedToday())
+        signReminder.onStatusChecked(signedToday = signRepository.getKnownSignedToday() == true)
     }
 
     LaunchedEffect(showSignWebViewTrigger.value) {
@@ -417,15 +401,7 @@ fun App() {
             // Suppress before consuming the trigger, including while navigation is preparing.
             signReminder.suppress()
             showSignWebViewTrigger.value = false
-            navigateToSignWebViewOrProfile(
-                        errorMessages = errorMessages,
-                navigator = navigator,
-                appSettingsRepository = appSettingsRepository,
-                authRepository = authRepository,
-                signRepository = signRepository,
-                appTaskManager = appTaskManager,
-                feedbackController = feedbackController,
-            )
+            navigateToSignWebViewOrProfile(navigator, appSettingsRepository, authRepository)
         }
     }
 
@@ -713,60 +689,10 @@ private fun navigateToSignWebViewOrProfile(
     navigator: ComposableNavigator,
     appSettingsRepository: AppSettingsRepository,
     authRepository: AuthRepository,
-    signRepository: SignRepository,
-    appTaskManager: AppTaskManager,
-    feedbackController: AppFeedbackController,
-    errorMessages: ForumErrorMessageResolver,
 ) {
     if (authRepository.currentUser() == null) return
-    val isDirect = appSettingsRepository.signInDirectWebView.getValue()
-    if (isDirect) {
-        val mode = appSettingsRepository.signInMode.getValue()
-        val allowRepair = appSettingsRepository.signInAllowRepair.getValue()
-        when (mode) {
-            SignInMode.FULL_MANUAL -> {
-                navigator.navigate(
-                    ISignWebView(
-                        semiAutomatic = false,
-                        onResultObserved = {
-                            appTaskManager.launch(AppTaskKey("sign:manual-complete")) {
-                                authRepository.syncCookieFromWebView()
-                                signRepository.markTodaySigned()
-                                AppEventBus.emit(SignStatusChangedEvent)
-                                signRepository.fetchPageInfo()
-                                feedbackController.post(i18n("簽到成功"))
-                            }
-                        },
-                        onLoadFailed = { reason ->
-                            feedbackController.post(i18n("簽到頁載入失敗：{}", reason))
-                        }
-                    )
-                )
-            }
-            SignInMode.SEMI_AUTOMATIC -> {
-                navigator.navigate(
-                    ISignWebView(
-                        semiAutomatic = true,
-                        onCfCleared = {
-                            appTaskManager.launch(AppTaskKey("sign:auto")) {
-                                feedbackController.post(i18n("開始自動簽到..."))
-                                val result = signRepository.runAutoSign(allowRepair)
-                                if (shouldEmitSignStatusChanged(result)) {
-                                    AppEventBus.emit(SignStatusChangedEvent)
-                                }
-                                feedbackController.post(errorMessages.resolve(result.signActionFeedbackMessage()))
-                            }
-                        },
-                        onMaintenanceObserved = {
-                            feedbackController.post(i18n("百合會維護中...現在不是簽到的好時機呢"))
-                        },
-                        onLoadFailed = { reason ->
-                            feedbackController.post(i18n("簽到頁載入失敗：{}", reason))
-                        }
-                    )
-                )
-            }
-        }
+    if (appSettingsRepository.signInDirectWebView.getValue()) {
+        navigator.navigate(ISignWebView())
     } else {
         navigator.popToRoot()
         navigator.replace(IMainScreen(MainTab.Profile))

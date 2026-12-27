@@ -7,7 +7,6 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.json.Json
-import io.github.littlesurvival.fetch.FetchFactory
 import me.thenano.yamibo.yamibo_app.factory.plugin.WafCookieHandshakePlugin
 import me.thenano.yamibo.yamibo_app.network.WKWebViewCookieBridge
 import platform.Foundation.setHTTPShouldHandleCookies
@@ -19,7 +18,7 @@ actual object HttpClientFactory {
             install(DefaultRequest) {
                 defaultHeaders()
                 if (headers[HttpHeaders.UserAgent] == null) {
-                    headers[HttpHeaders.UserAgent] = FetchFactory.Device.MOBILE.userAgent
+                    headers[HttpHeaders.UserAgent] = FORUM_MOBILE_USER_AGENT
                 }
             }
             // Explicit request cookies and the WAF plugin own this session. NSURLSession must
@@ -36,8 +35,9 @@ actual object HttpClientFactory {
                 requestTimeoutMillis = 45_000
             }
             install(WafCookieHandshakePlugin) {
+                platform = "ios"
                 platformCookieHeader = { WKWebViewCookieBridge.cookieHeaderForUrl(it.toString()) }
-                userAgent = FetchFactory.Device.MOBILE.userAgent
+                userAgent = FORUM_MOBILE_USER_AGENT
             }
             install(ContentNegotiation) {
                 json(

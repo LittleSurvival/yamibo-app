@@ -62,10 +62,10 @@ fun ThreadCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                thread.author?.let { user ->
+                thread.author.takeIf { it.name.isNotBlank() }?.let { user ->
                     Box(
                         modifier = Modifier.clickable(
-                            enabled = onAuthorClick != null,
+                            enabled = onAuthorClick != null && user.uid.value > 0 && user.anonymous != true,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) { onAuthorClick?.invoke(user) }
@@ -79,13 +79,13 @@ fun ThreadCard(
                         fontWeight = FontWeight.SemiBold,
                         color = colors.brownPrimary,
                         modifier = Modifier.clickable(
-                            enabled = onAuthorClick != null,
+                            enabled = onAuthorClick != null && user.uid.value > 0 && user.anonymous != true,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) { onAuthorClick?.invoke(user) }
                     )
                 }
-                thread.lastUpdate?.let { time ->
+                thread.lastUpdate.takeIf { it.text.isNotBlank() }?.let { time ->
                     Spacer(Modifier.width(8.dp))
                     Text(text = time.text, fontSize = 11.sp, color = colors.brownLight)
                 }
@@ -133,15 +133,11 @@ fun ThreadCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                thread.viewCount?.let { views ->
-                    YamiboStatBadge(icon = YamiboIcons.Views, value = "$views")
-                    Spacer(Modifier.width(12.dp))
-                }
-                thread.replyCount?.let { replies ->
-                    YamiboStatBadge(icon = YamiboIcons.Comment, value = "$replies")
-                }
+                YamiboStatBadge(icon = YamiboIcons.Views, value = thread.viewCount.toString())
+                Spacer(Modifier.width(12.dp))
+                YamiboStatBadge(icon = YamiboIcons.Comment, value = thread.replyCount.toString())
                 Spacer(Modifier.weight(1f))
-                thread.tag?.let { tag ->
+                (thread.listing?.threadTypeName ?: thread.forumName)?.takeIf { it.isNotBlank() }?.let { tag ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = colors.orangeAccent.copy(alpha = 0.15f)

@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.profile
 
-
 import YamiboIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -23,8 +22,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme.colors
-import me.thenano.yamibo.yamibo_app.event.AppEventBus
 import me.thenano.yamibo.yamibo_app.event.AppEvent
+import me.thenano.yamibo.yamibo_app.event.AppEventBus
 import me.thenano.yamibo.yamibo_app.event.events.LoginSuccessEvent
 import me.thenano.yamibo.yamibo_app.event.events.SignStatusChangedEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
@@ -37,16 +36,13 @@ import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IBackupSettingsScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.cloud.IAppSyncSettingsScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.components.settingsItemLabel
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
-import me.thenano.yamibo.yamibo_app.profile.sign.ISignInfoScreen
 import me.thenano.yamibo.yamibo_app.profile.sign.ISignWebView
-import me.thenano.yamibo.yamibo_app.profile.sign.signActionFeedbackMessage
-import me.thenano.yamibo.yamibo_app.profile.sign.shouldEmitSignStatusChanged
 import me.thenano.yamibo.yamibo_app.profile.support.ISupportAppDevelopmentScreen
 import me.thenano.yamibo.yamibo_app.repository.SignRepository
+import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadStatus
-import me.thenano.yamibo.yamibo_app.repository.settings.SignInMode
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 
 internal fun shouldShowDownloadBadge(queue: List<DownloadQueueEntry>): Boolean =
     queue.any { entry -> entry.status == DownloadStatus.Queued || entry.status == DownloadStatus.Downloading }
@@ -76,25 +72,24 @@ fun ProfilePage(
     hasNewMessage: Boolean = false,
     onNewMessageStatusChange: (Boolean) -> Unit = {},
 ) {
-    val errorMessages = LocalForumErrorMessageResolver.current
     val authRepository = LocalAuthRepository.current
+    val feedback = LocalAppFeedbackController.current
+    val errors = LocalForumErrorMessageResolver.current
     val downloadRepository = LocalDownloadRepository.current
     val signRepository = LocalSignRepository.current
-    val appSettingsRepository = LocalAppSettingsRepository.current
     val navigator = LocalNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val colors = colors
-    val feedbackController = LocalAppFeedbackController.current
     val hasDownloadBadge by remember(downloadRepository) {
         downloadRepository.queue
             .map(::shouldShowDownloadBadge)
             .distinctUntilChanged()
     }.collectAsState(false)
 
-    var userInfo by remember { mutableStateOf(authRepository.currentUser()) }
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    var userInfo by remember(accountRevision) { mutableStateOf(authRepository.currentUser()) }
     var isLoading by remember { mutableStateOf(false) }
     var signRefreshKey by remember { mutableIntStateOf(0) }
-    var isSigning by remember { mutableStateOf(false) }
     var signButtonTitle by remember {
         mutableStateOf(
             if (userInfo == null) {
@@ -106,10 +101,6 @@ fun ProfilePage(
     }
 
     fun refreshSignStatus() {
-        if (isSigning) {
-            signButtonTitle = i18n("正在簽到...")
-            return
-        }
         if (userInfo == null) {
             signButtonTitle = i18n("點擊簽到")
             return
@@ -149,10 +140,14 @@ fun ProfilePage(
                 onRefresh = {
                     coroutineScope.launch {
                         isLoading = true
-                        authRepository.fetchStatus()
-                        userInfo = authRepository.currentUser()
-                        signRefreshKey += 1
-                        isLoading = false
+                        try {
+                            val status = authRepository.fetchStatus()
+                            userInfo = authRepository.currentUser()
+                            signRefreshKey += 1
+                            if (status !is YamiboResult.Success) feedback.post(errors.resolve(status))
+                        } finally {
+                            isLoading = false
+                        }
                     }
                 },
                 onLogout = {
@@ -168,94 +163,11 @@ fun ProfilePage(
             )
             Spacer(Modifier.height(8.dp))
 
-            SignEntryCard(
+            EntryCard(
                 title = signButtonTitle,
-                onSignClick = {
-                    if (userInfo == null) {
-                        return@SignEntryCard
-                    }
-                    when (appSettingsRepository.signInMode.getValue()) {
-                        SignInMode.FULL_MANUAL -> {
-                            navigator.navigate(
-                                ISignWebView(
-                                    semiAutomatic = false,
-                                    onResultObserved = {
-                                        coroutineScope.launch {
-                                            isSigning = true
-                                            signButtonTitle = i18n("正在簽到...")
-                                            authRepository.syncCookieFromWebView()
-                                            signRepository.markTodaySigned()
-                                            AppEventBus.emit(SignStatusChangedEvent)
-                                            when (signRepository.fetchPageInfo()) {
-                                                is YamiboResult.Success -> {
-                                                    signRefreshKey += 1
-                                                    refreshSignStatus()
-                                                }
-
-                                                else -> Unit
-                                            }
-                                            isSigning = false
-                                            refreshSignStatus()
-                                        }
-                                    }
-                                )
-                            )
-                        }
-
-                        SignInMode.SEMI_AUTOMATIC -> {
-                            isSigning = true
-                            signButtonTitle = i18n("正在簽到...")
-                            val allowRepair = appSettingsRepository.signInAllowRepair.getValue()
-                            navigator.navigate(
-                                ISignWebView(
-                                    semiAutomatic = true,
-                                    onCfCleared = {
-                                        coroutineScope.launch {
-                                            val result = signRepository.runAutoSign(allowRepair)
-                                            val snackbarMessage = when (result) {
-                                                is YamiboResult.Success -> {
-                                                    signRefreshKey += 1
-                                                    result.value.message
-                                                }
-
-                                                else -> errorMessages.resolve(result.signActionFeedbackMessage())
-                                            }
-                                            if (shouldEmitSignStatusChanged(result)) {
-                                                AppEventBus.emit(SignStatusChangedEvent)
-                                            }
-                                            isSigning = false
-                                            refreshSignStatus()
-                                            feedbackController.post(snackbarMessage)
-                                        }
-                                    },
-                                    onMaintenanceObserved = {
-                                        coroutineScope.launch {
-                                            isSigning = false
-                                            refreshSignStatus()
-                                            feedbackController.post(i18n("百合會維護中...現在不是簽到的好時機呢"))
-                                        }
-                                    },
-                                    onLoadFailed = { reason ->
-                                        coroutineScope.launch {
-                                            isSigning = false
-                                            refreshSignStatus()
-                                            feedbackController.post(i18n("簽到頁載入失敗：{}", reason))
-                                        }
-                                    },
-                                )
-                            )
-                        }
-                    }
-                },
-                onInfoClick = {
-                    navigator.navigate(
-                        ISignInfoScreen(
-                            onInfoLoaded = {
-                                signRefreshKey += 1
-                            }
-                        )
-                    )
-                },
+                icon = YamiboIcons.EditOrSign,
+                enabled = userInfo != null,
+                onClick = { navigator.navigate(ISignWebView()) },
             )
 
             EntryCard(
@@ -334,75 +246,6 @@ fun ProfilePage(
             Spacer(Modifier.height(24.dp))
         }
 
-    }
-}
-
-@Composable
-private fun SignEntryCard(
-    title: String,
-    onSignClick: () -> Unit,
-    onInfoClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(2.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.creamSurface)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(0.85f)
-                    .profilePressScaleClickable(pressedScale = 0.98f, onClick = onSignClick)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = YamiboIcons.EditOrSign,
-                    contentDescription = i18n("每日簽到"),
-                    tint = colors.brownPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.size(16.dp))
-                Column {
-                    Text(
-                        text = title,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textDark
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(0.15f)
-                    .fillMaxHeight()
-                    .profilePressScaleClickable(pressedScale = 0.92f, onClick = onInfoClick)
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                VerticalDivider(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .height(24.dp)
-                        .padding(start = 10.dp),
-                    color = colors.brownLight.copy(alpha = 0.35f),
-                    thickness = 1.dp,
-                )
-                Icon(
-                    imageVector = YamiboIcons.SignStatistics,
-                    contentDescription = i18n("簽到資訊"),
-                    tint = colors.brownPrimary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
     }
 }
 

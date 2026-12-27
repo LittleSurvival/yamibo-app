@@ -12,19 +12,22 @@ import me.thenano.yamibo.yamibo_app.ReaderFloorPageQueries
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
+import me.thenano.yamibo.yamibo_app.repository.servernotice.loginRequired
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.time.Duration.Companion.hours
 
-private val guestReaderScope = "".encodeUtf8().sha256().hex()
+// Partition both serialized pages and their floor index from the 1.x HTML-derived cache.
+private fun accessDigest(value: String) = "sdk2:$value".encodeUtf8().sha256().hex()
+private val guestReaderScope = accessDigest("")
 
 fun readerAccessScope(header: String): String {
     if (header.isBlank()) return guestReaderScope
     val credentials = parseCookieStringToMap(header)
         .filterKeys { it == AuthRepository.AUTH_COOKIE_KEY || it == AuthRepository.SALT_KEY_COOKIE_KEY || "fidpw" in it }
     if (credentials.isEmpty()) return guestReaderScope
-    return credentials.entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" }.encodeUtf8().sha256().hex()
+    return accessDigest(credentials.entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" })
 }
 
 private fun threadPagePrefix(tid: ThreadId): String = "${tid.value}_"
@@ -61,21 +64,24 @@ internal class ThreadPageReads(factory: DiskCacheFactory, private val cookies: C
         "${threadPagePrefix(tid)}${page}_${author?.value ?: "all"}_$scope"
 
     suspend fun fetch(
-        tid: ThreadId, author: UserId?, page: Int, reverse: Boolean,
+        tid: ThreadId, author: UserId?, page: Int, reverse: Boolean, openerOnly: Boolean,
         request: suspend (String) -> YamiboResult<ThreadPage>,
     ): YamiboResult<ThreadPage> = withContext(Dispatchers.Default) {
         val session = cookies.load().orEmpty()
         val scope = readerAccessScope(session)
         val key = key(tid, author, page, scope)
-        pending.read("${key}_${reverse}") {
+        pending.read("${key}_${reverse}_$openerOnly") {
             val result = request(session).validatedThreadPage(tid, page = page, authorId = author)
             val currentSession = cookies.load().orEmpty()
-            if (currentSession != session && readerAccessScope(currentSession) != scope) return@read YamiboResult.NotLoggedIn
+            if (currentSession != session && readerAccessScope(currentSession) != scope) return@read loginRequired()
             if (result is YamiboResult.Success) {
                 val value = result.value
-                if (!reverse) store(tid, author, page, scope, value)
-                val firstAuthor = value.posts.firstOrNull { it.floor == 1 }?.author?.uid?.takeIf { it.value > 0 }
-                threadForums.remember(scope, tid, ThreadForumInfo(value.thread.forum.fid, firstAuthor, value.thread.title))
+                // A catalog entry may only provide a tid. Reader mode then discovers the OP
+                // and its result must never be stored as an unfiltered discussion page.
+                if (!reverse) store(tid, value.pagination.authorId, page, scope, value)
+                val thread = value.thread
+                val authorId = thread.author.uid.takeIf { it.value > 0 && thread.author.anonymous != true }
+                threadForums.remember(scope, tid, ThreadForumInfo(thread.fid, authorId, thread.title))
             }
             result
         }
@@ -110,7 +116,9 @@ internal class ThreadPageReads(factory: DiskCacheFactory, private val cookies: C
     }
 
     fun set(tid: ThreadId, author: UserId?, page: Int, value: ThreadPage) {
-        if (value.isValidThreadPage(tid, page = page, authorId = author)) {
+        if (value.pagination.orderType == 0 && value.pagination.authorId == author &&
+            value.isValidThreadPage(tid, page = page, authorId = author)
+        ) {
             store(tid, author, page, readerAccessScope(cookies.load().orEmpty()), value)
         }
     }

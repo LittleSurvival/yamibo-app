@@ -2,13 +2,13 @@ package me.thenano.yamibo.yamibo_app.repository
 
 import android.webkit.CookieManager
 import io.github.littlesurvival.YamiboClient
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ProfilePage
+import kotlin.coroutines.resume
+import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.thenano.yamibo.yamibo_app.i18n.i18n
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
@@ -16,8 +16,7 @@ import me.thenano.yamibo.yamibo_app.util.auth.completeAuthenticationCookies
 import me.thenano.yamibo.yamibo_app.util.auth.loginDetectInterval
 import me.thenano.yamibo.yamibo_app.util.auth.loginTimeout
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
-import kotlin.coroutines.resume
-import kotlin.time.Duration
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 
 class AndroidAuthRepository(
     override val cookieStore: CookieStore,
@@ -25,40 +24,11 @@ class AndroidAuthRepository(
     override val yamiboClient: YamiboClient,
     private val forumFavoriteStore: ForumFavoriteStore? = null,
 ) : AuthRepository {
-    override suspend fun isLoggedIn(): Boolean {
-        return completeAuthenticationCookies(cookieStore.load()).isNotEmpty()
-    }
-
     override suspend fun fetchStatus(): YamiboResult<Boolean> {
-        if (!isLoggedIn()) return YamiboResult.Failure(i18n("查無登入資料，請重新登入"))
-
-        yamiboClient.setCookie(cookieStore.load() ?: "")
-        when (val profileResult = yamiboClient.fetchProfileInfo()) {
-            is YamiboResult.Success -> {
-                userStore.save(profileResult.value)
-                return YamiboResult.Success(true)
-            }
-
-            is YamiboResult.NotLoggedIn -> {
-                logOut()
-                return YamiboResult.Failure(i18n("登入資訊過期，請重新登入"))
-            }
-
-            is YamiboResult.Maintenance -> {
-                return YamiboResult.Failure(i18n("伺服器正在維護中"))
-            }
-
-            is YamiboResult.Failure -> {
-                if (isForum524Failure(profileResult.reason)) return profileResult
-                return YamiboResult.Failure(i18n("獲取用戶資料失敗: {}", profileResult.reason))
-            }
-
-            is YamiboResult.NoPermission -> {
-                return YamiboResult.Failure(i18n("獲取用戶資料失敗: {}", profileResult.reason))
-            }
-
-            is YamiboResult.WafChallenge -> return profileResult
-        }
+        val session = cookieStore.load().orEmpty()
+        if (completeAuthenticationCookies(session).isEmpty()) return YamiboResult.Failure(i18n("查無登入資料，請重新登入"))
+        yamiboClient.setNativeCookies(session)
+        return refreshSignedInProfile(session)
     }
 
     override suspend fun startLoginDetect(onSuccess: suspend () -> Unit, onTimeOut: () -> Unit) {
@@ -86,7 +56,7 @@ class AndroidAuthRepository(
 
         val persistentNames = completeAuthenticationCookies(cookieHeader).keys
         val manager = CookieManager.getInstance()
-        val url = YamiboRoute.Domain.build()
+        val url = YAMIBO_SITE
         var remaining = cookies.size
         cookies.forEach { (name, value) ->
             manager.setCookie(
@@ -104,26 +74,22 @@ class AndroidAuthRepository(
 
     override fun syncCookieFromWebView() {
         val manager = CookieManager.getInstance()
-        val url = YamiboRoute.Domain.build()
+        val url = YAMIBO_SITE
         val cookie = manager.getCookie(url) ?: return
         cookieStore.save(cookie)
-        yamiboClient.setCookie(cookie, importNox = true)
+        yamiboClient.setNativeCookies(cookie, importNox = true)
         completeAuthenticationCookies(cookie).forEach { (name, value) ->
             manager.setCookie(url, cookieDirective(name, value, persist = true))
         }
         manager.flush()
     }
 
-    override fun currentUser(): ProfilePage? {
-        return userStore.load()
-    }
-
     override suspend fun logOut() {
         yamiboClient.clearCookies(clearNox = false)
-        cookieStore.clear()
         userStore.clear()
+        cookieStore.clear()
         forumFavoriteStore?.clear()
-        CookieManager.getInstance().clearAllExceptNox(YamiboRoute.Domain.build())
+        CookieManager.getInstance().clearAllExceptNox(YAMIBO_SITE)
     }
 
     private suspend fun CookieManager.clearAllExceptNox(url: String) {

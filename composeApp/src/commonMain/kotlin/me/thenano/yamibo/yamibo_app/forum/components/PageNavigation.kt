@@ -17,15 +17,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import io.github.littlesurvival.dto.model.PageNav
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
 /** Page Navigation bar with prev/next and popup page picker */
 @Composable
-fun PageNavigation(pageNav: PageNav, onPageChange: (Int) -> Unit) {
+fun PageNavigation(
+    current: Int,
+    total: Int,
+    hasMore: Boolean = current < total,
+    onPageChange: (Int) -> Unit,
+) {
     val colors = YamiboTheme.colors
-    val current = pageNav.currentPage ?: 1
-    val total = pageNav.totalPages ?: 1
     var showPagePicker by remember { mutableStateOf(false) }
 
     Column(
@@ -39,7 +41,7 @@ fun PageNavigation(pageNav: PageNav, onPageChange: (Int) -> Unit) {
             /** prev button */
             PageButton(
                 text = i18n("上一頁"),
-                enabled = pageNav.prevUrl != null,
+                enabled = current > 1,
                 onClick = { if (current > 1) onPageChange(current - 1) }
             )
 
@@ -61,7 +63,7 @@ fun PageNavigation(pageNav: PageNav, onPageChange: (Int) -> Unit) {
             /** next button */
             PageButton(
                 text = i18n("下一頁"),
-                enabled = pageNav.nextUrl != null,
+                enabled = hasMore && current < total,
                 onClick = { if (current < total) onPageChange(current + 1) }
             )
         }
