@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.profile.settings.access.IBackgroundAccessSetupScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IBackupSettingsScreen
@@ -42,6 +43,7 @@ internal fun SettingsScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .centeredFeed()
                 .verticalScroll(rememberScrollState()),
         ) {
             SettingsItem(

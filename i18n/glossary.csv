@@ -117,6 +117,15 @@ English,English,English,English
 單頁(左至右),Single page (left to right),單頁(左至右),单页（左至右）
 單頁(右至左),Single page (right to left),單頁(右至左),单页（右至左）
 單頁(上至下),Single page (top to bottom),單頁(上至下),单页（上至下）
+雙頁(左至右),Double page (left to right),雙頁(左至右),双页（左至右）
+雙頁(右至左),Double page (right to left),雙頁(右至左),双页（右至左）
+第一頁單獨顯示,Show first page alone,第一頁單獨顯示,第一页单独显示
+主導覽列,Main navigation,主導覽列,主导航栏
+自動,Automatic,自動,自动
+底欄,Bottom bar,底欄,底栏
+側邊欄,Sidebar,側邊欄,侧边栏
+自動模式會在寬螢幕顯示側邊欄。窄螢幕一律使用底欄。,Automatic mode shows the sidebar on wide screens. Narrow screens always use the bottom bar.,自動模式會在寬螢幕顯示側邊欄。窄螢幕一律使用底欄。,自动模式会在宽屏幕显示侧边栏。窄屏幕一律使用底栏。
+未登入,Not signed in,未登入,未登录
 邊緣式,Edge style,邊緣式,边缘式
 Kindle式,Kindle style,Kindle式,Kindle式
 L式,L shaped,L式,L式

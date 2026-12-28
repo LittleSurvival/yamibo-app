@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.profile.settings.bound
 
+import me.thenano.yamibo.yamibo_app.components.theme.ensureContrastOn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,6 +52,15 @@ fun ThreadReaderReverseTouchZonesSetting() {
 }
 
 @Composable
+internal fun MangaFirstPageAloneSetting(dark: Boolean = false) {
+    val setting = LocalMangaReaderSettingsRepository.current.firstPageAlone
+    ReaderToggleSetting(
+        enabled = setting.state(), dark = dark, label = i18n("第一頁單獨顯示"),
+        onEnabledChange = { setting.setValue(it) },
+    )
+}
+
+@Composable
 internal fun MangaChapterSeparatorsSetting(dark: Boolean = false) {
     val setting = LocalMangaReaderSettingsRepository.current.chapterSeparators
     ReaderToggleSetting(
@@ -67,6 +77,7 @@ private fun ReaderToggleSetting(
     onEnabledChange: (Boolean) -> Unit,
 ) {
     val colors = YamiboTheme.colors
+    val accent = if (dark) colors.brownPrimary.ensureContrastOn(colors.brownDeep, 4.5) else colors.brownPrimary
     val textColor = if (dark) Color.White.copy(alpha = 0.8f) else colors.textDark
 
     Row(
@@ -92,8 +103,8 @@ private fun ReaderToggleSetting(
             checked = enabled,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = if (dark) colors.brownPrimary else colors.brownDeep,
-                checkedTrackColor = colors.brownPrimary.copy(alpha = 0.5f),
+                checkedThumbColor = if (dark) accent else colors.brownDeep,
+                checkedTrackColor = accent.copy(alpha = 0.5f),
                 uncheckedThumbColor = if (dark) Color.White.copy(alpha = 0.65f) else colors.textDark.copy(alpha = 0.5f),
                 uncheckedTrackColor = if (dark) Color.White.copy(alpha = 0.2f) else colors.brownLight.copy(alpha = 0.3f),
             ),

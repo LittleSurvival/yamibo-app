@@ -52,7 +52,11 @@ import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.LocalForumRepository
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboDetailedErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.shimmer
+import me.thenano.yamibo.yamibo_app.components.layout.LocalMainSidebarVisible
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboHomeTopBar
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabIconAction
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.event.AppEventBus
 import me.thenano.yamibo.yamibo_app.event.events.LoginSuccessEvent
@@ -298,7 +302,7 @@ private fun HomeSwiper(images: List<SwiperImages>) {
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .centeredFeed()
             .padding(horizontal = 12.dp)
             .padding(top = 10.dp, bottom = 6.dp),
     ) {
@@ -389,6 +393,16 @@ private fun HomeSwiper(images: List<SwiperImages>) {
 /** Header Banner */
 @Composable
 private fun HomeHeader(onSearch: () -> Unit) {
+    if (LocalMainSidebarVisible.current) {
+        YamiboMainTabTopBar(title = i18n("首頁")) {
+            YamiboMainTabIconAction(
+                icon = YamiboIcons.Search,
+                contentDescription = i18n("搜尋"),
+                onClick = onSearch,
+            )
+        }
+        return
+    }
     YamiboHomeTopBar(
         logo = {
             Image(
@@ -416,7 +430,7 @@ private fun CategorySection(category: ForumCategory, initialExpanded: Boolean = 
     val colors = YamiboTheme.colors
     var expanded by rememberSaveable { mutableStateOf(initialExpanded) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.centeredFeed()) {
         /** category header bar */
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -577,7 +591,7 @@ private fun LoadingSkeleton() {
     val colors = YamiboTheme.colors
     val shimmerColor = colors.brownLight
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().centeredFeed()) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val shimmerAnim = rememberInfiniteTransition(label = "shimmer")
         val shimmerX = shimmerAnim.animateFloat(

@@ -36,6 +36,7 @@ import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboLoadingContent
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabIconAction
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
 import me.thenano.yamibo.yamibo_app.i18n.i18n
@@ -338,6 +339,7 @@ fun UpdatesScreen() {
             modifier = Modifier
                 .padding(paddingValues)
                 .fillMaxSize()
+                .centeredFeed()
                 .background(colors.creamBackground),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {

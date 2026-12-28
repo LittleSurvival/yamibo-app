@@ -70,8 +70,8 @@ internal fun InterstitialCard(prevTitle: String?, nextTitle: String?, isEnd: Boo
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     val arrow = when (readingMode) {
-                        ReadingMode.SINGLE_LTR -> "◀"
-                        ReadingMode.SINGLE_RTL -> "▶"
+                        ReadingMode.SINGLE_LTR, ReadingMode.DOUBLE_LTR -> "◀"
+                        ReadingMode.SINGLE_RTL, ReadingMode.DOUBLE_RTL -> "▶"
                         else -> "▲"
                     }
                     Text(arrow, color = Color.White.copy(alpha = 0.4f), fontSize = 24.sp)
@@ -104,8 +104,8 @@ internal fun InterstitialCard(prevTitle: String?, nextTitle: String?, isEnd: Boo
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     val arrow = when (readingMode) {
-                        ReadingMode.SINGLE_LTR -> "▶"
-                        ReadingMode.SINGLE_RTL -> "◀"
+                        ReadingMode.SINGLE_LTR, ReadingMode.DOUBLE_LTR -> "▶"
+                        ReadingMode.SINGLE_RTL, ReadingMode.DOUBLE_RTL -> "◀"
                         else -> "▼"
                     }
                     Text(arrow, color = Color.White.copy(alpha = 0.4f), fontSize = 24.sp)

@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.storage.YamiboStorageUsageOverview
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.core.cache.CacheStorageBreakdown
@@ -84,6 +85,7 @@ internal fun SettingsCategoryScreen(category: String) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .centeredFeed()
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {
@@ -133,6 +135,24 @@ private fun AppearanceContent(feedbackController: AppFeedbackController) {
         currentScheme = themeScheme,
         onModeChange = { appSettingsRepo.themeMode.setValue(it) },
         onSchemeChange = { appSettingsRepo.themeScheme.setValue(it) },
+    )
+
+    Spacer(Modifier.height(24.dp))
+    SectionLabel(i18n("主導覽列"))
+    SettingsChipRow(
+        options = listOf(
+            MainNavigationMode.AUTO to i18n("自動"),
+            MainNavigationMode.BOTTOM to i18n("底欄"),
+            MainNavigationMode.SIDEBAR to i18n("側邊欄"),
+        ),
+        selectedValue = appSettingsRepo.mainNavigationMode.state(),
+        onSelect = { appSettingsRepo.mainNavigationMode.setValue(it) },
+    )
+    Text(
+        text = i18n("自動模式會在寬螢幕顯示側邊欄。窄螢幕一律使用底欄。"),
+        color = YamiboTheme.colors.textDark,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 8.dp),
     )
 
     Spacer(Modifier.height(24.dp))
