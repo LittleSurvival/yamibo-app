@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.Post
-import io.github.littlesurvival.dto.model.Viewer
+import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
@@ -47,6 +47,7 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.CommentBanner
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.ReaderBottomBar
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.ReaderFloatButtons
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostRenderer
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostEditor
 import me.thenano.yamibo.yamibo_app.util.shareText
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -95,10 +96,8 @@ internal fun CommentReaderScreen(
     var isCommentComplete by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
 
-    /** Current page in the full-view thread where we last fetched */
-    var currentFullPage by remember(tid) { mutableIntStateOf(1) }
-    var viewer by remember(tid) { mutableStateOf<Viewer?>(null) }
-    var canReply by remember(tid) { mutableStateOf(false) }
+    var chapterPage by remember(tid, oPostId) { mutableStateOf<ThreadPage?>(null) }
+    val currentFullPage = chapterPage?.pagination?.page ?: 1
     val commentIndex = remember(tid, authorId) { ChapterCommentIndex(tid, authorId) }
     val scanMutex = remember(tid, authorId) { Mutex() }
     var useCachedPages by remember(tid, authorId) { mutableStateOf(true) }
@@ -127,23 +126,29 @@ internal fun CommentReaderScreen(
         state = CommentState.Success
     }
 
-    suspend fun reloadComments(refresh: Boolean = false) = scanMutex.withLock {
-        // Refresh invalidates derived attribution, while valid full pages remain
-        // available for offline use. A malformed response never becomes an empty list.
-        when (val result = threadRepository.fetchFindPost(tid, oPostId).validatedThreadPage(tid, oPostId)) {
+    suspend fun reloadComments(refresh: Boolean = false, edited: PostId? = null) = scanMutex.withLock {
+        val target = edited ?: oPostId
+        when (val result = threadRepository.fetchFindPost(tid, target).validatedThreadPage(tid, target)) {
             is YamiboResult.Success -> {
-                commentIndex.clear()
+                // Refresh just the edited page so earlier scans and the current position survive.
+                if (edited == null) {
+                    commentIndex.clear()
+                    useCachedPages = !refresh
+                }
+                if (edited == null || result.value.pagination.page == currentFullPage) chapterPage = result.value
                 withContext(Dispatchers.Default) { commentIndex.addPage(result.value) }
-                useCachedPages = !refresh
-                currentFullPage = result.value.pagination.page
-                viewer = result.value.viewer
-                canReply = result.value.permissions.canReplyThread
-                threadRepository.setCachedThread(tid, null, currentFullPage, result.value)
+                threadRepository.setCachedThread(tid, null, result.value.pagination.page, result.value)
                 publishComments()
             }
-            else -> state = CommentState.Error(i18n(errorMessages.resolve(result)))
+            else -> {
+                val reason = i18n(errorMessages.resolve(result))
+                if (edited == null) state = CommentState.Error(reason)
+                else feedbackController.post(i18n("刷新失敗: {}", reason))
+            }
         }
     }
+
+    val handleEdit = rememberPostEditor(chapterPage) { reloadComments(edited = it) }
 
     suspend fun loadNextCommentPage() = scanMutex.withLock {
         val next = commentIndex.nextPage() ?: return@withLock
@@ -248,7 +253,8 @@ internal fun CommentReaderScreen(
                             ) { index, post ->
                                 PostRenderer(
                                     post = post,
-                                    viewer = viewer,
+                                    viewer = chapterPage?.viewer,
+                                    onEdit = handleEdit,
                                     threadTitle = postTitle,
                                     linkContext = htmlLinkContext,
                                     onLoadRateOptions = { threadRepository.fetchRatePopoutPage(tid, post.pid) },
@@ -365,7 +371,7 @@ internal fun CommentReaderScreen(
             ReaderBottomBar(
                 visible = true,
                 isFavorited = false,
-                onReply = if (canReply) ({ handleReply(null) }) else null,
+                onReply = if (chapterPage?.permissions?.canReplyThread == true) ({ handleReply(null) }) else null,
                 onFavorite = {
                     scope.launch {
                         feedbackController.post(i18n("收藏功能開發中"))

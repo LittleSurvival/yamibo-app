@@ -956,6 +956,19 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 已讀,Read,已讀,已读
 你們已經是好友,You are already friends,你們已經是好友,你们已经是好友
 已達好友人數上限,Friend limit reached,已達好友人數上限,已达好友人数上限
+好友申請已送出，等待對方回覆,Friend request sent. Waiting for a response.,好友申請已送出，等待對方回覆,好友申请已发送，等待对方回复
+已成為好友,You are now friends,已成為好友,已成为好友
+好友狀態已更新,Friendship status updated,好友狀態已更新,好友状态已更新
+目前無法加為好友,You can't add this person right now.,目前無法加為好友,目前无法加为好友
+已收到對方的好友申請，目前無法接受,You can't accept this friend request right now.,已收到對方的好友申請，目前無法接受,已收到对方的好友申请，目前无法接受
+對方已向你送出好友申請,This person sent you a friend request.,對方已向你送出好友申請,对方已向你发送好友申请
+好友分組,Friend group,好友分組,好友分组
+好友分組　{},Friend group · {},好友分組　{},好友分组　{}
+附言（選填，最多 10 個字）,Optional note (up to 10 characters),附言（選填，最多 10 個字）,附言（选填，最多 10 个字）
+送出好友申請,Send friend request,送出好友申請,发送好友申请
+接受申請,Accept request,接受申請,接受申请
+登入帳號已變更，請重新整理,The signed-in account changed. Please refresh.,登入帳號已變更，請重新整理,登录账号已变更，请刷新
+編輯帖子,Edit post,編輯帖子,编辑帖子
 請求參數無效,Invalid request parameters,請求參數無效,请求参数无效
 單選投票 · {} 人參與,Single choice · {} voters,單選投票 · {} 人參與,单选投票 · {} 人参与
 多選投票 · 最多 {} 項 · {} 人參與,Multiple choice · Up to {} options · {} voters,多選投票 · 最多 {} 項 · {} 人參與,多选投票 · 最多 {} 项 · {} 人参与

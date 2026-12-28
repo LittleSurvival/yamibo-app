@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +30,29 @@ internal fun afterKeyboardDismiss(action: () -> Unit = {}): () -> Unit {
         keyboard?.hide()
         action()
     }
+}
+
+@Composable
+internal fun yamiboMessageFieldColors() = with(YamiboTheme.colors) {
+    OutlinedTextFieldDefaults.colors(
+        focusedTextColor = textOnSurface,
+        unfocusedTextColor = textOnSurface,
+        disabledTextColor = textOnSurface.copy(alpha = 0.38f),
+        cursorColor = brownDeep,
+        selectionColors = TextSelectionColors(
+            handleColor = brownDeep,
+            backgroundColor = brownPrimary.copy(alpha = 0.25f),
+        ),
+        focusedBorderColor = brownDeep,
+        unfocusedBorderColor = brownPrimary.copy(alpha = 0.35f),
+        disabledBorderColor = brownPrimary.copy(alpha = 0.12f),
+        focusedPlaceholderColor = textOnSurface.copy(alpha = 0.6f),
+        unfocusedPlaceholderColor = textOnSurface.copy(alpha = 0.6f),
+        disabledPlaceholderColor = textOnSurface.copy(alpha = 0.38f),
+        focusedContainerColor = creamSurface,
+        unfocusedContainerColor = creamSurface,
+        disabledContainerColor = creamSurface,
+    )
 }
 
 /**
@@ -78,25 +101,7 @@ fun YamiboMessageInputBar(
                 placeholder = { Text(placeholder, fontSize = 14.sp) },
                 maxLines = 4,
                 singleLine = false,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = colors.textOnSurface,
-                    unfocusedTextColor = colors.textOnSurface,
-                    disabledTextColor = colors.textOnSurface.copy(alpha = 0.38f),
-                    cursorColor = colors.brownDeep,
-                    selectionColors = TextSelectionColors(
-                        handleColor = colors.brownDeep,
-                        backgroundColor = colors.brownPrimary.copy(alpha = 0.25f),
-                    ),
-                    focusedBorderColor = colors.brownDeep,
-                    unfocusedBorderColor = colors.brownPrimary.copy(alpha = 0.35f),
-                    disabledBorderColor = colors.brownPrimary.copy(alpha = 0.12f),
-                    focusedPlaceholderColor = colors.textOnSurface.copy(alpha = 0.6f),
-                    unfocusedPlaceholderColor = colors.textOnSurface.copy(alpha = 0.6f),
-                    disabledPlaceholderColor = colors.textOnSurface.copy(alpha = 0.38f),
-                    focusedContainerColor = colors.creamSurface,
-                    unfocusedContainerColor = colors.creamSurface,
-                    disabledContainerColor = colors.creamSurface,
-                ),
+                colors = yamiboMessageFieldColors(),
             )
             YamiboPrimaryButton(
                 text = sendText,

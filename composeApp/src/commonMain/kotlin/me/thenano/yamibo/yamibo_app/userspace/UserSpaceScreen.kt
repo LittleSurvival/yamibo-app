@@ -25,12 +25,8 @@ import io.github.littlesurvival.dto.page.UserSpaceFriendPage
 import io.github.littlesurvival.dto.page.UserSpaceThreadPage
 import io.github.littlesurvival.dto.query.BlogOrder
 import io.github.littlesurvival.dto.query.FriendView
-import io.github.littlesurvival.dto.response.AddFriendResponse
-import io.github.littlesurvival.dto.response.FriendGroup
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
@@ -43,7 +39,6 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
@@ -52,9 +47,9 @@ import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
-import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
+import me.thenano.yamibo.yamibo_app.userspace.components.AddFriendDialog
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
 enum class UserSpaceSubPage(val selfTitle: String, val otherTitle: String = selfTitle) {
@@ -127,8 +122,6 @@ private fun UserSpaceContent(
     val navigator = LocalNavigator.current
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
-    val feedbackController = LocalAppFeedbackController.current
-    val appTaskManager = LocalAppTaskManager.current
     val currentUser = authRepository.currentUser()
     val isSelf = userId == null || currentUser?.user?.uid?.value == userId.value
     val tabs = remember(isSelf, group) { tabsFor(group, isSelf) }
@@ -142,10 +135,6 @@ private fun UserSpaceContent(
     var isRefreshing by remember { mutableStateOf(false) }
     var viewAllBlogFilter by remember(userId, group) { mutableStateOf(BlogOrder.Latest) }
     var addFriendProfile by remember { mutableStateOf<ProfilePage?>(null) }
-    var addFriendForm by remember { mutableStateOf<AddFriendResponse?>(null) }
-    var addFriendError by remember { mutableStateOf<String?>(null) }
-    var isAddFriendLoading by remember { mutableStateOf(false) }
-    var isAddFriendSubmitting by remember { mutableStateOf(false) }
 
     suspend fun loadTab(tab: UserSpaceSubPage, page: Int, preferCache: Boolean = true) {
         val filter = viewAllBlogFilter
@@ -275,19 +264,7 @@ private fun UserSpaceContent(
                                 onOpenMessageCenter = { tab ->
                                     navigator.navigate(IMessageCenterScreen(initialTab = tab))
                                 },
-                                onAddFriend = { targetProfile ->
-                                    addFriendProfile = targetProfile
-                                    addFriendForm = null
-                                    addFriendError = null
-                                    isAddFriendLoading = true
-                                    scope.launch {
-                                        when (val result = repository.fetchAddFriendForm(targetProfile.user.uid)) {
-                                            is YamiboResult.Success -> addFriendForm = result.value
-                                            else -> addFriendError = i18n(errorMessages.resolve(result))
-                                        }
-                                        isAddFriendLoading = false
-                                    }
-                                },
+                                onAddFriend = { addFriendProfile = it },
                                 onPageChange = { page ->
                                     state = UserSpaceState.Loading
                                     scope.launch { loadTab(selectedTab, page) }
@@ -325,172 +302,22 @@ private fun UserSpaceContent(
         }
     }
 
-    val targetProfile = addFriendProfile
-    if (targetProfile != null) {
+    addFriendProfile?.let { target ->
         AddFriendDialog(
-            profile = targetProfile,
-            form = addFriendForm,
-            loading = isAddFriendLoading,
-            error = addFriendError,
-            submitting = isAddFriendSubmitting,
-            onDismiss = {
-                if (!isAddFriendSubmitting) {
-                    addFriendProfile = null
-                    addFriendForm = null
-                    addFriendError = null
-                }
-            },
-            onSubmit = { note, option ->
-                val formHash = authRepository.currentFormHash()
-                if (formHash == null) {
-                    feedbackController.post(i18n("登入狀態已失效，請重新登入"))
-                    return@AddFriendDialog
-                }
-                isAddFriendSubmitting = true
-                appTaskManager.launch(
-                    key = AppTaskKey("user-add-friend:${UserStore.accountRevision}:${targetProfile.user.uid.value}"),
-                ) {
-                    when (val result = repository.addFriend(targetProfile.user.uid, formHash, note, option.groupId)) {
-                        is YamiboResult.Success -> {
-                            repository.clearFriendPages()
-                            addFriendProfile = null
-                            addFriendForm = null
-                            addFriendError = null
-                            scope.launch {
-                                val refreshed = repository.fetchProfile(targetProfile.user.uid)
-                                if (refreshed is YamiboResult.Success && selectedTab == UserSpaceSubPage.Profile) {
-                                    profile = refreshed.value
-                                    state = UserSpaceState.Success(UserSpaceScreenContent.Profile(refreshed.value))
-                                }
-                            }
-                            feedbackController.post(
-                                result.value.message.takeIf { it.isNotBlank() } ?: i18n("好友請求已送出"),
-                                duration = AppFeedbackDuration.Short,
-                            )
-                        }
-                        else -> feedbackController.post(
-                            i18n("加為好友失敗：{}", i18n(errorMessages.resolve(result))),
-                            duration = AppFeedbackDuration.Short,
-                        )
+            profile = target,
+            onDismiss = { addFriendProfile = null },
+            onAdded = {
+                addFriendProfile = null
+                scope.launch {
+                    val refreshed = repository.fetchProfile(target.user.uid)
+                    if (refreshed is YamiboResult.Success && selectedTab == UserSpaceSubPage.Profile) {
+                        profile = refreshed.value
+                        state = UserSpaceState.Success(UserSpaceScreenContent.Profile(refreshed.value))
                     }
-                    isAddFriendSubmitting = false
                 }
             },
         )
     }
-}
-
-@Composable
-private fun AddFriendDialog(
-    profile: ProfilePage,
-    form: AddFriendResponse?,
-    loading: Boolean,
-    error: String?,
-    submitting: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (String, FriendGroup) -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    var note by remember(profile.user.uid) { mutableStateOf("") }
-    var selectedOption by remember(form) {
-        mutableStateOf(form?.friendGroups?.firstOrNull { it.groupId == 1 } ?: form?.friendGroups?.firstOrNull())
-    }
-    var menuExpanded by remember { mutableStateOf(false) }
-    val targetName = form?.target?.name?.takeIf { it.isNotBlank() } ?: profile.user.name
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.creamBackground,
-        confirmButton = {},
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                UserAvatar(form?.target?.avatarUrl ?: profile.user.avatarUrl, size = 132)
-                Spacer(Modifier.height(18.dp))
-                when {
-                    loading -> {
-                        CircularProgressIndicator(color = colors.brownPrimary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(i18n("正在載入好友申請表單"), color = colors.textDark, fontSize = 14.sp)
-                    }
-                    error != null -> {
-                        Text(error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
-                    }
-                    form != null && selectedOption != null -> {
-                        Text(
-                            text = i18n("添加 {} 為好友，附言:", targetName),
-                            color = colors.textDark,
-                            fontSize = 14.sp,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { if (it.length <= 10) note = it },
-                            enabled = !submitting,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = i18n("(附言為可選，{} 會看到這條附言，最多 10 個字)", targetName),
-                            color = colors.brownPrimary.copy(alpha = 0.65f),
-                            fontSize = 12.sp,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(i18n("分組:"), color = colors.textDark, fontSize = 14.sp)
-                            Box {
-                                TextButton(
-                                    enabled = !submitting,
-                                    onClick = { menuExpanded = true },
-                                ) {
-                                    Text(
-                                        selectedOption?.name.orEmpty(),
-                                        color = colors.textDark,
-                                        fontSize = 14.sp,
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                    containerColor = colors.creamSurface,
-                                ) {
-                                    form.friendGroups.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(option.name, color = colors.textDark) },
-                                            onClick = {
-                                                selectedOption = option
-                                                menuExpanded = false
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            enabled = !submitting,
-                            onClick = { selectedOption?.let { onSubmit(note, it) } },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.brownDeep),
-                            shape = RoundedCornerShape(4.dp),
-                        ) {
-                            if (submitting) {
-                                CircularProgressIndicator(color = colors.creamBackground, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                            } else {
-                                Text(i18n("確定"), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    else -> {
-                        Text(i18n("沒有可用的好友分組"), color = colors.textDark, fontSize = 14.sp)
-                    }
-                }
-            }
-        },
-    )
 }
 
 private fun tabsFor(group: UserSpaceSection, isSelf: Boolean): List<UserSpaceSubPage> = when (group) {

@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.FriendSubmitField
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
 import io.github.littlesurvival.dto.page.ProfilePage
@@ -17,6 +18,15 @@ import io.github.littlesurvival.dto.response.UnreadFlags
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
+
+/** A legacy form with no direction can only start a request, never accept one. */
+val AddFriendResponse.friendAction: FriendSubmitField?
+    get() = when {
+        isFriend || hasOutgoingRequest == true || !canSubmit -> null
+        hasIncomingRequest == true -> submitField?.takeIf { it == FriendSubmitField.Accept }
+        submitField == FriendSubmitField.Accept -> null
+        else -> FriendSubmitField.Request
+    }
 
 interface UserSpaceRepository {
     suspend fun fetchProfile(userId: UserId? = null): YamiboResult<ProfilePage>
@@ -36,7 +46,7 @@ interface UserSpaceRepository {
     suspend fun fetchPrivateMessages(page: Int = 1): YamiboResult<PrivateMessageListPage>
     suspend fun fetchAddFriendForm(userId: UserId): YamiboResult<AddFriendResponse>
     suspend fun addFriend(
-        userId: UserId,
+        form: AddFriendResponse,
         formHash: FormHash,
         note: String = "",
         groupId: Int = 1,
