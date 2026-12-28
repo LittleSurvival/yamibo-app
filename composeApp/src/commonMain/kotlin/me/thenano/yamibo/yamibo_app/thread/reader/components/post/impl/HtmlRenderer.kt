@@ -2,6 +2,8 @@ package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,13 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.takeOrElse
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlin.math.ceil
 import io.github.littlesurvival.dto.value.ThreadId
 import me.thenano.yamibo.yamibo_app.LocalFontRepository
 import me.thenano.yamibo.yamibo_app.components.font.getFontFamily
@@ -461,7 +465,38 @@ fun HtmlRenderer(
     )
 }
 
-private data class HtmlTextSettings(
+internal val tableCellHorizontalPadding = 5.dp
+internal val tableCellVerticalPadding = 6.dp
+internal val tableVerticalPadding = 6.dp
+
+internal fun tableFontSize(fontSize: Int): Int = (fontSize - 3).coerceAtLeast(10)
+
+/** Short columns stay compact. Keep wide columns readable and scroll the grid as a unit. */
+internal fun Density.tableColumnWidths(table: HtmlBlock.Table, fontSize: Int, availablePx: Int): IntArray {
+    val em = ceil(tableFontSize(fontSize).sp.toPx()).toInt()
+    val padding = tableCellHorizontalPadding.roundToPx() * 2
+    val widths = IntArray(table.columnLengths.size) { table.columnLengths[it].coerceIn(3, 16) * em + padding }
+    val total = widths.sum()
+    // Shrink long columns proportionally, leaving short labels and floor numbers legible.
+    // Carry the rounding remainder forward so a few pixels never steal a page swipe.
+    val minimum = 4 * em + padding
+    var shrinkable = widths.sumOf { (it - minimum).coerceAtLeast(0) }
+    var remaining = (total - availablePx).coerceAtMost(shrinkable)
+    for (i in widths.indices) {
+        val flex = (widths[i] - minimum).coerceAtLeast(0)
+        val adjustment = if (remaining > 0) {
+            (remaining.toLong() * flex / shrinkable).toInt()
+        } else {
+            remaining / (widths.size - i)
+        }
+        widths[i] -= adjustment
+        remaining -= adjustment
+        shrinkable -= flex
+    }
+    return widths
+}
+
+internal data class HtmlTextSettings(
     val fontSize: Int,
     val lineSpacing: Float,
     val defaultBold: Boolean,
@@ -469,6 +504,7 @@ private data class HtmlTextSettings(
     val firstLineIndent: Boolean,
     val firstLineIndentChars: Float,
     val fontFamily: FontFamily,
+    val textColor: Color? = null,
 ) {
     val fontWeight: FontWeight get() = if (defaultBold) FontWeight.Bold else FontWeight.Normal
     val fontStyle: FontStyle get() = if (defaultItalic) FontStyle.Italic else FontStyle.Normal
@@ -491,23 +527,11 @@ private fun readerFontFamily(repository: FontRepository, fontId: String): FontFa
 internal fun readerPostSettingsProvider(
     repository: NovelReaderSettingsRepository,
     contentWidthFraction: Float,
-    fontSize: Int,
-    lineSpacing: Float,
-    firstLineIndent: Boolean,
-    firstLineIndentChars: Float,
-    readerFontId: String,
+    textSettings: HtmlTextSettings,
 ): ProvidedValue<*> {
     val fontRepository = LocalFontRepository.current
     val width = rememberUpdatedState(contentWidthFraction)
-    val text = rememberUpdatedState(HtmlTextSettings(
-        fontSize = fontSize,
-        lineSpacing = lineSpacing,
-        defaultBold = repository.defaultBold.state(),
-        defaultItalic = repository.defaultItalic.state(),
-        firstLineIndent = firstLineIndent,
-        firstLineIndentChars = firstLineIndentChars,
-        fontFamily = readerFontFamily(fontRepository, readerFontId),
-    ))
+    val text = rememberUpdatedState(textSettings)
     // Only consumers of the changed state are invalidated when width or typography changes.
     val settings = remember(repository, fontRepository) {
         ReaderPostSettings(repository, fontRepository, width, text)
@@ -524,7 +548,7 @@ internal fun readerPostContentWidth(): Float {
 }
 
 @Composable
-private fun readerTextSettings(): HtmlTextSettings {
+internal fun readerTextSettings(): HtmlTextSettings {
     val settings = LocalNovelReaderSettingsRepository.current
     val fontRepository = LocalFontRepository.current
     val shared = LocalReaderPostSettings.current
@@ -767,15 +791,16 @@ private fun HtmlBlockRenderer(
             val displayBlock = remember(block, firstLineIndent, firstLineIndentChars) {
                 applyFirstLineIndent(block, firstLineIndent, firstLineIndentChars)
             }
-            val linkedAnnotatedString = remember(displayBlock.annotatedString, colors.htmlTextDark) {
-                applyThemedLinkStyle(displayBlock.annotatedString, colors.htmlTextDark)
+            val textColor = settings.textColor ?: colors.htmlTextDark
+            val linkedAnnotatedString = remember(displayBlock.annotatedString, textColor) {
+                applyThemedLinkStyle(displayBlock.annotatedString, textColor)
             }
             val readableText = adjustAnnotatedString(linkedAnnotatedString)
-            val adjustedAnnotatedString = remember(readableText, revealedSpoilerKeys, colors.htmlTextDark) {
+            val adjustedAnnotatedString = remember(readableText, revealedSpoilerKeys, textColor) {
                 applySpoilerAnnotations(
                     text = readableText,
                     revealedKeys = revealedSpoilerKeys,
-                    defaultTextColor = colors.htmlTextDark,
+                    defaultTextColor = textColor,
                 )
             }
             val lineHeight = remember(adjustedAnnotatedString, fontSize, lineSpacing, block.rubies.isNotEmpty()) {
@@ -802,72 +827,53 @@ private fun HtmlBlockRenderer(
                 .then(
                     if (layoutResult != null) {
                         Modifier.pointerInput(adjustedAnnotatedString, linkContext, hasLinks, hasSpoilers) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    // 1. Initial Pass: Intercept 'down' on links to disable global selection
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val down = event.changes.firstOrNull { it.changedToDown() }
-
-                                    if (down != null) {
-                                        val layout = layoutResult.value
-                                        if (layout != null) {
-                                            val offset = layout.getOffsetForPosition(down.position)
-                                            if (hasSpoilers) {
-                                                val spoiler = adjustedAnnotatedString
-                                                    .getStringAnnotations(SPOILER_ANNOTATION_TAG, offset, offset)
-                                                    .firstOrNull()
-                                                if (spoiler != null && spoiler.item !in revealedSpoilerKeys) {
-                                                    revealedSpoilerKeys = revealedSpoilerKeys + spoiler.item
-                                                }
-                                            }
-
-                                            val hasLink = hasLinks &&
-                                                adjustedAnnotatedString.getStringAnnotations("URL", offset, offset)
-                                                    .isNotEmpty()
-                                            if (hasLink) {
-                                                // Consume down in Initial pass -> Parents/Selection internal won't see it (prevents selection)
-                                                down.consume()
-
-                                                // 2. Manual detection for this specific link tap/long press
-                                                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-
-                                                // Manual wait for up or timeout
-                                                val upOrNull = withTimeoutOrNull(longPressTimeout) {
-                                                    waitForUpOrCancellation()
-                                                }
-
-                                                if (upOrNull == null) {
-                                                    val link =
-                                                        adjustedAnnotatedString.getStringAnnotations("URL", offset, offset)
-                                                            .firstOrNull()
-                                                    if (link != null) {
-                                                        val fullUrl = normalizeYamiboUrl(link.item)
-                                                        val linkText = adjustedAnnotatedString.substring(link.start, link.end)
-                                                        showLongPressMenu = LinkMenuState(
-                                                            url = fullUrl,
-                                                            linkText = linkText,
-                                                            canOpenInApp = looksLikeSupportedYamiboInAppLink(fullUrl),
-                                                        )
-                                                        // Consume all movement until release
-                                                        while (true) {
-                                                            val moveEvent = awaitPointerEvent()
-                                                            moveEvent.changes.forEach { it.consume() }
-                                                            if (moveEvent.changes.none { it.pressed }) break
-                                                        }
-                                                    }
-                                                } else {
-                                                    val link =
-                                                        adjustedAnnotatedString.getStringAnnotations("URL", offset, offset)
-                                                            .firstOrNull()
-                                                    if (link != null) {
-                                                        val fullUrl = normalizeYamiboUrl(link.item)
-                                                        if (looksLikeSupportedYamiboInAppLink(fullUrl)) {
-                                                            navigator.navigate(IInAppLinkResolvingScreen(fullUrl, linkContext))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                                val layout = layoutResult.value ?: return@awaitEachGesture
+                                // The caret can land just after the tapped glyph. Don't activate
+                                // the closest link when tapping the blank part of a wide cell.
+                                val caret = layout.getOffsetForPosition(down.position)
+                                fun hits(index: Int) = index in adjustedAnnotatedString.indices &&
+                                    index in layout.layoutInput.text.indices &&
+                                    layout.getBoundingBox(index).contains(down.position)
+                                val offset = when {
+                                    hits(caret) -> caret
+                                    hits(caret - 1) -> caret - 1
+                                    else -> return@awaitEachGesture
+                                }
+                                if (hasSpoilers) {
+                                    val spoiler = adjustedAnnotatedString
+                                        .getStringAnnotations(SPOILER_ANNOTATION_TAG, offset, offset + 1)
+                                        .firstOrNull()
+                                    if (spoiler != null && spoiler.item !in revealedSpoilerKeys) {
+                                        revealedSpoilerKeys = revealedSpoilerKeys + spoiler.item
+                                    }
+                                }
+                                val link = adjustedAnnotatedString.getStringAnnotations("URL", offset, offset + 1)
+                                    .firstOrNull() ?: return@awaitEachGesture
+                                // Claim the down before selection and reader taps. Skip its Main pass
+                                // so our own consumption cannot cancel the wait for the next event.
+                                down.consume()
+                                awaitPointerEvent(PointerEventPass.Main)
+                                val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    waitForUpOrCancellation()?.also { it.consume() } != null
+                                }
+                                if (tapped == false) return@awaitEachGesture // A scroll took over.
+                                val url = normalizeYamiboUrl(link.item)
+                                val inApp = looksLikeSupportedYamiboInAppLink(url)
+                                if (tapped == true && inApp) {
+                                    navigator.navigate(IInAppLinkResolvingScreen(url, linkContext))
+                                } else {
+                                    showLongPressMenu = LinkMenuState(
+                                        url = url,
+                                        linkText = adjustedAnnotatedString.substring(link.start, link.end),
+                                        canOpenInApp = inApp,
+                                    )
+                                    if (tapped == null) {
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            event.changes.forEach { it.consume() }
+                                        } while (event.changes.any { it.pressed })
                                     }
                                 }
                             }
@@ -892,7 +898,7 @@ private fun HtmlBlockRenderer(
                     fontFamily = settings.fontFamily,
                     fontSizeSp = fontSize.toFloat(),
                     lineHeightSp = lineHeight.value,
-                    textColor = colors.htmlTextDark,
+                    textColor = textColor,
                     fontWeight = settings.fontWeight,
                     fontStyle = settings.fontStyle,
                     modifier = textModifier,
@@ -902,7 +908,7 @@ private fun HtmlBlockRenderer(
                 Text(
                     text = adjustedAnnotatedString,
                     style = TextStyle(
-                        color = colors.htmlTextDark,
+                        color = textColor,
                         fontFamily = settings.fontFamily,
                         fontSize = fontSize.sp,
                         lineHeight = lineHeight,
@@ -1376,108 +1382,87 @@ private fun HtmlBlockRenderer(
         }
 
         is HtmlBlock.Table -> {
+            if (block.rows.isEmpty()) return
             val settings = textSettings ?: readerTextSettings()
-            val rows = block.rows
-            if (rows.isEmpty()) return
-
-            val maxCols = rows.maxOf { it.cells.size }
-
+            val cellSettings = settings.copy(fontSize = tableFontSize(settings.fontSize), firstLineIndent = false)
+            val headingSettings = cellSettings.copy(defaultBold = true, textColor = Color.White)
+            val boldSettings = cellSettings.copy(defaultBold = true)
+            val divider = colors.brownPrimary.copy(alpha = 0.2f)
             Card(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = tableVerticalPadding),
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.2f)),
+                border = BorderStroke(1.dp, divider),
                 colors = CardDefaults.cardColors(containerColor = colors.creamSurface),
             ) {
-                val scrollState = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState)
-                ) {
-                    Column {
-                        rows.forEachIndexed { rowIdx, row ->
-                            val isFirstRow = rowIdx == 0
-                            val isHeaderRow = isFirstRow && row.cells.any { it.isHeader }
-
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                for (colIdx in 0 until maxCols) {
-                                    val cell = row.cells.getOrNull(colIdx)
-                                    val cellBg = when {
-                                        isHeaderRow -> colors.brownDeep
-                                        rowIdx % 2 == 0 -> colors.creamSurface
-                                        else -> colors.creamBackground
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val density = LocalDensity.current
+                    val widths = remember(block.columnLengths, settings.fontSize, density, constraints.maxWidth) {
+                        density.tableColumnWidths(block, settings.fontSize, constraints.maxWidth)
+                    }
+                    val scroll = if (widths.sum() > constraints.maxWidth) {
+                        Modifier.horizontalScroll(rememberScrollState())
+                    } else Modifier
+                    // A single cell can be taller than a whole page. Only consume vertical
+                    // gestures if the measured content actually overflows its page slice.
+                    val page = block.pageHeightPx?.let { height ->
+                        val max = with(density) { height.toDp() } - tableVerticalPadding * 2
+                        val state = rememberScrollState()
+                        Modifier.heightIn(max = max.coerceAtLeast(1.dp))
+                            .verticalScroll(state, enabled = state.maxValue > 0)
+                    } ?: Modifier
+                    Column(page.then(scroll)) {
+                        block.rows.forEachIndexed { rowIndex, row ->
+                            val background = when {
+                                row.isHeader -> colors.brownDeep
+                                rowIndex % 2 == 0 -> colors.creamSurface
+                                else -> colors.creamBackground
+                            }
+                            Row(
+                                modifier = Modifier.background(background).drawBehind {
+                                    val stroke = 1.dp.toPx()
+                                    var x = 0f
+                                    for (i in 0 until widths.lastIndex) {
+                                        x += widths[i]
+                                        drawLine(divider, Offset(x, 0f), Offset(x, size.height), stroke)
                                     }
-                                    val cellTextColor = if (isHeaderRow) Color.White else colors.htmlTextDark
-
-                                    Box(
-                                        modifier = Modifier
-                                            .widthIn(min = 80.dp, max = 240.dp)
-                                            .background(cellBg)
-                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    if (rowIndex > 0) {
+                                        drawLine(divider, Offset.Zero, Offset(size.width, 0f), stroke)
+                                    }
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                widths.forEachIndexed { column, width ->
+                                    val cell = row.cells.getOrNull(column)
+                                    Column(
+                                        Modifier.width(with(density) { width.toDp() })
+                                            .padding(tableCellHorizontalPadding, tableCellVerticalPadding)
                                     ) {
-                                        if (cell != null && cell.blocks.isNotEmpty()) {
-                                            Column {
-                                                cell.blocks.forEach { innerBlock ->
-                                                    when (innerBlock) {
-                                                        is HtmlBlock.Text -> {
-                                                            val tableFontSize = (settings.fontSize - 3).coerceAtLeast(10)
-                                                            val adjustedTableText = adjustAnnotatedString(innerBlock.annotatedString)
-                                                            val tableLineHeight = htmlTextLineHeight(
-                                                                baseFontSizeSp = tableFontSize.toFloat(),
-                                                                lineSpacing = settings.lineSpacing,
-                                                                text = adjustedTableText,
-                                                            )
-                                                            Text(
-                                                                text = adjustedTableText,
-                                                                style = TextStyle(
-                                                                    color = cellTextColor,
-                                                                    fontFamily = settings.fontFamily,
-                                                                    fontSize = tableFontSize.sp,
-                                                                    lineHeight = tableLineHeight,
-                                                                    fontWeight = if (cell.isHeader || settings.defaultBold) FontWeight.Bold else FontWeight.Normal,
-                                                                    fontStyle = settings.fontStyle,
-                                                                    textAlign = innerBlock.textAlign
-                                                                )
-                                                            )
-                                                        }
-                                                        else -> HtmlBlockRenderer(
-                                                            textSettings = textSettings,
-                                                            block = innerBlock,
-                                                            tid = tid,
-                                                            linkContext = linkContext,
-                                                            onImageSuccess = onImageSuccess,
-                                                            onImageError = onImageError,
-                                                            onImageReload = onImageReload,
-                                                            imageErrorMessageFor = imageErrorMessageFor,
-                                                            imageRetryKeyFor = imageRetryKeyFor,
-                                                            imageHasLoadedFor = imageHasLoadedFor,
-                                                            imageCachedHeightFor = imageCachedHeightFor,
-                                                            imagePlaceholderAspectRatioFor = imagePlaceholderAspectRatioFor,
-                                                            maxImageHeight = maxImageHeight,
-                                                            onImageHeightChanged = onImageHeightChanged,
-                                                            onImageAspectRatioChanged = onImageAspectRatioChanged,
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                        cell?.blocks?.forEach { inner ->
+                                            HtmlBlockRenderer(
+                                                block = inner,
+                                                textSettings = when {
+                                                    inner !is HtmlBlock.Text -> settings
+                                                    row.isHeader -> headingSettings
+                                                    cell.isHeader -> boldSettings
+                                                    else -> cellSettings
+                                                },
+                                                tid = tid,
+                                                linkContext = linkContext,
+                                                onImageSuccess = onImageSuccess,
+                                                onImageError = onImageError,
+                                                onImageReload = onImageReload,
+                                                imageErrorMessageFor = imageErrorMessageFor,
+                                                imageRetryKeyFor = imageRetryKeyFor,
+                                                imageHasLoadedFor = imageHasLoadedFor,
+                                                imageCachedHeightFor = imageCachedHeightFor,
+                                                imagePlaceholderAspectRatioFor = imagePlaceholderAspectRatioFor,
+                                                maxImageHeight = maxImageHeight,
+                                                onImageHeightChanged = onImageHeightChanged,
+                                                onImageAspectRatioChanged = onImageAspectRatioChanged,
+                                            )
                                         }
                                     }
-
-                                    // Column divider
-                                    if (colIdx < maxCols - 1) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .heightIn(min = 36.dp)
-                                                .background(colors.brownPrimary.copy(alpha = 0.15f))
-                                        )
-                                    }
                                 }
-                            }
-
-                            // Row divider
-                            if (rowIdx < rows.size - 1) {
-                                HorizontalDivider(color = colors.brownPrimary.copy(alpha = 0.15f))
                             }
                         }
                     }

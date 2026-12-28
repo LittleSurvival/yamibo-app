@@ -14,6 +14,8 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +38,32 @@ import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.value.PollOptionId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
+import me.thenano.yamibo.yamibo_app.thread.image.LocalImageClickListener
+import me.thenano.yamibo.yamibo_app.thread.image.LocalImageDoubleClickListener
+
+internal val LocalPollImages = compositionLocalOf<List<String?>> { emptyList() }
+
+@Composable
+private fun PollImage(url: String, label: String) {
+    val open = LocalImageDoubleClickListener.current
+    val modifier = Modifier.padding(end = 8.dp).size(88.dp)
+    if (open == null) {
+        // The single-page measurement host needs the same bounds without loading a bitmap.
+        Spacer(modifier)
+        return
+    }
+    CompositionLocalProvider(LocalImageClickListener provides { open(url) }) {
+        ImageViewer(
+            url = url,
+            modifier = modifier.clip(RoundedCornerShape(8.dp)),
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            fillContainer = true,
+            isDarkTheme = YamiboTheme.colors.creamSurface.luminance() < 0.5f,
+        )
+    }
+}
 
 @Composable
 fun PollRenderer(
@@ -47,7 +77,8 @@ fun PollRenderer(
     var selectedOptions by remember { mutableStateOf(setOf<PollOptionId>()) }
     var isSubmitting by remember { mutableStateOf(false) }
     var showVoters by remember { mutableStateOf(false) }
-    val isNotVoted = poll.status == PollStatus.NotVoted
+    // A results-only poll has no input values. The SDK represents those missing IDs as zero.
+    val canVote = poll.status == PollStatus.NotVoted && poll.option.any { it.option.value > 0 }
     val isMultipleChoice = poll.type == PollType.MultipleChoice
     val showVoteStats = poll.option.any { it.percentage != null }
 
@@ -85,14 +116,15 @@ fun PollRenderer(
             }
 
             // Options
-            poll.option.forEach { option ->
+            val images = LocalPollImages.current
+            poll.option.forEachIndexed { index, option ->
                 val progress = (option.percentage ?: 0f) / 100f
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isNotVoted) {
+                        if (canVote && option.option.value > 0) {
                             if (isMultipleChoice) {
                                 Checkbox(
                                     checked = selectedOptions.contains(option.option),
@@ -116,6 +148,7 @@ fun PollRenderer(
                             }
                         }
 
+                        images.getOrNull(index)?.let { PollImage(it, option.optionName) }
                         Text(
                             text = option.optionName,
                             color = colors.textDark,
@@ -158,7 +191,7 @@ fun PollRenderer(
             }
 
             // Submit Button
-            if (isNotVoted && onVote != null) {
+            if (canVote && onVote != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = {

@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.thread.reader.components.thread
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -27,6 +28,11 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.firstLine
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.htmlTextLineHeight
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.normalizeHtmlBlocks
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.sliceParagraphStartOffsets
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.tableCellHorizontalPadding
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.tableCellVerticalPadding
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.tableColumnWidths
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.tableFontSize
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.tableVerticalPadding
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
 import kotlin.coroutines.CoroutineContext
 
@@ -54,6 +60,7 @@ internal data class SinglePagePlanningGenerationKey(
     val showNovelFirstPostTagBanner: Boolean,
     val firstLineIndent: Boolean = false,
     val firstLineIndentChars: Float = 2f,
+    val tableTextStyle: TextStyle = TextStyle.Default,
 )
 
 internal expect fun createReaderWorkerFontResolver(context: PlatformContext): FontFamily.Resolver?
@@ -62,7 +69,7 @@ internal expect fun createReaderWorkerFontResolver(context: PlatformContext): Fo
 internal class SinglePageBodyPlanner(
     private val generation: SinglePagePlanningGenerationKey,
     private val measurer: TextMeasurer,
-    density: Density,
+    private val density: Density,
     private val segmenter: TextBoundarySegmenter = ThreadReaderTextBoundaries.defaultSegmenter,
     private val workerContext: CoroutineContext? = null,
 ) {
@@ -108,6 +115,39 @@ internal class SinglePageBodyPlanner(
         return (height * 104 + 99) / 100 + extraHeight
     }
 
+    /** Measure the tallest cell in each row at the same width as the paged post body. */
+    private fun tableRowHeights(table: HtmlBlock.Table): IntArray = with(density) {
+        val available = width - 2 * 16.dp.roundToPx() // PostRenderer side padding
+        val widths = tableColumnWidths(table, generation.fontSize, available)
+        val fontSize = tableFontSize(generation.fontSize)
+        val horizontal = 2 * tableCellHorizontalPadding.roundToPx()
+        val vertical = 2 * tableCellVerticalPadding.roundToPx()
+        IntArray(table.rows.size) { index ->
+            workerContext?.ensureActive()
+            val row = table.rows[index]
+            var tallest = 0
+            row.cells.forEachIndexed { column, cell ->
+                val cellHeight = cell.blocks.sumOf { block ->
+                    if (block !is HtmlBlock.Text) return@sumOf estimatedLineHeightPx * 2
+                    val text = block.annotatedString
+                    measurer.measure(
+                        text = text,
+                        style = generation.tableTextStyle.copy(
+                            fontSize = fontSize.sp,
+                            fontWeight = if (cell.isHeader || row.isHeader) FontWeight.Bold else generation.tableTextStyle.fontWeight,
+                            lineHeight = htmlTextLineHeight(
+                                fontSize.toFloat(), generation.lineSpacing, text, block.rubies.isNotEmpty(),
+                            ),
+                        ),
+                        constraints = Constraints(maxWidth = (widths[column] - horizontal).coerceAtLeast(1)),
+                    ).size.height
+                }
+                tallest = maxOf(tallest, cellHeight)
+            }
+            tallest + vertical
+        }
+    }
+
     fun plan(
         postId: Long,
         blocks: List<HtmlBlock>,
@@ -124,6 +164,8 @@ internal class SinglePageBodyPlanner(
             contentWidthPx = width,
             imageHeightToWidthRatioFor = { imageGeometry[normalizeImageUrl(it.url)] },
             textHeightFor = ::textHeight,
+            tableRowHeightsFor = ::tableRowHeights,
+            tablePaddingPx = with(density) { 2 * tableVerticalPadding.roundToPx() },
         ),
         segmenter = segmenter,
         strategy = generation.paginationStrategy,

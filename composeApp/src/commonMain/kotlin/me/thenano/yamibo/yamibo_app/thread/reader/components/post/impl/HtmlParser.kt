@@ -42,7 +42,11 @@ object HtmlParser {
     }
 
     /** Parses raw HTML string into a list of HtmlBlock for Compose to render */
-    fun parseHtml(html: String): List<HtmlBlock> {
+    fun parseHtml(html: String): List<HtmlBlock> =
+        if (hasOnlyTextAndBreaks(html)) parseBlocks(emptyList(), html)
+        else parseBlocks(visibleReaderHtml(html).body().childNodes())
+
+    private fun parseBlocks(nodes: List<Node>, textWithBreaks: String? = null): List<HtmlBlock> {
         val blocks = mutableListOf<HtmlBlock>()
         var globalBuilder = AnnotatedString.Builder()
         var rubyCounter = 0
@@ -239,24 +243,32 @@ object HtmlParser {
                         }
                         "table" -> {
                             // Detect if this is a multi-cell table (data table) or single-cell wrapper
-                            val trs = node.select("tr")
-                            val isDataTable = trs.any { tr ->
-                                tr.select("td, th").size > 1
+                            val trs = node.select("tr").filter { it.closest("table") === node }.map { row ->
+                                row.children().filter { it.tagName() == "td" || it.tagName() == "th" }
                             }
 
-                            if (isDataTable) {
+                            if (trs.any { it.size > 1 }) {
                                 commitText()
+                                val aid = hashId("tbl", trs.size.toString(), blockCounter++)
+                                // Trim only the empty margin. Keep blank cells and separators inside the grid.
                                 val rows = trs.map { tr ->
-                                    val cells = tr.select("td, th").map { cell ->
-                                        val cellBlocks = parseHtml(cell.html())
+                                    tr.map { cell ->
+                                        // Reuse the visible DOM. Serializing the cell adds whitespace around <br>.
+                                        val cellBlocks = parseBlocks(cell.childNodes()).takeUnless { content ->
+                                            content.all { it is HtmlBlock.Text && it.annotatedString.isBlank() }
+                                        }.orEmpty()
                                         val isHeader = cell.tagName().lowercase() == "th" ||
                                             cell.select("strong, b").isNotEmpty()
                                         HtmlBlock.TableCell(blocks = cellBlocks, isHeader = isHeader)
                                     }
-                                    HtmlBlock.TableRow(cells = cells)
+                                }.dropLastWhile { row -> row.all { it.blocks.isEmpty() } }
+                                if (rows.isNotEmpty()) {
+                                    val width = rows.maxOf { row -> row.indexOfLast { it.blocks.isNotEmpty() } + 1 }
+                                    val visibleRows = rows.mapIndexed { index, cells ->
+                                        HtmlBlock.TableRow(cells.take(width), isHeader = index == 0 && cells.any { it.isHeader })
+                                    }
+                                    blocks.add(HtmlBlock.Table(rows = visibleRows, anchorId = aid))
                                 }
-                                val aid = hashId("tbl", rows.size.toString(), blockCounter++)
-                                blocks.add(HtmlBlock.Table(rows = rows, anchorId = aid))
                             } else {
                                 // Single-cell wrapper table — treat as inline content
                                 appendLineBreak(maxConsecutive = 1)
@@ -383,21 +395,20 @@ object HtmlParser {
             }
         }
 
-        if (hasOnlyTextAndBreaks(html)) {
+        if (textWithBreaks != null) {
             var cursor = 0
-            while (cursor < html.length) {
-                val nextBreak = html.indexOf('<', cursor)
+            while (cursor < textWithBreaks.length) {
+                val nextBreak = textWithBreaks.indexOf('<', cursor)
                 if (nextBreak < 0) {
-                    appendTextNodeText(html, cursor)
+                    appendTextNodeText(textWithBreaks, cursor)
                     break
                 }
-                appendTextNodeText(html, cursor, nextBreak)
+                appendTextNodeText(textWithBreaks, cursor, nextBreak)
                 appendLineBreak(explicit = true)
                 cursor = nextBreak + 4
             }
         } else {
-            // Ksoup handles character references, visibility rules, and all other markup.
-            visibleReaderHtml(html).body().childNodes().forEach { node ->
+            nodes.forEach { node ->
                 val previousCommit = lastCommitIndex
                 parseNode(node)
                 // Only closed top-level nodes can release the committed prefix. Nested

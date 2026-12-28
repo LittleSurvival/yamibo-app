@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.repository.forum
 
 import com.fleeksoft.ksoup.Ksoup
 import io.github.littlesurvival.YamiboRoute
+import io.github.littlesurvival.dto.page.Poll
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.fetch.FetchFactory
@@ -14,11 +15,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.factory.HttpClientFactory
+import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
 
 /** Optional metadata absent from yamibo-api DTOs. Missing data is unknown, never zero. */
 data class MessageTabUnread(val messages: Boolean? = null, val notices: Boolean? = null)
 
 object ForumSupplementalMetadata {
+    /** The SDK removes the poll from contentHtml. Desktop poll cells also expose the original image. */
+    suspend fun pollImages(tid: ThreadId, pid: PostId, poll: Poll, cookie: String): List<String?> =
+        withContext(Dispatchers.Default) {
+            val html = fetchHtml(YamiboRoute.Thread(tid).build(), cookie, desktop = true, allowGuest = true)
+                ?: return@withContext emptyList()
+            parsePollImages(html, pid, poll)
+        }
+
     suspend fun ratingRemaining(tid: ThreadId, pid: PostId, cookie: String): Int? =
         fetchHtml(YamiboRoute.RatePopout(tid, pid).build(), cookie, desktop = true)?.let(::parseRatingRemaining)
 
@@ -27,8 +38,10 @@ object ForumSupplementalMetadata {
         cookie,
     )?.let(::parseMessageTabUnread)
 
-    private suspend fun fetchHtml(url: String, cookie: String, desktop: Boolean = false): String? = withContext(Dispatchers.Default) {
-        if (cookie.isBlank()) return@withContext null
+    private suspend fun fetchHtml(
+        url: String, cookie: String, desktop: Boolean = false, allowGuest: Boolean = false,
+    ): String? = withContext(Dispatchers.Default) {
+        if (cookie.isBlank() && !allowGuest) return@withContext null
         val client = HttpClientFactory.create()
         try {
             val response = client.get(url) {
@@ -36,7 +49,7 @@ object ForumSupplementalMetadata {
                     parameters.remove("mobile")
                     parameters.append("mobile", "no")
                 }
-                header(HttpHeaders.Cookie, cookie)
+                if (cookie.isNotBlank()) header(HttpHeaders.Cookie, cookie)
                 header(HttpHeaders.UserAgent, (if (desktop) FetchFactory.Device.DESKTOP else FetchFactory.Device.MOBILE).userAgent)
                 header(HttpHeaders.Referrer, YamiboRoute.Home.build())
             }
@@ -47,6 +60,20 @@ object ForumSupplementalMetadata {
         } finally {
             client.close()
         }
+    }
+}
+
+internal fun parsePollImages(html: String, pid: PostId, poll: Poll): List<String?> {
+    val cells = Ksoup.parse(html).select("#post_${pid.value} #poll td[id^=polloption_] .polltd")
+    if (cells.size != poll.option.size) return emptyList()
+    val attachments = YamiboRoute.Domain.build().trimEnd('/') + "/data/attachment/forum/"
+    return poll.option.mapIndexed { index, option ->
+        // Closed polls omit the mobile input IDs, so match the numbered label at the same position.
+        val cell = cells[index]
+        val label = cell.selectFirst("p.xi2")?.text()?.trim() ?: return@mapIndexed null
+        if (label != option.optionName.removePrefix("${index + 1}.").trim()) return@mapIndexed null
+        val image = cell.selectFirst("a img") ?: return@mapIndexed null
+        normalizeDownloadImageUrl(image.attr(image.readerImageAttribute())).takeIf { it.startsWith(attachments) }
     }
 }
 

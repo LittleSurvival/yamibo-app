@@ -382,6 +382,8 @@ internal sealed interface ThreadReaderPageSlice {
         val nestedSlices: List<ThreadReaderPageSlice> = emptyList(),
         val semanticStart: Int? = null,
         val semanticEnd: Int? = null,
+        val tableRowCount: Int = 0,
+        val tableRowBottomsPx: List<Int> = emptyList(),
     ) : ThreadReaderPageSlice
 }
 
@@ -474,7 +476,7 @@ internal class ThreadReaderPageBlockSlicer(private val blocks: List<HtmlBlock>) 
             is HtmlBlock.Table -> {
                 val start = slice.semanticStart?.coerceIn(0, rows.size) ?: 0
                 val end = slice.semanticEnd?.coerceIn(start, rows.size) ?: rows.size
-                copy(rows = rows.subList(start, end))
+                copy(rows = rows.subList(start, end), pageHeightPx = slice.estimatedHeightPx)
             }
             else -> this
         }
@@ -489,10 +491,27 @@ private fun ThreadReaderPageSlice.flatten(): Sequence<ThreadReaderPageSlice> = s
     }
 }
 
+/** A table keeps one block ID across pages. Its saved ratio identifies a row, not a page. */
+private fun List<ThreadReaderPlannedPage>.tablePageIndex(postId: Long, blockId: String?, ratio: Float?): Int? {
+    if (blockId == null || ratio == null || !ratio.isFinite()) return null
+    return indexOfFirst { page ->
+        page.postId == postId && page.slices.any { slice ->
+            if (slice !is ThreadReaderPageSlice.Block || slice.blockId != blockId || slice.tableRowCount == 0) {
+                return@any false
+            }
+            val row = (ratio * slice.tableRowCount).toInt().coerceIn(0, slice.tableRowCount - 1)
+            row >= (slice.semanticStart ?: 0) && row < (slice.semanticEnd ?: slice.tableRowCount)
+        }
+    }.takeIf { it >= 0 }
+}
+
 private fun findPageIndexForAnchor(
     pages: List<ThreadReaderPlannedPage>,
     anchor: ThreadReaderReadingAnchor,
 ): Int? {
+    if (anchor.textOffset == null) {
+        pages.tablePageIndex(anchor.postId, anchor.blockId, anchor.blockRatio)?.let { return it }
+    }
     // The identity of the last slice only matters for the exact end of a text anchor.
     val finalMatchingSlice by lazy(LazyThreadSafetyMode.NONE) {
         fun lastMatch(slices: List<ThreadReaderPageSlice>): ThreadReaderPageSlice.Text? {
@@ -586,6 +605,8 @@ internal data class ThreadReaderPaginationInput(
     val contentWidthPx: Int = 1,
     val imageHeightToWidthRatioFor: (HtmlBlock.Image) -> Float? = { null },
     val textHeightFor: ((HtmlBlock.Text, Int, Int) -> Int)? = null,
+    val tableRowHeightsFor: ((HtmlBlock.Table) -> IntArray)? = null,
+    val tablePaddingPx: Int = 0,
 )
 
 internal enum class ThreadReaderPaginationStrategy {
@@ -795,13 +816,22 @@ internal fun captureSinglePageViewportAnchor(
                         affinity = AnchorAffinity.Center,
                     )
                 }
-                is ThreadReaderPageSlice.Block -> ThreadReaderReadingAnchor(
-                    postId = page.postId,
-                    blockId = slice.blockId,
-                    textOffset = null,
-                    blockRatio = sliceRatio,
-                    affinity = AnchorAffinity.Center,
-                )
+                is ThreadReaderPageSlice.Block -> {
+                    val ratio = if (slice.tableRowCount > 0 && slice.semanticStart != null) {
+                        // Wrapped cells can make one row taller than all the others combined.
+                        val offset = targetY - accumulated
+                        val index = slice.tableRowBottomsPx.indexOfFirst { it > offset }
+                        val row = slice.semanticStart + if (index >= 0) index else slice.tableRowBottomsPx.lastIndex
+                        (row + 0.5f) / slice.tableRowCount
+                    } else sliceRatio
+                    ThreadReaderReadingAnchor(
+                        postId = page.postId,
+                        blockId = slice.blockId,
+                        textOffset = null,
+                        blockRatio = ratio,
+                        affinity = AnchorAffinity.Center,
+                    )
+                }
             }
         }
         accumulated = sliceEnd
@@ -1054,18 +1084,28 @@ private fun planFixedHeightReaderPagesCore(
     }
 
     fun appendTableSlices(block: HtmlBlock.Table) {
-        val estimatedRowHeight = input.estimatedLineHeightPx * 2
-        val rowsPerPage = (maxPageHeight / estimatedRowHeight.coerceAtLeast(1)).coerceAtLeast(1)
+        val heights = input.tableRowHeightsFor?.invoke(block)
+        fun rowHeight(index: Int) = heights?.get(index) ?: input.estimatedLineHeightPx * 2
+
         var startRow = 0
         while (startRow < block.rows.size) {
-            val endRow = (startRow + rowsPerPage).coerceAtMost(block.rows.size)
+            var height = input.tablePaddingPx + rowHeight(startRow)
+            if (currentHeight + height > maxPageHeight) flush()
+            var endRow = startRow + 1
+            val rowBottoms = mutableListOf(height - input.tablePaddingPx / 2)
+            while (endRow < block.rows.size && currentHeight + height + rowHeight(endRow) <= maxPageHeight) {
+                height += rowHeight(endRow++)
+                rowBottoms.add(height - input.tablePaddingPx / 2)
+            }
             appendSlice(
                 ThreadReaderPageSlice.Block(
                     blockId = block.anchorId,
-                    estimatedHeightPx = ((endRow - startRow) * estimatedRowHeight).coerceAtMost(maxPageHeight),
+                    estimatedHeightPx = height.coerceAtMost(maxPageHeight),
                     semanticType = "Table",
                     semanticStart = startRow,
                     semanticEnd = endRow,
+                    tableRowCount = block.rows.size,
+                    tableRowBottomsPx = rowBottoms,
                 )
             )
             startRow = endRow
@@ -1554,6 +1594,7 @@ internal fun resolvePageIndexForPersistedAnchor(
     if (postPages.isEmpty()) return null
 
     if (blockId != null) {
+        pages.tablePageIndex(postId, blockId, blockRatio)?.let { return it }
         val blockPages = postPages.mapNotNull { indexedPage ->
             val textSlices = indexedPage.value.slices
                 .filterIsInstance<ThreadReaderPageSlice.Text>()
