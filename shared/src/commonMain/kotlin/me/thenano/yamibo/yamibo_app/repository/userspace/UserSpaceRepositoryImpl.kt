@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.userspace
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
+import io.github.littlesurvival.dto.model.FriendSubmitField
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
 import io.github.littlesurvival.dto.page.ProfilePage
@@ -34,6 +35,7 @@ import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.repository.friendAction
 import me.thenano.yamibo.yamibo_app.repository.servernotice.invalidRequest
 import me.thenano.yamibo.yamibo_app.repository.servernotice.loginRequired
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
@@ -118,19 +120,25 @@ class UserSpaceRepositoryImpl(
                 !form.viewer.isLoggedIn -> loginRequired()
                 form.viewer.uid.value != session.currentUid() -> YamiboResult.Failure(i18n("登入帳號已變更"))
                 form.target.uid != userId -> invalidRequest()
-                form.isFriend -> YamiboResult.Failure(i18n("你們已經是好友"))
-                !form.canSubmit -> YamiboResult.Failure(i18n("已達好友人數上限"))
                 else -> YamiboResult.Success(form)
             }
         }
 
     override suspend fun addFriend(
-        userId: UserId,
+        form: AddFriendResponse,
         formHash: FormHash,
         note: String,
         groupId: Int,
     ): YamiboResult<FriendResponse> = session.request {
-        home.spacecp.friend.post(AddFriendQuery(userId), AddFriendPayload(formHash, note, groupId))
+        if (!form.viewer.isLoggedIn || form.viewer.uid.value != session.currentUid()) return@request loginRequired()
+        val action = form.friendAction ?: return@request invalidRequest()
+        val payload = AddFriendPayload(
+            formHash = formHash,
+            note = if (action == FriendSubmitField.Request) note else "",
+            groupId = groupId,
+            submitField = action,
+        )
+        home.spacecp.friend.post(AddFriendQuery(form.target.uid), payload)
     }
 
     override suspend fun fetchPrivateMessagePage(toUser: UserId, page: Int?): YamiboResult<PrivateMessagePage> =

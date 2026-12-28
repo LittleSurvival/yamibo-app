@@ -116,6 +116,7 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.*
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFooterSection
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostRenderer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.*
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostEditor
 import me.thenano.yamibo.yamibo_app.thread.reader.components.tag.ITagListScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.components.thread.*
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -2173,6 +2174,13 @@ internal fun ThreadReaderScreen(
         }
     }
 
+    val handleEdit = rememberPostEditor(currentThreadPage.takeUnless { offlineOnly }) { pid ->
+        val id = pid.value.toLong()
+        val page = pageByPid[id] ?: return@rememberPostEditor
+        postHeightCache.remove(id)
+        loadPage(page, forceRefresh = true)
+    }
+
     suspend fun fallbackNearestPost(targetPidLong: Long, fallbackPage: Int) {
         if (posts.isEmpty() || state is ReaderState.Error) return
         var targetPage = fallbackPage
@@ -3255,7 +3263,8 @@ internal fun ThreadReaderScreen(
                                             post = post,
                                             viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
                                             poll = threadPoll,
-                                            threadTitle = if (post.isFirst) title else null,
+                                            onEdit = handleEdit,
+                                            threadTitle = if (post.isFirst) threadInfo?.title ?: title else null,
                                             totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
                                             totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                             linkContext = htmlLinkContext,
@@ -3284,7 +3293,8 @@ internal fun ThreadReaderScreen(
                                             post = post,
                                             viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
                                             poll = threadPoll,
-                                            threadTitle = if (post.isFirst) title else null,
+                                            onEdit = handleEdit,
+                                            threadTitle = if (post.isFirst) threadInfo?.title ?: title else null,
                                             totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
                                             totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                             linkContext = htmlLinkContext,
@@ -3340,7 +3350,8 @@ internal fun ThreadReaderScreen(
                                                 post = post,
                                                 viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
                                                 poll = threadPoll,
-                                                threadTitle = if (showSegmentHeader && post.isFirst) title else null,
+                                                onEdit = handleEdit,
+                                                threadTitle = if (showSegmentHeader && post.isFirst) threadInfo?.title ?: title else null,
                                                 totalViews = threadInfo?.viewCount.takeIf { showSegmentHeader && post.isFirst },
                                                 totalReplies = threadInfo?.replyCount.takeIf { showSegmentHeader && post.isFirst },
                                                 bodyBlocks = entry.bodyBlocks,
@@ -3607,7 +3618,8 @@ internal fun ThreadReaderScreen(
                                                     modifier = Modifier.onSizeChanged { size ->
                                                         progressCoordinator.updateItemHeight(entry.key, size.height)
                                                     },
-                                                    threadTitle = if (post.isFirst) title else null,
+                                                    onEdit = handleEdit,
+                                                    threadTitle = if (post.isFirst) threadInfo?.title ?: title else null,
                                                     totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
                                                     totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                                     linkContext = htmlLinkContext,
@@ -3694,7 +3706,8 @@ internal fun ThreadReaderScreen(
                                                     modifier = Modifier.onSizeChanged { size ->
                                                         progressCoordinator.updateItemHeight(entry.key, size.height)
                                                     },
-                                                    threadTitle = if (post.isFirst) title else null,
+                                                    onEdit = handleEdit,
+                                                    threadTitle = if (post.isFirst) threadInfo?.title ?: title else null,
                                                     totalViews = threadInfo?.viewCount.takeIf { post.isFirst },
                                                     totalReplies = threadInfo?.replyCount.takeIf { post.isFirst },
                                                     linkContext = htmlLinkContext,
@@ -3776,7 +3789,8 @@ internal fun ThreadReaderScreen(
                                                         post = post,
                                                         viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
                                                         poll = threadPoll,
-                                                        threadTitle = if (showSegmentHeader && post.isFirst) title else null,
+                                                        onEdit = handleEdit,
+                                                        threadTitle = if (showSegmentHeader && post.isFirst) threadInfo?.title ?: title else null,
                                                         totalViews = threadInfo?.viewCount.takeIf { showSegmentHeader && post.isFirst },
                                                         totalReplies = threadInfo?.replyCount.takeIf { showSegmentHeader && post.isFirst },
                                                         bodyBlocks = entry.bodyBlocks,

@@ -36,6 +36,7 @@ import io.github.littlesurvival.dto.page.VotersPage
 import io.github.littlesurvival.dto.payload.CreditScore
 import io.github.littlesurvival.dto.response.RateFormResponse
 import io.github.littlesurvival.dto.value.PollOptionId
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
@@ -117,6 +118,7 @@ fun PostRenderer(
     onRate: ((List<CreditScore>, String, Boolean) -> Unit)? = null,
     onComment: ((String) -> Unit)? = null,
     onReply: (() -> Unit)? = null,
+    onEdit: ((Post) -> Unit)? = null,
     networkActions: Boolean = true,
     cachedHeightPx: Int? = null,
     onHeightChanged: ((Int) -> Unit)? = null,
@@ -197,8 +199,8 @@ fun PostRenderer(
 
     val readable = post.isReadable()
     val canOpenProfile = post.author.uid.value > 0 && post.author.anonymous != true
-    val canOpenManagement = networkActions && viewer?.isLoggedIn == true &&
-        (viewer.isModerator == true || viewer.isAdmin == true || (canOpenProfile && viewer.uid == post.author.uid))
+    val canAct = networkActions && viewer?.isLoggedIn == true
+    val canOpenManagement = canAct && (viewer.isModerator == true || viewer.isAdmin == true)
     val canRate = networkActions && readable && post.permissions.canRate && onRate != null && onLoadRateOptions != null
     val canComment = networkActions && readable && post.permissions.canComment && onComment != null
     val canReply = networkActions && readable && post.permissions.canReply && onReply != null
@@ -291,23 +293,20 @@ fun PostRenderer(
                         Text(post.timeCreate.text, fontSize = 12.sp, color = YamiboTheme.colors.textDark.copy(alpha = 0.5f))
                     }
 
+                    if (canAct && post.permissions.canEdit == true && onEdit != null) {
+                        YamiboActionChip(i18n("編輯"), onClick = { onEdit(post) })
+                        Spacer(Modifier.width(8.dp))
+                    }
                     if (canOpenManagement) {
-                        // The SDK exposes no edit or moderation permissions. Let the website list allowed actions.
                         val label = i18n("管理")
-                        TextButton(
+                        YamiboActionChip(
+                            text = label,
                             onClick = {
                                 val path = "forum.php?mod=redirect&goto=findpost&ptid=${post.tid.value}&pid=${post.pid.value}"
                                 navigator.navigate(IPlatformWebView(link = normalizeYamiboUrl(path), title = label))
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                color = YamiboTheme.colors.redAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                        )
+                        Spacer(Modifier.width(8.dp))
                     }
 
                     PostFloorLabel(
