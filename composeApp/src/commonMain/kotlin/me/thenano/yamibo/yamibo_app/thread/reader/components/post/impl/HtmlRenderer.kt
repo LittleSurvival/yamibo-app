@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
@@ -202,20 +201,6 @@ private data class LinkMenuState(
 )
 
 private const val SPOILER_ANNOTATION_TAG = "YAMIBO_SPOILER"
-
-private fun applyThemedLinkStyle(text: AnnotatedString, linkColor: Color): AnnotatedString {
-    val links = text.getStringAnnotations("URL", 0, text.length)
-    if (links.isEmpty()) return text
-    val builder = AnnotatedString.Builder(text)
-    links.forEach { link ->
-        builder.addStyle(
-            SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
-            link.start,
-            link.end,
-        )
-    }
-    return builder.toAnnotatedString()
-}
 
 private fun applySpoilerAnnotations(
     text: AnnotatedString,
@@ -767,10 +752,7 @@ private fun HtmlBlockRenderer(
             val displayBlock = remember(block, firstLineIndent, firstLineIndentChars) {
                 applyFirstLineIndent(block, firstLineIndent, firstLineIndentChars)
             }
-            val linkedAnnotatedString = remember(displayBlock.annotatedString, colors.htmlTextDark) {
-                applyThemedLinkStyle(displayBlock.annotatedString, colors.htmlTextDark)
-            }
-            val readableText = adjustAnnotatedString(linkedAnnotatedString)
+            val readableText = adjustAnnotatedString(displayBlock.annotatedString)
             val adjustedAnnotatedString = remember(readableText, revealedSpoilerKeys, colors.htmlTextDark) {
                 applySpoilerAnnotations(
                     text = readableText,
@@ -811,7 +793,11 @@ private fun HtmlBlockRenderer(
                                     if (down != null) {
                                         val layout = layoutResult.value
                                         if (layout != null) {
-                                            val offset = layout.getOffsetForPosition(down.position)
+                                            // Compose returns the nearest caret, which can be just past a one-character link.
+                                            val caret = layout.getOffsetForPosition(down.position)
+                                            val offset = if (caret > 0 && down.position in layout.getBoundingBox(caret - 1)) {
+                                                caret - 1
+                                            } else caret
                                             if (hasSpoilers) {
                                                 val spoiler = adjustedAnnotatedString
                                                     .getStringAnnotations(SPOILER_ANNOTATION_TAG, offset, offset)
