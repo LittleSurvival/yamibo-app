@@ -1,8 +1,5 @@
 package me.thenano.yamibo.yamibo_app.thread.detail.tag
 
-import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
+import io.github.littlesurvival.dto.model.Pagination
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.TagId
@@ -23,13 +19,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.download.TagMangaChapterDownloadKey
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 import me.thenano.yamibo.yamibo_app.thread.detail.components.*
@@ -112,7 +112,7 @@ internal fun TagDetailScreen(
         return TagMangaChapterDownloadKey(
             tagId = tagId.value,
             tid = thread.tid.value,
-            authorId = thread.author?.uid?.value,
+            authorId = thread.author.uid.value.takeIf { it > 0 },
         )
     }
 
@@ -188,8 +188,8 @@ internal fun TagDetailScreen(
     suspend fun loadPage(page: Int) {
         val cached = tagRepository.getCachedTagPage(tagId, page)
         if (cached != null) {
-            currentPage = cached.pageNav?.currentPage ?: page
-            currentTagName = cached.tagName
+            currentPage = cached.pagination?.page ?: page
+            currentTagName = cached.tag.name
             state = TagDetailState.Success(cached)
             return
         }
@@ -198,13 +198,9 @@ internal fun TagDetailScreen(
         state =
             when (result) {
                 is YamiboResult.Success -> {
-                    // Force the currentPage to be the requested page
-                    val correctedPageNav = result.value.pageNav?.copy(currentPage = page)
-                    val correctedTagPage = result.value.copy(pageNav = correctedPageNav)
-                    
-                    currentPage = page
-                    currentTagName = result.value.tagName
-                    TagDetailState.Success(correctedTagPage)
+                    currentPage = result.value.pagination?.page ?: page
+                    currentTagName = result.value.tag.name
+                    TagDetailState.Success(result.value)
                 }
 
                 else -> TagDetailState.Error(i18n(errorMessages.resolve(result)))
@@ -212,20 +208,8 @@ internal fun TagDetailScreen(
     }
 
     LaunchedEffect(tagId) {
-        if (initialPage != null) {
-            currentPage = initialPage
-            loadPage(initialPage)
-            return@LaunchedEffect
-        }
-        
-        val cached = tagRepository.getCachedTagPage(tagId)
-        if (cached != null) {
-            currentPage = cached.pageNav?.currentPage ?: 1
-            currentTagName = cached.tagName
-            state = TagDetailState.Success(cached)
-            return@LaunchedEffect
-        }
-        loadPage(1)
+        currentPage = initialPage ?: 1
+        loadPage(currentPage)
     }
 
     // Load reading history for manga tags (hot reload on resume/back navigation)
@@ -298,9 +282,9 @@ internal fun TagDetailScreen(
     }
 
     /** Handle thread click: manga mode opens TagMangaReaderScreen */
-    fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: PageNav?) {
+    fun navigateToThread(thread: ThreadSummary, threads: List<ThreadSummary>, pageNav: Pagination?) {
         val fid = thread.fid
-        val isManga = fid?.let { YamiboForum.isMangaForum(it) } == true
+        val isManga = YamiboForum.isMangaForum(fid)
         if (isMangaMode && isManga) {
             val threadState = threadChapterStates[thread.tid.value.toLong()]
             val threadHistory = mangaTagHistory?.takeIf { it.threadId == thread.tid }
@@ -318,7 +302,7 @@ internal fun TagDetailScreen(
                     postId = null,
                     fid = fid,
                     threadTitle = thread.title,
-                    authorId = thread.author?.uid,
+                    authorId = thread.author.uid.takeIf { it.value > 0 },
                     imageList = emptyList(),
                     initialPage = initialImagePage.coerceAtLeast(1),
                     loadHistory = !isCompleted && (threadHistory != null || threadState?.lastPageIndex != null),
@@ -326,7 +310,7 @@ internal fun TagDetailScreen(
                     tagName = currentTagName,
                     tagThreads = threads,
                     tagPage = currentPage,
-                    tagTotalPages = pageNav?.totalPages ?: 1
+                    tagTotalPages = pageNav?.totalPages
                 )
             )
         } else {
@@ -346,7 +330,7 @@ internal fun TagDetailScreen(
     }
 
     /** Handle continue reading / start reading */
-    fun handleContinueRead(threads: List<ThreadSummary>, pageNav: PageNav?) {
+    fun handleContinueRead(threads: List<ThreadSummary>, pageNav: Pagination?) {
         val history = mangaTagHistory
         if (history != null && isMangaMode) {
             scope.launch {
@@ -355,13 +339,10 @@ internal fun TagDetailScreen(
                 } else {
                     val cached = tagRepository.getCachedTagPage(tagId, history.tagPage)
                     val page = cached ?: when (val result = tagRepository.fetchTagPage(tagId, history.tagPage)) {
-                        is YamiboResult.Success -> {
-                            tagRepository.setCachedTagPage(tagId, history.tagPage, result.value)
-                            result.value
-                        }
+                        is YamiboResult.Success -> result.value
                         else -> null
                     }
-                    page?.threadSummaries.orEmpty().ifEmpty { threads }
+                    page?.content?.threads.orEmpty().ifEmpty { threads }
                 }
                 val threadIndex = historyThreads.indexOfFirst { it.tid == history.threadId }
                 val historyThread = historyThreads.getOrNull(threadIndex)
@@ -382,7 +363,7 @@ internal fun TagDetailScreen(
                             tagName = currentTagName,
                             tagThreads = historyThreads,
                             tagPage = history.tagPage,
-                            tagTotalPages = pageNav?.totalPages ?: 1
+                            tagTotalPages = pageNav?.totalPages
                         )
                     )
                 } else {
@@ -459,16 +440,11 @@ internal fun TagDetailScreen(
                             isRefreshing = true
                             scope.launch {
                                 when (val result =
-                                    tagRepository.fetchTagPage(tagId, currentPage)
+                                    tagRepository.fetchTagPage(tagId, currentPage, refresh = true)
                                 ) {
                                     is YamiboResult.Success -> {
-                                        tagRepository.clearCachedTagPage(tagId)
-                                        tagRepository.setCachedTagPage(
-                                            tagId,
-                                            currentPage,
-                                            result.value
-                                        )
-                                        currentTagName = result.value.tagName
+                                        currentPage = result.value.pagination?.page ?: currentPage
+                                        currentTagName = result.value.tag.name
                                         state = TagDetailState.Success(result.value)
                                     }
 
@@ -485,7 +461,8 @@ internal fun TagDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         CatalogDetailContent(
-                            tagPage = currentState.page,
+                            threads = currentState.page.content.threads,
+                            pagination = currentState.page.pagination,
                             tagName = currentTagName,
                             coverUrl = coverUrl(),
                             isMangaMode = isMangaMode,
@@ -501,7 +478,7 @@ internal fun TagDetailScreen(
                               hasReadingHistory = activeReadingHistory != null,
                             readingProgressText = readingProgressText,
                             onContinueRead = {
-                                handleContinueRead(currentState.page.threadSummaries, currentState.page.pageNav)
+                                handleContinueRead(currentState.page.content.threads, currentState.page.pagination)
                             },
                             onFavorite = { scope.launch { toggleFavorite() } },
                             onFavoriteLongPress = {
@@ -517,7 +494,7 @@ internal fun TagDetailScreen(
                                 }
                             },
                             onShare = {
-                                val url = YamiboRoute.TagPage(tagId).build()
+                                val url = normalizeYamiboUrl("misc.php?mod=tag&id=${tagId.value}&type=thread")
                                 shareText(platformContext, url, currentTagName)
                             },
                             showDownloadAction = isMangaMode,
@@ -535,8 +512,8 @@ internal fun TagDetailScreen(
                             onThreadClick = { thread ->
                                 navigateToThread(
                                     thread,
-                                    currentState.page.threadSummaries,
-                                    currentState.page.pageNav
+                                    currentState.page.content.threads,
+                                    currentState.page.pagination
                                 )
                             },
                             bookmarkedThreadIds = threadBookMarkEntries.values
@@ -570,7 +547,7 @@ internal fun TagDetailScreen(
 
     if (showDownloadSheet) {
         val currentState = state as? TagDetailState.Success
-        val currentThreads = currentState?.page?.threadSummaries.orEmpty()
+        val currentThreads = currentState?.page?.content?.threads.orEmpty()
         val currentPageHasDownloads = currentThreads.any { tagMangaDownloadEntries.containsKey(it.tid.value.toLong()) }
         CatalogDownloadActionSheet(
             title = i18n("標籤漫畫下載"),

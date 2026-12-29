@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -15,7 +13,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,30 +27,32 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Poll
-import io.github.littlesurvival.dto.page.PollStatus
-import io.github.littlesurvival.dto.page.PollType
-import io.github.littlesurvival.dto.page.VotersPopoutScreen
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.Poll
+import io.github.littlesurvival.dto.page.VotersPage
 import io.github.littlesurvival.dto.value.PollOptionId
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboPrimaryButton
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrl
+import me.thenano.yamibo.yamibo_app.repository.thread.readerText
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
 import me.thenano.yamibo.yamibo_app.thread.image.LocalImageClickListener
 import me.thenano.yamibo.yamibo_app.thread.image.LocalImageDoubleClickListener
-
-internal val LocalPollImages = compositionLocalOf<List<String?>> { emptyList() }
+import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import me.thenano.yamibo.yamibo_app.util.time.formatDateTime
 
 @Composable
 private fun PollImage(url: String, label: String) {
-    val open = LocalImageDoubleClickListener.current
+    val openImage = LocalImageDoubleClickListener.current
     val modifier = Modifier.padding(end = 8.dp).size(88.dp)
-    if (open == null) {
-        // The single-page measurement host needs the same bounds without loading a bitmap.
+    if (openImage == null) {
+        // The single-page measure host must include image bounds without loading a bitmap.
         Spacer(modifier)
         return
     }
-    CompositionLocalProvider(LocalImageClickListener provides { open(url) }) {
+    CompositionLocalProvider(LocalImageClickListener provides { openImage(url) }) {
         ImageViewer(
             url = url,
             modifier = modifier.clip(RoundedCornerShape(8.dp)),
@@ -70,17 +69,23 @@ fun PollRenderer(
     poll: Poll,
     modifier: Modifier = Modifier,
     onVote: (suspend (List<PollOptionId>) -> Boolean)? = null,
-    onLoadVoters: (suspend (PollOptionId?, Int) -> YamiboResult<VotersPopoutScreen>)? = null,
+    onLoadVoters: (suspend (PollOptionId?, Int) -> YamiboResult<VotersPage>)? = null,
 ) {
     val colors = YamiboTheme.colors
     val scope = rememberCoroutineScope()
-    var selectedOptions by remember { mutableStateOf(setOf<PollOptionId>()) }
-    var isSubmitting by remember { mutableStateOf(false) }
-    var showVoters by remember { mutableStateOf(false) }
-    // A results-only poll has no input values. The SDK represents those missing IDs as zero.
-    val canVote = poll.status == PollStatus.NotVoted && poll.option.any { it.option.value > 0 }
-    val isMultipleChoice = poll.type == PollType.MultipleChoice
-    val showVoteStats = poll.option.any { it.percentage != null }
+    val ids = remember(poll.options) { poll.options.map { it.id } }
+    var selectedOptions by remember(ids) { mutableStateOf(setOf<PollOptionId>()) }
+    var isSubmitting by remember(ids) { mutableStateOf(false) }
+    var submitted by remember(ids) { mutableStateOf(false) }
+    var showVoters by remember(ids) { mutableStateOf(false) }
+    val maxChoices = if (poll.multiple) poll.maxChoices.takeIf { it > 0 }?.coerceAtMost(ids.size) ?: ids.size else 1
+    val validChoices = remember(ids) { ids.isNotEmpty() && ids.all { it.value > 0 } && ids.distinct().size == ids.size }
+    val expiresAt = poll.expirationTimestamp.takeIf { it in 1L..253402300799L }
+    val expired = expiresAt != null && expiresAt <= currentTimeMillis() / 1000L
+    val canVote = poll.canVote && validChoices && !expired && !submitted && onVote != null
+    val pollInfo = if (poll.multiple) {
+        i18n("多選投票 · 最多 {} 項 · {} 人參與", maxChoices, poll.votersCount)
+    } else i18n("單選投票 · {} 人參與", poll.votersCount)
 
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -97,16 +102,16 @@ fun PollRenderer(
                     modifier = Modifier.padding(end = 8.dp)
                 )
                 Text(
-                    text = poll.pollInfo,
+                    text = pollInfo,
                     color = colors.brownPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
             }
 
-            if (poll.endTime.text.isNotEmpty()) {
+            if (expiresAt != null) {
                 Text(
-                    text = poll.endTime.specialText ?: poll.endTime.text,
+                    text = i18n("截止時間：{}", formatDateTime(expiresAt * 1000L)),
                     color = colors.textDark.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -116,48 +121,62 @@ fun PollRenderer(
             }
 
             // Options
-            val images = LocalPollImages.current
-            poll.option.forEachIndexed { index, option ->
-                val progress = (option.percentage ?: 0f) / 100f
+            poll.options.forEach { option ->
+                val name = remember(option) { option.nameHtml.readerText().ifBlank { option.image?.filename.orEmpty() } }
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (canVote && option.option.value > 0) {
-                            if (isMultipleChoice) {
+                        if (canVote) {
+                            if (poll.multiple) {
+                                val selected = option.id in selectedOptions
                                 Checkbox(
-                                    checked = selectedOptions.contains(option.option),
+                                    checked = selected,
+                                    enabled = !isSubmitting && (selected || selectedOptions.size < maxChoices),
                                     onCheckedChange = { checked ->
                                         selectedOptions = if (checked) {
-                                            selectedOptions + option.option
+                                            selectedOptions + option.id
                                         } else {
-                                            selectedOptions - option.option
+                                            selectedOptions - option.id
                                         }
                                     },
                                     modifier = Modifier.padding(end = 8.dp).size(24.dp),
-                                    colors = CheckboxDefaults.colors(checkedColor = colors.brownPrimary)
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = colors.brownPrimary,
+                                        uncheckedColor = colors.textDark.copy(alpha = 0.6f),
+                                        checkmarkColor = colors.creamBackground,
+                                        disabledCheckedColor = colors.brownLight,
+                                        disabledUncheckedColor = colors.brownLight.copy(alpha = 0.5f),
+                                    ),
                                 )
                             } else {
                                 RadioButton(
-                                    selected = selectedOptions.contains(option.option),
-                                    onClick = { selectedOptions = setOf(option.option) },
+                                    selected = selectedOptions.contains(option.id),
+                                    enabled = !isSubmitting,
+                                    onClick = { selectedOptions = setOf(option.id) },
                                     modifier = Modifier.padding(end = 8.dp).size(24.dp),
-                                    colors = RadioButtonDefaults.colors(selectedColor = colors.brownPrimary)
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = colors.brownPrimary,
+                                        unselectedColor = colors.textDark.copy(alpha = 0.6f),
+                                        disabledSelectedColor = colors.brownLight,
+                                        disabledUnselectedColor = colors.brownLight.copy(alpha = 0.5f),
+                                    ),
                                 )
                             }
                         }
 
-                        images.getOrNull(index)?.let { PollImage(it, option.optionName) }
+                        option.readerImageUrl()?.let { PollImage(it, name) }
                         Text(
-                            text = option.optionName,
+                            text = name,
                             color = colors.textDark,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
 
-                    if (showVoteStats) {
+                    val percent = option.percent
+                    if (poll.resultsVisible && percent != null) {
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Row(
@@ -165,7 +184,7 @@ fun PollRenderer(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LinearProgressIndicator(
-                                progress = { progress },
+                                progress = { (percent / 100).coerceIn(0.0, 1.0).toFloat() },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(8.dp)
@@ -178,9 +197,9 @@ fun PollRenderer(
                             Spacer(modifier = Modifier.width(12.dp))
 
                             // Label
-                            val percentageScaled = ((option.percentage ?: 0f) * 100).toInt() / 100f
+                            val votes = option.votes?.let { " ($it)" }.orEmpty()
                             Text(
-                                text = "${percentageScaled}% (${option.totalVoted ?: 0})",
+                                text = "$percent%$votes",
                                 color = colors.textDark.copy(alpha = 0.7f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.widthIn(min = 60.dp)
@@ -191,36 +210,38 @@ fun PollRenderer(
             }
 
             // Submit Button
-            if (canVote && onVote != null) {
+            if (canVote) {
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
+                YamiboPrimaryButton(
+                    text = i18n("提交投票"),
+                    busyText = i18n("提交中..."),
+                    enabled = selectedOptions.size in 1..maxChoices,
+                    busy = isSubmitting,
                     onClick = {
                         isSubmitting = true
                         val optionIds = selectedOptions.toList()
                         scope.launch {
-                            if (!onVote(optionIds)) {
+                            try {
+                                submitted = onVote(optionIds)
+                            } finally {
                                 isSubmitting = false
                             }
                         }
                     },
-                    enabled = selectedOptions.isNotEmpty() && !isSubmitting,
                     modifier = Modifier.align(Alignment.End),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.brownPrimary,
-                        disabledContainerColor = colors.brownLight.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Text(text = if (isSubmitting) i18n("提交中...") else i18n("提交投票"), color = colors.creamBackground)
-                }
+                )
             }
 
-            if (shouldShowVotersButton(poll.status, onLoadVoters != null)) {
+            if (poll.resultsVisible && onLoadVoters != null) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = { showVoters = true },
                     modifier = Modifier.fillMaxWidth().height(44.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.brownPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.brownPrimary,
+                        contentColor = colors.creamBackground,
+                    ),
                 ) {
                     Text(
                         text = i18n("查看投票參與人"),
@@ -232,10 +253,7 @@ fun PollRenderer(
         }
     }
 
-    if (showVoters && onLoadVoters != null) {
+    if (showVoters && poll.resultsVisible && onLoadVoters != null) {
         VotersDialog(onLoad = onLoadVoters, onDismiss = { showVoters = false })
     }
 }
-
-internal fun shouldShowVotersButton(status: PollStatus, canLoadVoters: Boolean): Boolean =
-    status == PollStatus.Voted && canLoadVoters

@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.message
 
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -18,17 +16,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
-import io.github.littlesurvival.dto.model.PageNav
 import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.ProfilePage
+import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.UserSpaceNoticePage
-import io.github.littlesurvival.dto.page.UserSpacePrivateMessagePage
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
@@ -40,14 +36,14 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.components.NoticeCard
 import me.thenano.yamibo.yamibo_app.message.components.PrivateMessageCard
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
-import me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -63,7 +59,7 @@ private sealed interface MessageCenterState {
 }
 
 private sealed interface MessageCenterContent {
-    data class PrivateMessages(val page: UserSpacePrivateMessagePage) : MessageCenterContent
+    data class PrivateMessages(val page: PrivateMessageListPage) : MessageCenterContent
     data class Notices(val page: UserSpaceNoticePage) : MessageCenterContent
 }
 
@@ -73,14 +69,25 @@ fun MessageCenterScreen(
     mainTabTopBar: Boolean = false,
     onPrivateMessageUnreadChange: (Boolean) -> Unit = {},
 ) {
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, initialTab) {
+        MessageCenterBody(initialTab, mainTabTopBar, onPrivateMessageUnreadChange)
+    }
+}
+
+@Composable
+private fun MessageCenterBody(
+    initialTab: MessageCenterTab,
+    mainTabTopBar: Boolean,
+    onPrivateMessageUnreadChange: (Boolean) -> Unit,
+) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val userSpaceRepository = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val feedbackController = LocalAppFeedbackController.current
-    val currentUser = authRepository.currentUser()
+    val currentUser = authRepository.currentUser()?.user
 
     var selectedTab by remember { mutableStateOf(initialTab) }
     var currentPage by remember { mutableIntStateOf(1) }
@@ -90,39 +97,36 @@ fun MessageCenterScreen(
     var unreadNotices by remember(currentUser?.uid) { mutableStateOf(false) }
 
     suspend fun refreshUnreadTabs() {
-        val unread = ForumSupplementalMetadata
-            .messageUnread(authRepository.cookieStore.load().orEmpty()) ?: return
-        unread.messages?.let { unreadMessages = it }
-        if (selectedTab != MessageCenterTab.Notices || state !is MessageCenterState.Success) {
-            unread.notices?.let { unreadNotices = it }
-        }
+        val unread = (userSpaceRepository.fetchUnread() as? YamiboResult.Success)?.value ?: return
+        val shown = (state as? MessageCenterState.Success)?.content
+        // A response started before a list was read must not restore the cleared badge.
+        unreadMessages = (shown as? MessageCenterContent.PrivateMessages)?.page?.hasUnreadMessages() ?: unread.pm
+        unreadNotices = shown !is MessageCenterContent.Notices && unread.notice
+        onPrivateMessageUnreadChange(unreadMessages || unreadNotices)
     }
 
     suspend fun loadTab(tab: MessageCenterTab, page: Int, preferCache: Boolean = true) {
         if (preferCache) {
             cachedContent(userSpaceRepository, tab, page)?.let {
                 if (tab != selectedTab) return
-                currentPage = page
+                currentPage = it.pageNumber()
                 state = MessageCenterState.Success(it)
-                if (it is MessageCenterContent.PrivateMessages) {
-                    unreadMessages = it.page.hasUnreadMessages()
-                    onPrivateMessageUnreadChange(it.page.hasUnreadMessages())
-                }
                 return
             }
         }
+        currentPage = page
         val result = fetchContent(userSpaceRepository, tab, page)
         if (tab != selectedTab) return
         state = when (result) {
             is YamiboResult.Success -> {
                 val content = result.value
-                currentPage = content.pageNumber() ?: page
+                currentPage = content.pageNumber()
                 if (content is MessageCenterContent.PrivateMessages) {
-                    unreadMessages = content.page.hasUnreadMessages()
-                    onPrivateMessageUnreadChange(content.page.hasUnreadMessages())
+                    content.page.hasUnreadMessages()?.let { unreadMessages = it }
                 } else if (content is MessageCenterContent.Notices) {
                     unreadNotices = false
                 }
+                onPrivateMessageUnreadChange(unreadMessages || unreadNotices)
                 MessageCenterState.Success(content)
             }
             else -> MessageCenterState.Error(i18n(errorMessages.resolve(result)))
@@ -144,7 +148,7 @@ fun MessageCenterScreen(
                     title = i18n("我的消息"),
                     profile = currentUser,
                     onSpaceClick = {
-                        navigator.navigate(IUserSpaceScreen(currentUser?.uid, currentUser?.username))
+                        navigator.navigate(IUserSpaceScreen(currentUser?.uid, currentUser?.name))
                     },
                 )
             } else {
@@ -206,7 +210,6 @@ fun MessageCenterScreen(
                         MessageCenterMainContent(
                             content = current.content,
                             selectedTab = selectedTab,
-                            currentPage = currentPage,
                             onPageChange = { page ->
                                 state = MessageCenterState.Loading
                                 scope.launch { loadTab(selectedTab, page) }
@@ -214,11 +217,6 @@ fun MessageCenterScreen(
                             onUserClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
                             onNoticeUserClick = { userId -> navigator.navigate(IUserSpaceScreen(userId)) },
                             onOpenPrivateMessage = { user -> navigator.navigate(IPrivateMessageScreen(user.uid, user.name)) },
-                            onMessageAction = {
-                                scope.launch {
-                                    feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = AppFeedbackDuration.Short)
-                                }
-                            },
                         )
                     }
                 }
@@ -230,7 +228,7 @@ fun MessageCenterScreen(
 @Composable
 private fun MessageCenterMainTopBar(
     title: String,
-    profile: ProfilePage?,
+    profile: User?,
     onSpaceClick: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
@@ -323,42 +321,34 @@ private fun cachedContent(
     MessageCenterTab.Notices -> repository.getCachedNotices(page)?.let { MessageCenterContent.Notices(it) }
 }
 
-private fun MessageCenterContent.pageNumber(): Int? = when (this) {
-    is MessageCenterContent.PrivateMessages -> page.pageNav?.currentPage
-    is MessageCenterContent.Notices -> page.pageNav?.currentPage
+private fun MessageCenterContent.pageNumber(): Int = when (this) {
+    is MessageCenterContent.PrivateMessages -> page.pagination.page
+    is MessageCenterContent.Notices -> page.pagination.page
 }
 
-private fun UserSpacePrivateMessagePage.hasUnreadMessages(): Boolean =
-    (unreadCount ?: 0) > 0 || messages.any { (it.unreadCount ?: 0) > 0 }
+private fun PrivateMessageListPage.hasUnreadMessages(): Boolean? =
+    if (conversations.any { it.unreadCount > 0 }) true else unreadCount?.let { it > 0 }
 
 private fun sendPrivateMessageWebView(): IActionWebView =
     IActionWebView(
         title = i18n("發消息"),
-        initialUrl = YamiboRoute.SendPrivateMessagePage.build(),
+        initialUrl = normalizeYamiboUrl("home.php?mod=spacecp&ac=pm&mobile=2"),
         successCondition = { url -> isMessageListUrl(url) },
     )
 
 private fun isMessageListUrl(url: String): Boolean {
-    val target = YamiboRoute.UserSpace.Notification(
-        type = YamiboRoute.UserSpace.NotificationType.MyMessage,
-        page = 1,
-    ).build()
-    return url.startsWith(target.substringBefore("&page=")) &&
-        url.contains("mod=space") &&
-        url.contains("do=pm") &&
-        !url.contains("spacecp")
+    val target = normalizeYamiboUrl("home.php?mod=space&do=pm")
+    return url == target || url.startsWith("$target&")
 }
 
 @Composable
 private fun MessageCenterMainContent(
     content: MessageCenterContent,
     selectedTab: MessageCenterTab,
-    currentPage: Int,
     onPageChange: (Int) -> Unit,
     onUserClick: (User) -> Unit,
     onNoticeUserClick: (UserId) -> Unit,
     onOpenPrivateMessage: (User) -> Unit,
-    onMessageAction: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     StatusBarScrollToTop { listState.scrollToItem(0) }
@@ -369,15 +359,15 @@ private fun MessageCenterMainContent(
     ) {
         when (content) {
             is MessageCenterContent.PrivateMessages -> {
-                if (content.page.messages.isEmpty()) item { MessageCenterEmptyListMessage(emptyMessage(selectedTab)) }
-                items(content.page.messages, key = { "${it.user.uid.value}_${it.timeInfo.text}" }) { message ->
+                if (content.page.conversations.isEmpty()) item { MessageCenterEmptyListMessage(emptyMessage(selectedTab)) }
+                items(content.page.conversations, key = { "${it.target.uid.value}_${it.plid.value}" }) { message ->
                     PrivateMessageCard(
                         message,
-                        onUserClick = { onUserClick(message.user) },
-                        onAction = { onOpenPrivateMessage(message.user) },
+                        onUserClick = { onUserClick(message.target) },
+                        onAction = { onOpenPrivateMessage(message.target) },
                     )
                 }
-                content.page.pageNav?.let { nav -> item { MessageCenterPageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
             is MessageCenterContent.Notices -> {
                 if (content.page.notices.isEmpty()) item { MessageCenterEmptyListMessage(emptyMessage(selectedTab)) }
@@ -385,10 +375,9 @@ private fun MessageCenterMainContent(
                     NoticeCard(
                         notice,
                         onUserClick = onNoticeUserClick,
-                        onAction = onMessageAction,
                     )
                 }
-                content.page.pageNav?.let { nav -> item { MessageCenterPageNavigation(nav, currentPage, onPageChange) } }
+                item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }
             }
         }
     }
@@ -402,9 +391,4 @@ private fun MessageCenterEmptyListMessage(message: String) {
 private fun emptyMessage(tab: MessageCenterTab): String = when (tab) {
     MessageCenterTab.PrivateMessages -> i18n("沒有找到消息")
     MessageCenterTab.Notices -> i18n("沒有找到提醒")
-}
-
-@Composable
-private fun MessageCenterPageNavigation(pageNav: PageNav, currentPage: Int, onPageChange: (Int) -> Unit) {
-    YamiboPageNavigation(pageNav = pageNav, currentPage = currentPage, onPageChange = onPageChange)
 }

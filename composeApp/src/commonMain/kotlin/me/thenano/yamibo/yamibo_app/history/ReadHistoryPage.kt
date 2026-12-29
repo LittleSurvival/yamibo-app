@@ -17,7 +17,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.PageNav
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -26,6 +25,7 @@ import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboMultiSelectDialog
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
 import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
@@ -446,7 +446,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
             }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(modifier = Modifier.weight(1f).centeredFeed()) {
             when (val current = state) {
                 is HistoryState.Loading -> LoadingContent()
                 is HistoryState.Empty -> EmptyContent(mode)
@@ -688,12 +688,8 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                             if (totalPages > 1) {
                                 item(key = "pagination") {
                                     PageNavigation(
-                                        pageNav = PageNav(
-                                            currentPage = current.currentPage,
-                                            totalPages = totalPages,
-                                            prevUrl = if (current.currentPage > 1) "prev" else null,
-                                            nextUrl = if (current.currentPage < totalPages) "next" else null
-                                        ),
+                                        current = current.currentPage,
+                                        total = totalPages,
                                         onPageChange = { page ->
                                             scope.launch {
                                                 if (mode == PageMode.Search && searchQuery.isNotBlank()) doSearch(searchQuery, page)

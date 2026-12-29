@@ -4,7 +4,6 @@ import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.github.littlesurvival.fetch.FetchFactory
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.json.Json
@@ -20,7 +19,7 @@ actual object HttpClientFactory {
         install(DefaultRequest) {
             defaultHeaders()
             if (headers[HttpHeaders.UserAgent] == null) {
-                headers[HttpHeaders.UserAgent] = FetchFactory.Device.MOBILE.userAgent
+                headers[HttpHeaders.UserAgent] = FORUM_MOBILE_USER_AGENT
             }
         }
         install(HttpTimeout) {
@@ -28,7 +27,7 @@ actual object HttpClientFactory {
             socketTimeoutMillis = 30_000
             requestTimeoutMillis = 45_000
         }
-        install(WafCookieHandshakePlugin)
+        install(WafCookieHandshakePlugin) { platform = "android" }
 
         install(ContentNegotiation) {
             json(

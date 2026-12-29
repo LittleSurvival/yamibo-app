@@ -1,35 +1,12 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
 import com.fleeksoft.ksoup.Ksoup
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.value.BlogClassId
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncPortableEntityResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalLoadResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalPublishResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointPublishResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointRetentionResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyOperationClassification
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryPlanner
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryRemote
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncRecoveryOperationStager
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncSegmentedJournalRemote
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalRetirementRemoteResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.LoadedAppSyncJournal
-import me.thenano.yamibo.yamibo_app.repository.appsync.engine.LoadedAppSyncCheckpoint
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudConfigDefaults
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudResult
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementIntent
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementStage
-import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncReplicaKey
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncSequence
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationId
-import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupCoordinator
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupDeleteResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupObservationStore
@@ -37,10 +14,34 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupRea
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupReachabilityAnalyzer
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncCleanupRunResult
 import me.thenano.yamibo.yamibo_app.repository.appsync.cleanup.AppSyncSegmentGenerationCandidate
+import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointPublishResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncCheckpointRetentionResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalLoadResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalPublishResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncJournalRetirementRemoteResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyOperationClassification
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryPlanner
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryRemote
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncLegacyRecoveryResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncRecoveryOperationStager
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.AppSyncSegmentedJournalRemote
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.LoadedAppSyncCheckpoint
+import me.thenano.yamibo.yamibo_app.repository.appsync.engine.LoadedAppSyncJournal
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudConfigDefaults
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudResult
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementIntent
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncJournalRetirementStage
+import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncRecoveryPhase
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncAccountBinding
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncCausalContext
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationId
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncReplicaKey
+import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncSequence
 import me.thenano.yamibo.yamibo_app.store.appsync.AppSyncRemoteBlogKind
 import me.thenano.yamibo.yamibo_app.store.appsync.AppSyncRemoteBlogStore
-import me.thenano.yamibo.yamibo_app.store.appsync.StoredAppSyncRemoteBlog
 import me.thenano.yamibo.yamibo_app.store.appsync.SqlDelightAppSyncRecoveryStore
+import me.thenano.yamibo.yamibo_app.store.appsync.StoredAppSyncRemoteBlog
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 
 internal sealed interface AppSyncCloudResetResult {
@@ -76,11 +77,11 @@ internal class YamiboAppSyncJournalRemote(
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return result.toCloudResetFailure()
         }
-        val syncClass = first.blogClasses.firstOrNull {
+        val syncClass = first.classes.firstOrNull {
             it.name == AppSyncCloudConfigDefaults.BLOG_CLASS_NAME
         } ?: return AppSyncCloudResetResult.Verified(0)
-        store.saveClassId(accountBinding, syncClass.id)
-        val pages = when (val result = fetchAllPages(syncClass.id, firstPage = null)) {
+        store.saveClassId(accountBinding, syncClass.classId)
+        val pages = when (val result = fetchAllPages(syncClass.classId, firstPage = null)) {
             is BlogPagesResult.Success -> result.pages
             is BlogPagesResult.Failure -> return when (val failure = result.result) {
                 AppSyncJournalLoadResult.NotLoggedIn -> AppSyncCloudResetResult.FormExpired
@@ -93,16 +94,17 @@ internal class YamiboAppSyncJournalRemote(
             }
         }
         val verifiedIds = linkedSetOf<BlogId>()
-        for ((title1, bId) in pages.flatMap { it.blogs }) {
+        for (summary in pages.flatMap { it.blogs }) {
+            val bId = summary.blogId
             val title = normalizeListTitle(
-                title1,
+                summary.title,
                 AppSyncCloudConfigDefaults.BLOG_CLASS_NAME,
             )
             val candidate = StoredAppSyncRemoteBlog(
                 remoteKey = "delete-candidate:${bId.value}",
                 kind = AppSyncRemoteBlogKind.Journal,
                 blogId = bId,
-                classId = syncClass.id,
+                classId = syncClass.classId,
                 fingerprint = null,
                 validatedAtEpochMillis = 0,
                 contentUpdatedAtEpochMillis = null,
@@ -138,9 +140,7 @@ internal class YamiboAppSyncJournalRemote(
         var deleted = 0
         for (blogId in verifiedIds) {
             when (
-                val result = provider.deleteBlog(
-                    AppSyncBlogDeleteRequest(blogId = blogId, formHash = formHash),
-                )
+                val result = provider.deleteBlog(blogId = blogId, formHash = formHash)
             ) {
                 is AppSyncCloudResult.VerifiedSuccess,
                 AppSyncCloudResult.NotFound,
@@ -223,19 +223,17 @@ internal class YamiboAppSyncJournalRemote(
                 .filterNot { it.replicaKey == intent.replicaKey } + retirement,
             updatedAtEpochMillis = nowMillis(),
         )
-        val classSelection = existing.classId?.let(AppSyncBlogClassSelection::Existing)
+        val classSelection = existing.classId?.let(BlogClassSelection::Existing)
             ?: return AppSyncJournalRetirementRemoteResult.RetryableFailure(
                 "同步 index 缺少 class identity",
             )
         val acknowledgement = when (
             val result = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = existing.blogId,
-                    title = APP_SYNC_INDEX_TITLE,
-                    message = indexCodec.encode(payload),
-                    classSelection = classSelection,
-                    formHash = formHash,
-                ),
+                blogId = existing.blogId,
+                title = APP_SYNC_INDEX_TITLE,
+                message = indexCodec.encode(payload),
+                classSelection = classSelection,
+                formHash = formHash,
             )
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
@@ -254,7 +252,7 @@ internal class YamiboAppSyncJournalRemote(
                 result.describeForJournal(),
             )
         }
-        val candidateIds = (listOf(existing.blogId) + acknowledgement.candidateBlogIds).distinct()
+        val candidateIds = listOfNotNull(existing.blogId, acknowledgement.blogId).distinct()
         for (blogId in candidateIds) {
             val candidate = existing.copy(blogId = blogId)
             val verified = loadIndex(candidate, intent.accountBinding)
@@ -312,9 +310,7 @@ internal class YamiboAppSyncJournalRemote(
             }
         }
         return when (
-            val result = provider.deleteBlog(
-                AppSyncBlogDeleteRequest(candidate.blogId, formHash),
-            )
+            val result = provider.deleteBlog(candidate.blogId, formHash)
         ) {
             is AppSyncCloudResult.VerifiedSuccess,
             AppSyncCloudResult.NotFound,
@@ -397,13 +393,11 @@ internal class YamiboAppSyncJournalRemote(
         val expectedEnvelope = journalCodec.validate(encoded) as AppSyncJournalValidation.Valid
         val acknowledgement = when (
             val result = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = cached?.blogId,
-                    title = AppSyncJournalDefaults.journalTitle(payload.deviceId, payload.deviceEpoch),
-                    message = encoded,
-                    classSelection = classSelection,
-                    formHash = formHash,
-                ),
+                blogId = cached?.blogId,
+                title = AppSyncJournalDefaults.journalTitle(payload.deviceId, payload.deviceEpoch),
+                message = encoded,
+                classSelection = classSelection,
+                formHash = formHash,
             )
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
@@ -418,7 +412,7 @@ internal class YamiboAppSyncJournalRemote(
         }
 
         val blogId = cached?.blogId
-            ?: acknowledgement.candidateBlogIds.distinct().singleOrNull()
+            ?: acknowledgement.blogId
             ?: return AppSyncJournalPublishResult.Unknown(
                 "Journal create succeeded but the response did not identify one blog id",
             )
@@ -775,13 +769,11 @@ internal class YamiboAppSyncJournalRemote(
         }
         val acknowledgement = when (
             val result = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = null,
-                    title = AppSyncJournalDefaults.checkpointTitle(payload.checkpointId),
-                    message = encoded,
-                    classSelection = classSelection,
-                    formHash = formHash,
-                ),
+                blogId = null,
+                title = AppSyncJournalDefaults.checkpointTitle(payload.checkpointId),
+                message = encoded,
+                classSelection = classSelection,
+                formHash = formHash,
             )
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
@@ -795,7 +787,7 @@ internal class YamiboAppSyncJournalRemote(
             -> return AppSyncCheckpointPublishResult.Unknown(result.describeForJournal())
             else -> return AppSyncCheckpointPublishResult.TerminalFailure(result.describeForJournal())
         }
-        val blogId = acknowledgement.candidateBlogIds.distinct().singleOrNull()
+        val blogId = acknowledgement.blogId
             ?: return AppSyncCheckpointPublishResult.Unknown(
                 "Checkpoint create succeeded but the response did not identify one blog id",
             )
@@ -819,7 +811,7 @@ internal class YamiboAppSyncJournalRemote(
 
     private suspend fun publishCheckpointSegmented(
         payload: AppSyncCheckpointPayload,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncCheckpointPublishResult {
         val durableStore = recoveryStore
@@ -949,10 +941,8 @@ internal class YamiboAppSyncJournalRemote(
         for ((remoteKey, _, blogId) in toDelete) {
             when (
                 val result = provider.deleteBlog(
-                    AppSyncBlogDeleteRequest(
-                        blogId = blogId,
-                        formHash = formHash,
-                    ),
+                    blogId = blogId,
+                    formHash = formHash,
                 )
             ) {
                 is AppSyncCloudResult.VerifiedSuccess,
@@ -968,7 +958,7 @@ internal class YamiboAppSyncJournalRemote(
         retained.firstNotNullOfOrNull { it.classId }?.let { classId ->
             updateIndexBestEffort(
                 accountBinding = accountBinding,
-                classSelection = AppSyncBlogClassSelection.Existing(classId),
+                classSelection = BlogClassSelection.Existing(classId),
                 formHash = formHash,
             )
         }
@@ -1020,11 +1010,11 @@ internal class YamiboAppSyncJournalRemote(
         for (summary in pages.flatMap { it.blogs }) {
             val title = normalizeListTitle(summary.title, AppSyncCloudConfigDefaults.BLOG_CLASS_NAME)
             if (!title.startsWith(AppSyncJournalDefaults.ROOT_TITLE_PREFIX)) continue
-            val page = when (val fetched = provider.fetchBlog(summary.bId)) {
+            val page = when (val fetched = provider.fetchBlog(summary.blogId)) {
                 is AppSyncCloudResult.VerifiedSuccess -> fetched.value
                 else -> continue
             }
-            val rootBody = readerText(page.rootBlog.contentHtml)
+            val rootBody = readerText(page.blog.contentHtml)
             val root = segmentCodec.decodeRoot(rootBody).getOrNull() ?: continue
             if (root.accountBinding != accountBinding.value) continue
             val kind = when (root.kind) {
@@ -1042,7 +1032,7 @@ internal class YamiboAppSyncJournalRemote(
             }
             candidates += AppSyncSegmentGenerationCandidate(
                 generationId = root.generationId,
-                rootBlogId = summary.bId.value.toLong(),
+                rootBlogId = summary.blogId.value.toLong(),
                 rootFingerprint = stableAppSyncFingerprint(rootBody),
                 segmentBlogIds = loaded.segmentBlogIds,
                 payloadVerified = validPayload,
@@ -1066,9 +1056,7 @@ internal class YamiboAppSyncJournalRemote(
         return AppSyncCleanupCoordinator(
             store = observationStore,
             deleteBlog = { blogId ->
-                when (val deleted = provider.deleteBlog(
-                    AppSyncBlogDeleteRequest(BlogId(blogId.toInt()), formHash),
-                )) {
+                when (val deleted = provider.deleteBlog(BlogId(blogId.toInt()), formHash)) {
                     is AppSyncCloudResult.VerifiedSuccess,
                     AppSyncCloudResult.NotFound,
                     -> AppSyncCleanupDeleteResult.Verified
@@ -1239,8 +1227,8 @@ internal class YamiboAppSyncJournalRemote(
                 return AppSyncJournalLoadResult.TerminalFailure(resolved.reason)
         }
         val classId = when (classSelection) {
-            is AppSyncBlogClassSelection.Existing -> classSelection.classId
-            is AppSyncBlogClassSelection.Create ->
+            is BlogClassSelection.Existing -> classSelection.classId
+            is BlogClassSelection.Create ->
                 return AppSyncJournalLoadResult.Success(emptyList())
         }
         val firstPage = when (val result = provider.fetchMyBlogs(classId, page = 1)) {
@@ -1254,16 +1242,16 @@ internal class YamiboAppSyncJournalRemote(
                     AppSyncCloudConfigDefaults.BLOG_CLASS_NAME,
                 ) == APP_SYNC_INDEX_TITLE
             }
-            .maxWithOrNull(compareBy({ it.timeInfo.epoch }, { it.bId.value }))
+            .maxWithOrNull(compareBy({ it.timeCreate.epoch }, { it.blogId.value }))
         if (latestIndexSummary != null) {
             val index = StoredAppSyncRemoteBlog(
                 remoteKey = INDEX_REMOTE_KEY,
                 kind = AppSyncRemoteBlogKind.Index,
-                blogId = latestIndexSummary.bId,
+                blogId = latestIndexSummary.blogId,
                 classId = classId,
                 fingerprint = null,
                 validatedAtEpochMillis = 0,
-                contentUpdatedAtEpochMillis = latestIndexSummary.timeInfo.epoch * 1_000L,
+                contentUpdatedAtEpochMillis = latestIndexSummary.timeCreate.epoch?.times(1_000L),
             )
             when (val loadedIndex = loadIndex(index, accountBinding)) {
                 is IndexCandidateResult.Valid -> {
@@ -1297,7 +1285,7 @@ internal class YamiboAppSyncJournalRemote(
     ): AppSyncJournalLoadResult {
         val classId = knownClassId ?: when (val resolved = resolveClassSelection(accountBinding)) {
             is ClassSelectionResult.Success ->
-                (resolved.selection as? AppSyncBlogClassSelection.Existing)?.classId
+                (resolved.selection as? BlogClassSelection.Existing)?.classId
                     ?: return AppSyncJournalLoadResult.Success(emptyList())
             is ClassSelectionResult.Retryable ->
                 return AppSyncJournalLoadResult.RetryableFailure(resolved.reason)
@@ -1321,11 +1309,12 @@ internal class YamiboAppSyncJournalRemote(
                     AppSyncCloudConfigDefaults.BLOG_CLASS_NAME,
                 ) == APP_SYNC_INDEX_TITLE
             }
-            .maxWithOrNull(compareBy({ it.timeInfo.epoch }, { it.bId.value }))
-            ?.bId
-        for ((title, bId, _, _, _, timeInfo) in summaries) {
+            .maxWithOrNull(compareBy({ it.timeCreate.epoch }, { it.blogId.value }))
+            ?.blogId
+        for (summary in summaries) {
+            val bId = summary.blogId
             val normalizedTitle = normalizeListTitle(
-                title,
+                summary.title,
                 AppSyncCloudConfigDefaults.BLOG_CLASS_NAME,
             )
             when {
@@ -1337,7 +1326,7 @@ internal class YamiboAppSyncJournalRemote(
                         classId = classId,
                         fingerprint = null,
                         validatedAtEpochMillis = 0,
-                        contentUpdatedAtEpochMillis = timeInfo.epoch * 1_000L,
+                        contentUpdatedAtEpochMillis = summary.timeCreate.epoch?.times(1_000L),
                     )
                     when (val result = loadJournal(candidate, accountBinding)) {
                         is JournalCandidateResult.Valid -> {
@@ -1365,7 +1354,7 @@ internal class YamiboAppSyncJournalRemote(
                         classId = classId,
                         fingerprint = null,
                         validatedAtEpochMillis = 0,
-                        contentUpdatedAtEpochMillis = timeInfo.epoch * 1_000L,
+                        contentUpdatedAtEpochMillis = summary.timeCreate.epoch?.times(1_000L),
                     )
                     when (val result = preloadedIndex ?: loadIndex(index, accountBinding)) {
                         is IndexCandidateResult.Valid -> {
@@ -1395,7 +1384,7 @@ internal class YamiboAppSyncJournalRemote(
                         classId = classId,
                         fingerprint = null,
                         validatedAtEpochMillis = 0,
-                        contentUpdatedAtEpochMillis = timeInfo.epoch * 1_000L,
+                        contentUpdatedAtEpochMillis = summary.timeCreate.epoch?.times(1_000L),
                     )
                     when (val result = loadCheckpoint(candidate, accountBinding)) {
                         is CheckpointCandidateResult.Valid -> {
@@ -1437,13 +1426,13 @@ internal class YamiboAppSyncJournalRemote(
             -> return CheckpointCandidateResult.Retryable(result.describeForJournal())
             else -> return CheckpointCandidateResult.Terminal(result.describeForJournal())
         }
-        if (page.blogInfo.blogId != candidate.blogId ||
-            (!page.blogInfo.title.startsWith(AppSyncJournalDefaults.CHECKPOINT_TITLE_PREFIX) &&
-                !page.blogInfo.title.startsWith(AppSyncJournalDefaults.ROOT_TITLE_PREFIX))
+        if (page.blog.blogId != candidate.blogId ||
+            (!page.blog.title.startsWith(AppSyncJournalDefaults.CHECKPOINT_TITLE_PREFIX) &&
+                !page.blog.title.startsWith(AppSyncJournalDefaults.ROOT_TITLE_PREFIX))
         ) {
             return CheckpointCandidateResult.Terminal("Checkpoint reader identity does not match")
         }
-        val rootBody = readerText(page.rootBlog.contentHtml)
+        val rootBody = readerText(page.blog.contentHtml)
         val canonical = when (val loaded = loadCanonicalEnvelope(
             rootBody,
             AppSyncSegmentPayloadKind.Checkpoint,
@@ -1492,13 +1481,13 @@ internal class YamiboAppSyncJournalRemote(
             -> return JournalCandidateResult.Retryable(result.describeForJournal())
             else -> return JournalCandidateResult.Terminal(result.describeForJournal())
         }
-        if (page.blogInfo.blogId != candidate.blogId ||
-            (!page.blogInfo.title.startsWith(AppSyncJournalDefaults.JOURNAL_TITLE_PREFIX) &&
-                !page.blogInfo.title.startsWith(AppSyncJournalDefaults.ROOT_TITLE_PREFIX))
+        if (page.blog.blogId != candidate.blogId ||
+            (!page.blog.title.startsWith(AppSyncJournalDefaults.JOURNAL_TITLE_PREFIX) &&
+                !page.blog.title.startsWith(AppSyncJournalDefaults.ROOT_TITLE_PREFIX))
         ) {
             return JournalCandidateResult.Terminal("Journal reader identity does not match")
         }
-        val rootBody = readerText(page.rootBlog.contentHtml)
+        val rootBody = readerText(page.blog.contentHtml)
         val canonical = when (val loaded = loadCanonicalEnvelope(
             rootBody,
             AppSyncSegmentPayloadKind.Journal,
@@ -1548,10 +1537,10 @@ internal class YamiboAppSyncJournalRemote(
             -> return IndexCandidateResult.Retryable(result.describeForJournal())
             else -> return IndexCandidateResult.Terminal(result.describeForJournal())
         }
-        if (page.blogInfo.title != APP_SYNC_INDEX_TITLE) {
+        if (page.blog.title != APP_SYNC_INDEX_TITLE) {
             return IndexCandidateResult.Terminal("Index reader title does not match")
         }
-        return when (val validation = indexCodec.validateReaderHtml(page.rootBlog.contentHtml)) {
+        return when (val validation = indexCodec.validateReaderHtml(page.blog.contentHtml)) {
             is AppSyncIndexValidation.Valid -> {
                 if (validation.envelope.payload.accountBinding != accountBinding) {
                     IndexCandidateResult.Terminal("Index account binding does not match")
@@ -1604,12 +1593,12 @@ internal class YamiboAppSyncJournalRemote(
                 -> return CanonicalEnvelopeResult.Retryable(fetched.describeForJournal())
                 else -> return CanonicalEnvelopeResult.Terminal(fetched.describeForJournal())
             }
-            if (page.blogInfo.blogId != blogId ||
-                !page.blogInfo.title.startsWith(AppSyncJournalDefaults.SEGMENT_TITLE_PREFIX)
+            if (page.blog.blogId != blogId ||
+                !page.blog.title.startsWith(AppSyncJournalDefaults.SEGMENT_TITLE_PREFIX)
             ) {
                 return CanonicalEnvelopeResult.Terminal("Segment reader identity does not match")
             }
-            val body = readerText(page.rootBlog.contentHtml)
+            val body = readerText(page.blog.contentHtml)
             val segment = segmentCodec.decodeSegment(body).getOrElse {
                 return CanonicalEnvelopeResult.Terminal("Segment payload is invalid")
             }
@@ -1636,7 +1625,7 @@ internal class YamiboAppSyncJournalRemote(
 
     private suspend fun updateIndexBestEffort(
         accountBinding: SyncAccountBinding,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ) {
         val journals = store.loadKind(AppSyncRemoteBlogKind.Journal) +
@@ -1681,17 +1670,15 @@ internal class YamiboAppSyncJournalRemote(
         val encoded = indexCodec.encode(payload)
         val expected = indexCodec.validate(encoded) as AppSyncIndexValidation.Valid
         val result = provider.submitBlog(
-            AppSyncBlogWriteRequest(
-                blogId = existing?.blogId,
-                title = APP_SYNC_INDEX_TITLE,
-                message = encoded,
-                classSelection = classSelection,
-                formHash = formHash,
-            ),
+            blogId = existing?.blogId,
+            title = APP_SYNC_INDEX_TITLE,
+            message = encoded,
+            classSelection = classSelection,
+            formHash = formHash,
         )
         val acknowledgement = (result as? AppSyncCloudResult.VerifiedSuccess)?.value ?: return
         val blogId = existing?.blogId
-            ?: acknowledgement.candidateBlogIds.distinct().singleOrNull()
+            ?: acknowledgement.blogId
             ?: return
         val fingerprint = expected.envelope.fingerprint
         verifiedIndexCache = VerifiedIndex(blogId, expected.envelope.payload, fingerprint)
@@ -1712,17 +1699,17 @@ internal class YamiboAppSyncJournalRemote(
         accountBinding: SyncAccountBinding,
     ): ClassSelectionResult {
         store.loadClassId(accountBinding)?.let {
-            return ClassSelectionResult.Success(AppSyncBlogClassSelection.Existing(it))
+            return ClassSelectionResult.Success(BlogClassSelection.Existing(it))
         }
         return when (val result = provider.fetchMyBlogs()) {
             is AppSyncCloudResult.VerifiedSuccess -> {
-                val existing = result.value.blogClasses.firstOrNull {
+                val existing = result.value.classes.firstOrNull {
                     it.name == AppSyncCloudConfigDefaults.BLOG_CLASS_NAME
                 }
-                existing?.let { store.saveClassId(accountBinding, it.id) }
+                existing?.let { store.saveClassId(accountBinding, it.classId) }
                 ClassSelectionResult.Success(
-                    existing?.let { AppSyncBlogClassSelection.Existing(it.id) }
-                        ?: AppSyncBlogClassSelection.Create(AppSyncCloudConfigDefaults.BLOG_CLASS_NAME),
+                    existing?.let { BlogClassSelection.Existing(it.classId) }
+                        ?: BlogClassSelection.Create(AppSyncCloudConfigDefaults.BLOG_CLASS_NAME),
                 )
             }
             is AppSyncCloudResult.NetworkFailed,
@@ -1749,11 +1736,7 @@ internal class YamiboAppSyncJournalRemote(
                 else -> return BlogPagesResult.Failure(result.toJournalLoadFailure())
             }
             pages += page
-            val next = page.pageNav?.nextPageIndex
-                ?: page.pageNav?.totalPages?.takeIf { pageIndex < it }?.let { pageIndex + 1 }
-                ?: break
-            if (next <= pageIndex) break
-            pageIndex = next
+            pageIndex = page.pagination.nextBlogPage(pageIndex) ?: break
             current = null
         }
         if (pageIndex > MAX_DISCOVERY_PAGES) {
@@ -1807,8 +1790,8 @@ internal class YamiboAppSyncJournalRemote(
     private fun normalizeListTitle(title: String, className: String): String =
         title.removePrefix("[$className] ").trim()
 
-    private fun AppSyncBlogClassSelection.existingClassId(): BlogClassId? =
-        (this as? AppSyncBlogClassSelection.Existing)?.classId
+    private fun BlogClassSelection.existingClassId(): BlogClassId? =
+        (this as? BlogClassSelection.Existing)?.classId
 
     private fun completedRetirements(
         accountBinding: SyncAccountBinding,
@@ -1867,7 +1850,7 @@ internal class YamiboAppSyncJournalRemote(
     }
 
     private sealed interface ClassSelectionResult {
-        data class Success(val selection: AppSyncBlogClassSelection) : ClassSelectionResult
+        data class Success(val selection: BlogClassSelection) : ClassSelectionResult
         data class Retryable(val reason: String) : ClassSelectionResult
         data class Terminal(val reason: String) : ClassSelectionResult
     }

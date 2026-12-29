@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.page.BlogPage
 import io.github.littlesurvival.dto.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.value.BlogClassId
@@ -32,24 +33,22 @@ class DefaultAppSyncCloudConfigClient(
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return@guarded result.propagateFailure()
         }
-        val existingClass = firstPage.blogClasses
+        val existingClass = firstPage.classes
             .firstOrNull { it.name == AppSyncCloudConfigDefaults.BLOG_CLASS_NAME }
         val classSelection = existingClass?.let {
-            AppSyncBlogClassSelection.Existing(it.id)
-        } ?: AppSyncBlogClassSelection.Create(AppSyncCloudConfigDefaults.BLOG_CLASS_NAME)
+            BlogClassSelection.Existing(it.classId)
+        } ?: BlogClassSelection.Create(AppSyncCloudConfigDefaults.BLOG_CLASS_NAME)
 
         val updatedAt = nowMillis()
         val body = envelopeCodec.encode(encodedText, updatedAt)
         val expectedFingerprint = envelopeCodec.fingerprintFor(encodedText, updatedAt)
         val acknowledgement = when (
             val result = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = null,
-                    title = AppSyncCloudConfigDefaults.BLOG_NAME,
-                    message = body,
-                    classSelection = classSelection,
-                    formHash = formHash,
-                ),
+                blogId = null,
+                title = AppSyncCloudConfigDefaults.BLOG_NAME,
+                message = body,
+                classSelection = classSelection,
+                formHash = formHash,
             )
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
@@ -59,7 +58,7 @@ class DefaultAppSyncCloudConfigClient(
         when (
             val verified = discover(
                 expectedFingerprint = expectedFingerprint,
-                preferredBlogIds = acknowledgement.candidateBlogIds,
+                preferredBlogIds = listOfNotNull(acknowledgement.blogId),
                 allowStoreClear = false,
                 persistResult = true,
                 deleteDamagedCandidates = true,
@@ -68,9 +67,9 @@ class DefaultAppSyncCloudConfigClient(
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> verified
             else -> AppSyncCloudResult.AcknowledgedButUnverified(
-                messageText = acknowledgement.messageText,
+                messageText = acknowledgement.message,
                 reason = "Create was acknowledged but reload verification failed: ${verified.describe()}",
-                candidateBlogId = acknowledgement.candidateBlogIds.firstOrNull(),
+                candidateBlogId = acknowledgement.blogId,
             )
         }
     }
@@ -241,13 +240,11 @@ class DefaultAppSyncCloudConfigClient(
         val expectedFingerprint = envelopeCodec.fingerprintFor(encodedText, updatedAt)
         val acknowledgement = when (
             val result = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = blogId,
-                    title = AppSyncCloudConfigDefaults.BLOG_NAME,
-                    message = body,
-                    classSelection = AppSyncBlogClassSelection.Existing(classId),
-                    formHash = formHash,
-                ),
+                blogId = blogId,
+                title = AppSyncCloudConfigDefaults.BLOG_NAME,
+                message = body,
+                classSelection = BlogClassSelection.Existing(classId),
+                formHash = formHash,
             )
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
@@ -265,14 +262,14 @@ class DefaultAppSyncCloudConfigClient(
         ) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return@guarded AppSyncCloudResult.AcknowledgedButUnverified(
-                messageText = acknowledgement.messageText,
+                messageText = acknowledgement.message,
                 reason = "Update was acknowledged but reload verification failed: ${result.describe()}",
                 candidateBlogId = blogId,
             )
         }
         if (reloaded.envelope.fingerprint != expectedFingerprint) {
             return@guarded AppSyncCloudResult.AcknowledgedButUnverified(
-                messageText = acknowledgement.messageText,
+                messageText = acknowledgement.message,
                 reason = "Update reload returned a different config fingerprint",
                 candidateBlogId = blogId,
             )
@@ -304,18 +301,18 @@ class DefaultAppSyncCloudConfigClient(
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return result.propagateFailure()
         }
-        val configClass = initial.blogClasses
+        val configClass = initial.classes
             .firstOrNull { it.name == AppSyncCloudConfigDefaults.BLOG_CLASS_NAME }
-        val allClassNames = initial.blogClasses.associate { it.name to it.id }
+        val allClassNames = initial.classes.associate { it.name to it.classId }
 
         val candidates = linkedMapOf<BlogId, Candidate>()
         if (configClass != null) {
-            when (val pages = fetchAllBlogPages(configClass.id)) {
+            when (val pages = fetchAllBlogPages(configClass.classId)) {
                 is AppSyncCloudResult.VerifiedSuccess -> {
                     pages.value.forEach { page ->
                         collectCandidates(
                             page = page,
-                            classId = configClass.id,
+                            classId = configClass.classId,
                             classNames = allClassNames,
                             destination = candidates,
                         )
@@ -451,12 +448,7 @@ class DefaultAppSyncCloudConfigClient(
                 else -> return result.propagateFailure()
             }
             pages += page
-            val nav = page.pageNav
-            val nextPage = nav?.nextPageIndex
-                ?: nav?.totalPages?.takeIf { pageIndex < it }?.let { pageIndex + 1 }
-                ?: break
-            if (nextPage <= pageIndex) break
-            pageIndex = nextPage
+            pageIndex = page.pagination.nextBlogPage(pageIndex) ?: break
             current = null
         }
         if (pageIndex > MAX_DISCOVERY_PAGES) {
@@ -483,11 +475,11 @@ class DefaultAppSyncCloudConfigClient(
                 .firstOrNull { it.value == matchedClass }
                 ?.key
             if (normalizeListTitle(summary.title, className) == AppSyncCloudConfigDefaults.BLOG_NAME) {
-                if (summary.bId !in destination) {
-                    destination[summary.bId] = Candidate(
-                        blogId = summary.bId,
+                if (summary.blogId !in destination) {
+                    destination[summary.blogId] = Candidate(
+                        blogId = summary.blogId,
                         classId = matchedClass,
-                        listUpdatedAtEpochSeconds = summary.timeInfo.epoch,
+                        listUpdatedAtEpochSeconds = summary.timeCreate.epoch ?: 0L,
                     )
                 }
             }
@@ -501,18 +493,18 @@ class DefaultAppSyncCloudConfigClient(
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return result.propagateFailure()
         }
-        if (page.blogInfo.blogId != candidate.blogId) {
+        if (page.blog.blogId != candidate.blogId) {
             return AppSyncCloudResult.ParseFailed(
                 reason = "Reader page blog id did not match the requested blog id",
             )
         }
-        if (page.blogInfo.title != AppSyncCloudConfigDefaults.BLOG_NAME) {
+        if (page.blog.title != AppSyncCloudConfigDefaults.BLOG_NAME) {
             return AppSyncCloudResult.ValidationFailed(
                 reason = "Reader page title did not match the fixed config title",
                 markerPresent = false,
             )
         }
-        return when (val validation = envelopeCodec.validateReaderHtml(page.rootBlog.contentHtml)) {
+        return when (val validation = envelopeCodec.validateReaderHtml(page.blog.contentHtml)) {
             is AppSyncCloudEnvelopeValidation.Valid -> {
                 AppSyncCloudResult.VerifiedSuccess(
                     VerifiedCandidate(
@@ -551,7 +543,7 @@ class DefaultAppSyncCloudConfigClient(
         val deletionValidation = validateDeletionTarget(page, blogId, requireDamaged)
         if (deletionValidation != null) return deletionValidation
 
-        return when (val result = provider.deleteBlog(AppSyncBlogDeleteRequest(blogId, formHash))) {
+        return when (val result = provider.deleteBlog(blogId, formHash)) {
             is AppSyncCloudResult.VerifiedSuccess,
             AppSyncCloudResult.NotFound,
             -> completeVerifiedDeletion(blogId, mutateStore)
@@ -566,18 +558,18 @@ class DefaultAppSyncCloudConfigClient(
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return result.propagateFailure()
         }
-        val configClass = initial.blogClasses
+        val configClass = initial.classes
             .firstOrNull { it.name == AppSyncCloudConfigDefaults.BLOG_CLASS_NAME }
             ?: return AppSyncCloudResult.ValidationFailed(
                 reason = "Fixed config blog class was not found",
                 markerPresent = true,
             )
-        val pages = when (val result = fetchAllBlogPages(configClass.id)) {
+        val pages = when (val result = fetchAllBlogPages(configClass.classId)) {
             is AppSyncCloudResult.VerifiedSuccess -> result.value
             else -> return result.propagateFailure()
         }
-        return if (pages.any { page -> page.blogs.any { it.bId == blogId } }) {
-            AppSyncCloudResult.VerifiedSuccess(configClass.id)
+        return if (pages.any { page -> page.blogs.any { it.blogId == blogId } }) {
+            AppSyncCloudResult.VerifiedSuccess(configClass.classId)
         } else {
             AppSyncCloudResult.NotFound
         }
@@ -618,18 +610,18 @@ class DefaultAppSyncCloudConfigClient(
         blogId: BlogId,
         requireDamaged: Boolean,
     ): AppSyncCloudResult<Unit>? {
-        if (page.blogInfo.blogId != blogId) {
+        if (page.blog.blogId != blogId) {
             return AppSyncCloudResult.ParseFailed(
                 reason = "Delete verification loaded a different blog id",
             )
         }
-        if (page.blogInfo.title != AppSyncCloudConfigDefaults.BLOG_NAME) {
+        if (page.blog.title != AppSyncCloudConfigDefaults.BLOG_NAME) {
             return AppSyncCloudResult.ValidationFailed(
                 reason = "Delete target does not have the fixed config title",
                 markerPresent = false,
             )
         }
-        return when (val validation = envelopeCodec.validateReaderHtml(page.rootBlog.contentHtml)) {
+        return when (val validation = envelopeCodec.validateReaderHtml(page.blog.contentHtml)) {
             is AppSyncCloudEnvelopeValidation.Valid -> {
                 if (requireDamaged) {
                     AppSyncCloudResult.Conflict(

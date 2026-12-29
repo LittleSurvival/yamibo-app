@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.profile.settings.access.IBackgroundAccessSetupScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IBackupSettingsScreen
@@ -42,6 +43,7 @@ internal fun SettingsScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .centeredFeed()
                 .verticalScroll(rememberScrollState()),
         ) {
             SettingsItem(
@@ -137,7 +139,7 @@ internal fun SettingsScreen() {
             SettingsItem(
                 icon = YamiboIcons.EditOrSign,
                 title = i18n("簽到設定"),
-                subtitle = i18n("每日簽到模式與補簽偏好"),
+                subtitle = i18n("每日簽到提醒與開啟方式"),
                 onClick = { navigator.navigate(ISettingsCategoryScreen("sign")) },
             )
         }

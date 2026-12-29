@@ -5,8 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.model.User
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.CancellationException
@@ -36,8 +35,9 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
     }
     val tid = ThreadId(pageKey.tid)
     var page by remember(key) { mutableStateOf<ThreadPage?>(null) }
-    var chapters by remember(key) { mutableStateOf(emptyList<ThreadSummary>()) }
-    var author by remember(key) { mutableStateOf<User?>(null) }
+    var chapters by remember(key) { mutableStateOf(emptyList<ComicChapter>()) }
+    val authorId = pageKey.authorId?.takeIf { it > 0 }?.let(::UserId)
+        ?: page?.thread?.author?.takeIf { it.uid.value > 0 && it.anonymous != true }?.uid
     var imageOnly by remember(key) { mutableStateOf(false) }
     var chooseMode by remember(key) { mutableStateOf(false) }
     var ready by remember(key) { mutableStateOf(false) }
@@ -47,19 +47,14 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
             val current = downloads.getDownloadedPage(pageKey)
             page = current
             if (current != null) {
-                val owner = auth.currentUser()?.uid
+                val owner = auth.currentUser()?.user?.uid
                 if (owner != null) {
                     try {
-                        chapters = catalog.downloadedReaderChapters(owner, current.thread.forum.fid, tid)
+                        chapters = catalog.downloadedReaderChapters(owner, current.forum.fid, tid)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         error = e.message
                     }
-                }
-                author = chapters.firstOrNull { it.tid == tid }?.author
-                    ?: current.posts.firstOrNull { it.floor == 1 || it.author.uid.value == pageKey.authorId }?.author
-                if (author == null && pageKey.authorId == null && pageKey.page > 1) {
-                    author = downloads.getDownloadedPage(pageKey.copy(page = 1))?.posts?.firstOrNull { it.floor == 1 }?.author
                 }
             } else imageOnly = when (key) {
                 is TagMangaChapterDownloadKey -> !downloads.getTagMangaChapterImages(key).isNullOrEmpty()
@@ -74,11 +69,11 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
         }
     }
     val chapter = chapters.firstOrNull { it.tid == tid }
-    val seed = chapter ?: page?.let { ThreadSummary(tid, it.thread.title, it.thread.forum.fid, hasPoll = false, url = "", author = author) }
-    fun openComic(target: ThreadSummary) {
+    val seed = chapter ?: page?.let { ComicChapter(tid, it.thread.title, null, 0, 1) }
+    fun openComic(target: ComicChapter) {
         onDismiss()
-        navigator.navigate(IImageReaderScreen(target.tid, null, target.fid ?: page?.thread?.forum?.fid,
-            target.title, authorId = target.author?.uid, smartSeed = target, loadHistory = true,
+        navigator.navigate(IImageReaderScreen(target.tid, null, page?.forum?.fid,
+            target.title, authorId = authorId.takeIf { target.tid == tid }, smartSeed = target, loadHistory = true,
             offlineOnly = true, offlinePage = pageKey.takeIf { target.tid == tid }))
     }
     val actions = ButtonDefaults.textButtonColors(contentColor = colors.brownPrimary, disabledContentColor = colors.textDark.copy(alpha = 0.45f))
@@ -89,9 +84,9 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
                 Text(current?.thread?.title ?: item.title)
                 if (!ready) CircularProgressIndicator(color = colors.brownPrimary)
                 if (current != null) {
-                    val preferred = LocalAppSettingsRepository.current.forumReadingMode(current.thread.forum.fid).getValue()
+                    val preferred = LocalAppSettingsRepository.current.forumReadingMode(current.forum.fid).getValue()
                     val available = ForumReadingMode.entries.filter { mode ->
-                        mode == ForumReadingMode.Forum || author != null && (mode != ForumReadingMode.SmartComic || seed != null)
+                        mode == ForumReadingMode.Forum || authorId != null && (mode != ForumReadingMode.SmartComic || seed != null)
                     }
                     val default = preferred.takeIf { it in available } ?: ForumReadingMode.Forum
                     val modes = if (chooseMode) listOf(default) + (available - default) else listOf(default)
@@ -104,7 +99,7 @@ internal fun DownloadedReaderDialog(item: DownloadedContentItem, onDismiss: () -
                                 val novel = mode == ForumReadingMode.Novel
                                 navigator.navigate(IThreadReaderScreen(tid, current.thread.title,
                                     threadType = if (novel) ThreadEntryType.Novel else ThreadEntryType.Normal,
-                                    authorId = if (novel) author?.uid else pageKey.authorId?.let(::UserId),
+                                    authorId = if (novel) authorId else pageKey.authorId?.let(::UserId),
                                     initialPage = pageKey.page, offlineOnly = true, offlinePage = pageKey))
                             }
                         }, colors = actions) { Text(mode.label()) }

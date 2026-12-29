@@ -1,12 +1,13 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
-import io.github.littlesurvival.YamiboRoute
-import io.github.littlesurvival.fetch.FetchFactory
+import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.parser.Parser
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
+import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -15,14 +16,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
-import me.thenano.yamibo.yamibo_app.util.time.deviceLocalDay
-import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
-import io.ktor.http.contentType
-import com.fleeksoft.ksoup.Ksoup
-import com.fleeksoft.ksoup.parser.Parser
+import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import me.thenano.yamibo.yamibo_app.factory.HttpClientFactory
 import me.thenano.yamibo.yamibo_app.factory.IMAGE_ACCEPT
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
+import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
+import me.thenano.yamibo.yamibo_app.util.time.deviceLocalDay
 
 internal class DownloadQuotaExceededException : IllegalStateException("今日下載額度已用完，請明天再試。")
 
@@ -93,10 +93,10 @@ open class DownloadImageFetcher(
 
     open suspend fun fetch(url: String): ByteArray {
         val normalized = normalizeDownloadImageUrl(url)
-        val forum = Url(YamiboRoute.Domain.build())
+        val forum = Url(YAMIBO_SITE)
         val target = Url(normalized)
         val response = client.get(target) {
-            header(HttpHeaders.UserAgent, FetchFactory.Device.MOBILE.userAgent)
+            header(HttpHeaders.UserAgent, FORUM_MOBILE_USER_AGENT)
             header(HttpHeaders.Accept, IMAGE_ACCEPT)
             if (target.protocol == forum.protocol && target.host == forum.host && target.port == forum.port) {
                 val cookie = cookieProvider()
@@ -134,12 +134,12 @@ fun normalizeDownloadImageUrl(url: String): String {
     return when {
         source.startsWith("//") -> "https:$source"
         source.startsWith("data:", ignoreCase = true) || source.contains("://") -> source
-        else -> "${YamiboRoute.Domain.build().trimEnd('/')}/${source.removePrefix("/")}"
+        else -> "${YAMIBO_SITE.trimEnd('/')}/${source.removePrefix("/")}"
     }
 }
 
 private fun repairMalformedImageUri(url: String): String {
-    val domain = YamiboRoute.Domain.build().trimEnd('/')
+    val domain = YAMIBO_SITE.trimEnd('/')
     val offset = domain.length + 1
     val repaired = when {
         url.startsWith("http://data:image/", ignoreCase = true) -> url.substring("http://".length)

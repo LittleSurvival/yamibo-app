@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
 import com.fleeksoft.ksoup.Ksoup
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
@@ -41,7 +42,7 @@ internal class AppSyncSegmentPublisher(
         canonicalEnvelope: String,
         kind: AppSyncSegmentPayloadKind,
         identity: String,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentPublishResult {
         val session = recoveryStore.session(sessionId)
@@ -81,17 +82,15 @@ internal class AppSyncSegmentPublisher(
                 nextBlogId = nextBlogId?.value?.toLong(),
             )
             val submitted = provider.submitBlog(
-                AppSyncBlogWriteRequest(
-                    blogId = null,
-                    title = AppSyncJournalDefaults.segmentTitle(kind, session.generationId, index),
-                    message = body,
-                    classSelection = classSelection,
-                    formHash = formHash,
-                ),
+                blogId = null,
+                title = AppSyncJournalDefaults.segmentTitle(kind, session.generationId, index),
+                message = body,
+                classSelection = classSelection,
+                formHash = formHash,
             )
             val candidate = when (submitted) {
                 is AppSyncCloudResult.VerifiedSuccess ->
-                    submitted.value.candidateBlogIds.distinct().singleOrNull()
+                    submitted.value.blogId
                         ?: reconcileSegment(session.generationId, index, fingerprint)
                 is AppSyncCloudResult.AcknowledgedButUnverified,
                 is AppSyncCloudResult.NetworkFailed,
@@ -135,17 +134,15 @@ internal class AppSyncSegmentPublisher(
             )
         }
         val submittedRoot = provider.submitBlog(
-            AppSyncBlogWriteRequest(
-                blogId = null,
-                title = AppSyncJournalDefaults.rootTitle(kind, session.generationId),
-                message = rootBody,
-                classSelection = classSelection,
-                formHash = formHash,
-            ),
+            blogId = null,
+            title = AppSyncJournalDefaults.rootTitle(kind, session.generationId),
+            message = rootBody,
+            classSelection = classSelection,
+            formHash = formHash,
         )
         val rootId = when (submittedRoot) {
             is AppSyncCloudResult.VerifiedSuccess ->
-                submittedRoot.value.candidateBlogIds.distinct().singleOrNull()
+                submittedRoot.value.blogId
                     ?: reconcileRoot(session.generationId, rootFingerprint)
             is AppSyncCloudResult.AcknowledgedButUnverified,
             is AppSyncCloudResult.NetworkFailed,
@@ -206,11 +203,11 @@ internal class AppSyncSegmentPublisher(
         is AppSyncCloudResult.VerifiedSuccess -> {
             val page = loaded.value
             val body = try {
-                Ksoup.parseBodyFragment(page.rootBlog.contentHtml).body().text()
+                Ksoup.parseBodyFragment(page.blog.contentHtml).body().text()
             } catch (_: Throwable) {
-                page.rootBlog.contentHtml
+                page.blog.contentHtml
             }
-            if (page.blogInfo.blogId == blogId && validate(page.blogInfo.title, body)) {
+            if (page.blog.blogId == blogId && validate(page.blog.title, body)) {
                 Verification.Valid
             } else {
                 Verification.Terminal("Authoritative Blog does not match the staged payload")

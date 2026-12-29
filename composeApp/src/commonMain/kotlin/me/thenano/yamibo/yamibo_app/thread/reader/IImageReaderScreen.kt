@@ -1,8 +1,8 @@
-﻿package me.thenano.yamibo.yamibo_app.thread.reader
+package me.thenano.yamibo.yamibo_app.thread.reader
 
-import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import androidx.compose.runtime.Composable
 import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
@@ -15,6 +15,7 @@ import me.thenano.yamibo.yamibo_app.navigation.RestorableScreenSnapshot
 import me.thenano.yamibo.yamibo_app.navigation.TypedRestorableNavigatableDecoder
 import me.thenano.yamibo.yamibo_app.navigation.decodeRestorePayload
 import me.thenano.yamibo.yamibo_app.navigation.restoreSnapshot
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 
 @Serializable
 private data class ImageReaderRestorePayload(
@@ -29,7 +30,7 @@ private data class ImageReaderRestorePayload(
     val authorId: Int? = null,
     val tagPage: Int? = null,
     val tagTotalPages: Int? = null,
-    val smartSeed: ThreadSummary? = null,
+    val smartSeed: ComicChapter? = null,
     val rssSubscriptionId: Long? = null,
     val rssTitle: String? = null,
     val rssQuery: String? = null,
@@ -58,7 +59,7 @@ class IImageReaderScreen(
     val tagPage: Int? = null,
     val tagTotalPages: Int? = null,
 
-    val smartSeed: ThreadSummary? = null,
+    val smartSeed: ComicChapter? = null,
     internal val smartNeighbors: List<ThreadSummary> = emptyList(),
 
     // RSS Search Catalog Mode Fields:

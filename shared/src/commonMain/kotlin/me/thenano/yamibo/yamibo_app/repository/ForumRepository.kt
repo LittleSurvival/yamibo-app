@@ -1,14 +1,14 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.AddFavoriteResult
-import io.github.littlesurvival.dto.page.FilterType
 import io.github.littlesurvival.dto.page.ForumPage
 import io.github.littlesurvival.dto.page.HomePage
-import io.github.littlesurvival.dto.page.OrderType
 import io.github.littlesurvival.dto.page.SearchPage
+import io.github.littlesurvival.dto.query.ForumOrder
+import io.github.littlesurvival.dto.response.FavoriteResponse
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
+import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.flow.StateFlow
@@ -22,8 +22,8 @@ interface ForumRepository {
     suspend fun fetchForum(
         fid: ForumId,
         page: Int = 1,
-        filterType: FilterType? = null,
-        orderType: OrderType? = null,
+        filterType: ForumFilterTypeId? = null,
+        orderType: ForumOrder? = null,
     ): YamiboResult<ForumPage>
     suspend fun fetchSearch(
         query: String,
@@ -32,19 +32,18 @@ interface ForumRepository {
     ): YamiboResult<SearchPage>
 
     suspend fun fetchSearchById(
-        query: String,
         searchId: SearchId,
         page: Int = 1
     ): YamiboResult<SearchPage>
 
-    suspend fun addFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<AddFavoriteResult>
+    suspend fun addFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<FavoriteResponse>
     suspend fun removeFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<String>
 
     fun getCachedHomePage(): HomePage?
     fun getCachedForumPage(
         fid: ForumId,
         page: Int = 1,
-        filterType: FilterType? = null,
-        orderType: OrderType? = null,
+        filterType: ForumFilterTypeId? = null,
+        orderType: ForumOrder? = null,
     ): ForumPage?
 }

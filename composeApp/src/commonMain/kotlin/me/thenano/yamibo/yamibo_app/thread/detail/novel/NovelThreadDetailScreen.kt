@@ -11,9 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -33,7 +32,9 @@ import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ThreadReadi
 import me.thenano.yamibo.yamibo_app.repository.contentcover.findThreadCoverCandidate
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import me.thenano.yamibo.yamibo_app.repository.thread.readerPageWithPins
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
@@ -169,16 +170,16 @@ internal fun NovelThreadDetailScreen(tid: ThreadId, title: String, authorId: Use
 
     fun favoriteTarget(): FavoriteTargetPayload.Thread {
         val currentTitle = (state as? ThreadState.Success)?.page?.thread?.title ?: title
-        val currentForumId = (state as? ThreadState.Success)?.page?.thread?.forum?.fid
-        val currentForumName = (state as? ThreadState.Success)?.page?.thread?.forum?.name
-        val firstPost = (state as? ThreadState.Success)?.page?.posts?.firstOrNull { it.floor == 1 }
+        val currentForumId = (state as? ThreadState.Success)?.page?.forum?.fid
+        val currentForumName = (state as? ThreadState.Success)?.page?.forum?.name
+        val firstPost = (state as? ThreadState.Success)?.page?.posts?.firstOrNull { it.isFirst }
         return FavoriteTargetPayload.Thread(
             tid = tid,
             title = currentTitle,
             threadType = ReadHistoryRepository.ThreadEntryType.Novel,
             authorId = authorId,
             coverUrl = canonicalCover?.resolvedUrl ?: readHistory?.threadCover,
-            lastUpdatedTime = firstPost?.lastEditedTime?.epochMillisOrNull() ?: firstPost?.timeCreate?.epochMillisOrNull(),
+            lastUpdatedTime = firstPost?.lastEditedTime()?.epochMillisOrNull() ?: firstPost?.timeCreate?.epochMillisOrNull(),
             forumId = currentForumId,
             forumName = currentForumName
         )
@@ -580,8 +581,8 @@ private fun ThreadContent(
 ) {
     val colors = YamiboTheme.colors
     val thread = threadPage.thread
-    val firstPost = threadPage.posts.firstOrNull()
-    val totalPages = threadPage.pageNav?.totalPages ?: 1
+    val firstPost = threadPage.posts.firstOrNull { it.isFirst }
+    val totalPages = threadPage.pagination.totalPages
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         /** Thread Header */
@@ -593,7 +594,7 @@ private fun ThreadContent(
                 onFavorite = onFavorite,
                 onFavoriteLongPress = onFavoriteLongPress,
                 onShare = {
-                    val url = YamiboRoute.Thread(thread.tid).build()
+                    val url = normalizeYamiboUrl("forum.php?mod=viewthread&tid=${thread.tid.value}&mobile=2")
                     shareText(platformContext, url, thread.title)
                 },
                 onContinueRead = onContinueRead,

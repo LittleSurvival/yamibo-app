@@ -3,9 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.rss
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.RssSearchSubscription
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
@@ -21,7 +20,6 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncMutationRecorder
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.RssSearchSubscription
 
 class RssSearchSubscriptionRepositoryImpl private constructor(
     private val db: Database,
@@ -95,19 +93,13 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
                 lastRefreshFinishedAt = null,
                 lastRefreshStatus = null,
                 lastRefreshMessage = null,
-                lastSearchId = searchPage.searchId?.value?.toLong(),
-                lastTotalCount = searchPage.totalCount.toLong(),
+                lastSearchId = searchPage.searchId.value.toLong(),
+                lastTotalCount = searchPage.pagination.total?.toLong() ?: 0L,
             )
         }
         val id = subscriptionQueries.lastInsertedId().executeAsOne()
-        saveSearchPageCache(
-            subscriptionId = id,
-            pageIndex = searchPage.pageNav?.currentPage ?: 1,
-            searchPage = normalizeSearchPageForum(searchPage, scopedForumId),
-            fetchedAt = now,
-        )
-        val seededPage = normalizeSearchPageForum(searchPage, scopedForumId)
-        mergeResults(id, seededPage.threads, now, pageIndex = seededPage.pageNav?.currentPage ?: 1, pageForumId = seededPage.forumId)
+        saveSearchPageCache(id, searchPage, now)
+        mergeResults(id, searchPage, now)
         reloadState()
         return YamiboResult.Success(id)
     }
@@ -196,17 +188,17 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
                     .map { it.threadId }
                     .toSet()
                 val now = currentTimeMillis()
-                val scopedPage = normalizeSearchPageForum(searchResult.value, subscription.forumId?.toInt()?.let(::ForumId))
-                saveSearchPageCache(subscriptionId, scopedPage.pageNav?.currentPage ?: 1, scopedPage, now)
-                mergeResults(subscriptionId, scopedPage.threads, now, pageIndex = 1, pageForumId = scopedPage.forumId)
+                val scopedPage = searchResult.value
+                saveSearchPageCache(subscriptionId, scopedPage, now)
+                mergeResults(subscriptionId, scopedPage, now)
                 val newCount = searchResult.value.threads.count { it.tid.value.toLong() !in beforeThreadIds }
                 val totalCount = resultQueries.countBySubscription(subscriptionId).executeAsOne().toInt()
                 subscriptionQueries.updateRefreshFinished(
                     lastRefreshFinishedAt = now,
                     lastRefreshStatus = RssSearchSubscriptionRepository.RefreshStatus.Success.name,
                     lastRefreshMessage = null,
-                    lastSearchId = scopedPage.searchId?.value?.toLong(),
-                    lastTotalCount = scopedPage.totalCount.toLong(),
+                    lastSearchId = scopedPage.searchId.value.toLong(),
+                    lastTotalCount = scopedPage.pagination.total?.toLong() ?: subscription.lastTotalCount,
                     updatedAt = now,
                     id = subscriptionId,
                 )
@@ -257,40 +249,38 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
         val searchResult = if (safePage == 1) {
             fetchSearch(subscriptionRow.query, forumId)
         } else if (subscriptionRow.lastSearchId == null) {
-            fetchSearch(subscriptionRow.query, forumId).flatMapSuccess { first ->
+            fetchSearch(subscriptionRow.query, forumId).flatMapSuccess { firstPage ->
                 val now = currentTimeMillis()
-                val firstPage = normalizeSearchPageForum(first, forumId)
-                saveSearchPageCache(subscriptionId, firstPage.pageNav?.currentPage ?: 1, firstPage, now)
-                mergeResults(subscriptionId, firstPage.threads, now, pageIndex = 1, pageForumId = firstPage.forumId)
+                saveSearchPageCache(subscriptionId, firstPage, now)
+                mergeResults(subscriptionId, firstPage, now)
                 subscriptionQueries.updateRefreshFinished(
                     lastRefreshFinishedAt = now,
                     lastRefreshStatus = RssSearchSubscriptionRepository.RefreshStatus.Success.name,
                     lastRefreshMessage = null,
-                    lastSearchId = firstPage.searchId?.value?.toLong(),
-                    lastTotalCount = firstPage.totalCount.toLong(),
+                    lastSearchId = firstPage.searchId.value.toLong(),
+                    lastTotalCount = firstPage.pagination.total?.toLong() ?: subscriptionRow.lastTotalCount,
                     updatedAt = now,
                     id = subscriptionId,
                 )
                 effectiveSubscriptionRow = subscriptionQueries.getById(subscriptionId).executeAsOne()
-                firstPage.searchId?.let { forumRepository.fetchSearchById(subscriptionRow.query, it, safePage) }
-                    ?: YamiboResult.Failure("搜尋頁缺少 search id")
+                forumRepository.fetchSearchById(firstPage.searchId, safePage)
             }
         } else {
-            forumRepository.fetchSearchById(subscriptionRow.query, SearchId(subscriptionRow.lastSearchId.toInt()), safePage)
+            forumRepository.fetchSearchById(SearchId(subscriptionRow.lastSearchId.toInt()), safePage)
         }
         val searchPage = when (searchResult) {
-            is YamiboResult.Success -> normalizeSearchPageForum(searchResult.value, forumId)
+            is YamiboResult.Success -> searchResult.value
             else -> return buildCachedCatalogPage(effectiveSubscriptionRow, safePage)
         }
         val now = currentTimeMillis()
-        saveSearchPageCache(subscriptionId, safePage, searchPage, now)
-        mergeResults(subscriptionId, searchPage.threads, now, pageIndex = safePage, pageForumId = searchPage.forumId)
+        saveSearchPageCache(subscriptionId, searchPage, now)
+        mergeResults(subscriptionId, searchPage, now)
         subscriptionQueries.updateRefreshFinished(
             lastRefreshFinishedAt = now,
             lastRefreshStatus = RssSearchSubscriptionRepository.RefreshStatus.Success.name,
             lastRefreshMessage = null,
-            lastSearchId = searchPage.searchId?.value?.toLong() ?: effectiveSubscriptionRow.lastSearchId,
-            lastTotalCount = searchPage.totalCount.toLong(),
+            lastSearchId = searchPage.searchId.value.toLong(),
+            lastTotalCount = searchPage.pagination.total?.toLong() ?: effectiveSubscriptionRow.lastTotalCount,
             updatedAt = now,
             id = subscriptionId,
         )
@@ -298,13 +288,9 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
         val subscription = subscriptionQueries.getById(subscriptionId).executeAsOne().toSummary()
         return RssSearchSubscriptionRepository.CatalogPage(
             subscription = subscription,
-            tagPage = TagPage(
-                tagName = subscription.title,
-                threadSummaries = searchPage.threads,
-                pageNav = searchPage.pageNav?.copy(currentPage = safePage),
-            ),
+            threads = searchPage.threads,
+            pagination = searchPage.pagination,
             readThreadIds = readThreadIds(subscriptionId),
-            totalResults = searchPage.totalCount,
         )
     }
 
@@ -331,22 +317,15 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
         val cache = pageCacheQueries.getByPage(subscription.id, safePage.toLong()).executeAsOneOrNull()
             ?: return null
         val searchPage = runCatching {
-            normalizeSearchPageForum(
-                json.decodeFromString<SearchPage>(cache.pageJson),
-                subscription.forumId,
-            )
+            json.decodeFromString<SearchPage>(cache.pageJson)
         }
             .onFailure { Logger.d(TAG, "Failed to decode cached RSS catalog page subscriptionId=${subscription.id} page=$safePage", it) }
             .getOrNull() ?: return null
         return RssSearchSubscriptionRepository.CatalogPage(
             subscription = subscription,
-            tagPage = TagPage(
-                tagName = subscription.title,
-                threadSummaries = normalizeThreadsForum(searchPage.threads, searchPage.forumId ?: subscription.forumId),
-                pageNav = searchPage.pageNav?.copy(currentPage = safePage),
-            ),
+            threads = searchPage.threads,
+            pagination = searchPage.pagination,
             readThreadIds = readThreadIds(subscription.id),
-            totalResults = searchPage.totalCount,
         )
     }
 
@@ -445,59 +424,61 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
 
     private fun mergeResults(
         subscriptionId: Long,
-        threads: List<ThreadSummary>,
+        page: SearchPage,
         seenAt: Long,
-        pageIndex: Int?,
-        pageForumId: ForumId? = null,
     ) {
         db.transaction {
-            threads.forEachIndexed { index, thread ->
-                val normalizedThread = normalizeThreadForum(thread, pageForumId)
+            page.threads.forEachIndexed { index, thread ->
+                val attachment = when (thread.attachment) {
+                    2 -> "Image"
+                    1 -> "Other"
+                    else -> null
+                }
                 resultQueries.insertResultIgnore(
                     subscriptionId = subscriptionId,
-                    threadId = normalizedThread.tid.value.toLong(),
-                    title = normalizedThread.title,
-                    forumId = normalizedThread.fid?.value?.toLong(),
-                    attachmentType = normalizedThread.attachmentType?.name,
-                    hasPoll = if (normalizedThread.hasPoll) 1 else 0,
-                    url = normalizedThread.url,
-                    authorId = normalizedThread.author?.uid?.value?.toLong(),
-                    authorName = normalizedThread.author?.name,
-                    authorAvatarUrl = normalizedThread.author?.avatarUrl,
-                    description = normalizedThread.description,
-                    replyCount = normalizedThread.replyCount?.toLong(),
-                    viewCount = normalizedThread.viewCount?.toLong(),
-                    tag = normalizedThread.tag,
-                    lastUpdateText = normalizedThread.lastUpdate?.text,
-                    lastUpdateSpecialText = normalizedThread.lastUpdate?.specialText,
-                    lastUpdateEpoch = normalizedThread.lastUpdate?.epoch,
+                    threadId = thread.tid.value.toLong(),
+                    title = thread.title,
+                    forumId = thread.fid.value.toLong(),
+                    attachmentType = attachment,
+                    hasPoll = if (thread.hasPoll) 1 else 0,
+                    url = thread.url,
+                    authorId = thread.author.uid.value.takeIf { it > 0 }?.toLong(),
+                    authorName = thread.author.name,
+                    authorAvatarUrl = thread.author.avatarUrl,
+                    description = thread.description,
+                    replyCount = thread.replyCount.toLong(),
+                    viewCount = thread.viewCount.toLong(),
+                    tag = thread.forumName,
+                    lastUpdateText = thread.lastUpdate.text,
+                    lastUpdateSpecialText = null,
+                    lastUpdateEpoch = thread.lastUpdate.epoch,
                     firstSeenAt = seenAt,
                     lastSeenAt = seenAt,
                     readAt = null,
-                    pageIndex = pageIndex?.toLong(),
+                    pageIndex = page.pagination.page.toLong(),
                     positionInPage = index.toLong(),
                 )
                 resultQueries.updateExistingResult(
-                    title = normalizedThread.title,
-                    forumId = normalizedThread.fid?.value?.toLong(),
-                    attachmentType = normalizedThread.attachmentType?.name,
-                    hasPoll = if (normalizedThread.hasPoll) 1 else 0,
-                    url = normalizedThread.url,
-                    authorId = normalizedThread.author?.uid?.value?.toLong(),
-                    authorName = normalizedThread.author?.name,
-                    authorAvatarUrl = normalizedThread.author?.avatarUrl,
-                    description = normalizedThread.description,
-                    replyCount = normalizedThread.replyCount?.toLong(),
-                    viewCount = normalizedThread.viewCount?.toLong(),
-                    tag = normalizedThread.tag,
-                    lastUpdateText = normalizedThread.lastUpdate?.text,
-                    lastUpdateSpecialText = normalizedThread.lastUpdate?.specialText,
-                    lastUpdateEpoch = normalizedThread.lastUpdate?.epoch,
+                    title = thread.title,
+                    forumId = thread.fid.value.toLong(),
+                    attachmentType = attachment,
+                    hasPoll = if (thread.hasPoll) 1 else 0,
+                    url = thread.url,
+                    authorId = thread.author.uid.value.takeIf { it > 0 }?.toLong(),
+                    authorName = thread.author.name,
+                    authorAvatarUrl = thread.author.avatarUrl,
+                    description = thread.description,
+                    replyCount = thread.replyCount.toLong(),
+                    viewCount = thread.viewCount.toLong(),
+                    tag = thread.forumName,
+                    lastUpdateText = thread.lastUpdate.text,
+                    lastUpdateSpecialText = null,
+                    lastUpdateEpoch = thread.lastUpdate.epoch,
                     lastSeenAt = seenAt,
-                    pageIndex = pageIndex?.toLong(),
+                    pageIndex = page.pagination.page.toLong(),
                     positionInPage = index.toLong(),
                     subscriptionId = subscriptionId,
-                    threadId = normalizedThread.tid.value.toLong(),
+                    threadId = thread.tid.value.toLong(),
                 )
             }
         }
@@ -505,31 +486,16 @@ class RssSearchSubscriptionRepositoryImpl private constructor(
 
     private fun saveSearchPageCache(
         subscriptionId: Long,
-        pageIndex: Int,
         searchPage: SearchPage,
         fetchedAt: Long,
     ) {
         pageCacheQueries.upsert(
             subscriptionId = subscriptionId,
-            pageIndex = pageIndex.coerceAtLeast(1).toLong(),
+            pageIndex = searchPage.pagination.page.toLong(),
             pageJson = json.encodeToString(searchPage),
             fetchedAt = fetchedAt,
         )
     }
-
-    private fun normalizeSearchPageForum(searchPage: SearchPage, fallbackForumId: ForumId?): SearchPage {
-        val forumId = searchPage.forumId ?: fallbackForumId
-        return searchPage.copy(
-            forumId = forumId,
-            threads = normalizeThreadsForum(searchPage.threads, forumId),
-        )
-    }
-
-    private fun normalizeThreadsForum(threads: List<ThreadSummary>, fallbackForumId: ForumId?): List<ThreadSummary> =
-        threads.map { normalizeThreadForum(it, fallbackForumId) }
-
-    private fun normalizeThreadForum(thread: ThreadSummary, fallbackForumId: ForumId?): ThreadSummary =
-        if (thread.fid != null || fallbackForumId == null) thread else thread.copy(fid = fallbackForumId)
 
     private fun readThreadIds(subscriptionId: Long): Set<Long> =
         resultQueries

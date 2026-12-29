@@ -1,13 +1,14 @@
 package me.thenano.yamibo.yamibo_app.repository.contentcover
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
-import kotlinx.coroutines.withContext
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 
 class ThreadCoverResolver(
     private val threadRepository: ThreadRepository,
@@ -15,10 +16,10 @@ class ThreadCoverResolver(
     suspend fun resolve(tid: ThreadId): String? = withContext(Dispatchers.IO) {
         // Cover lookup must not fetch extra thread pages just to decorate the reader.
         val firstPage = threadRepository.getCachedThread(tid, authorId = null, page = 1) ?: return@withContext null
-        val owner = firstPage.posts.firstOrNull { it.floor == 1 }?.author ?: return@withContext null
+        val owner = firstPage.thread.author
         findThreadCoverCandidate(firstPage, owner.uid, owner.name)?.let { return@withContext it }
 
-        val totalPages = firstPage.pageNav?.totalPages ?: 1
+        val totalPages = firstPage.pagination.totalPages
         if (totalPages > 1) {
             for (page in threadRepository.cachedThreadPages(tid, null)) {
                 if (page !in 2..totalPages) continue
@@ -34,7 +35,7 @@ class ThreadCoverResolver(
             // The author-only view has separate page numbers. An absent earlier page ends that search.
             if (page != nextPage || page > scanTotal) break
             val result = threadRepository.getCachedThread(tid, validUid, page) ?: return@withContext null
-            scanTotal = result.pageNav?.totalPages ?: scanTotal
+            scanTotal = result.pagination.totalPages
             findThreadCoverCandidate(result, owner.uid, owner.name)?.let { return@withContext it }
             nextPage++
         }
@@ -44,7 +45,7 @@ class ThreadCoverResolver(
 }
 
 fun findThreadCoverCandidate(page: ThreadPage): String? {
-    val owner = page.posts.firstOrNull { it.floor == 1 }?.author ?: return null
+    val owner = page.thread.author
     return findThreadCoverCandidate(page, owner.uid, owner.name)
 }
 
@@ -56,4 +57,4 @@ private fun findThreadCoverCandidate(page: ThreadPage, ownerId: UserId, ownerNam
             if (ownerId.value > 0) post.author.uid == ownerId
             else ownerName.isNotBlank() && post.author.name == ownerName
         }
-        .flatMap { it.images.asSequence() }.firstNotNullOfOrNull { normalizeCoverUrl(it.url) }
+        .flatMap { it.readerImageUrls().asSequence() }.firstNotNullOfOrNull { normalizeCoverUrl(it) }

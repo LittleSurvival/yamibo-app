@@ -17,7 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import io.github.littlesurvival.dto.page.PostComment
+import io.github.littlesurvival.dto.model.PostComment
+import me.thenano.yamibo.yamibo_app.repository.thread.readerText
 import me.thenano.yamibo.yamibo_app.LocalNovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -58,7 +59,8 @@ fun CommentRenderer(
             comments.forEachIndexed { index, comment ->
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     // Avatar
-                    val avatarUrl = comment.user.avatarUrl ?: ""
+                    val canOpenProfile = comment.author.uid.value > 0 && comment.author.anonymous != true
+                    val avatarUrl = comment.author.avatarUrl.orEmpty()
                     if (avatarUrl.isNotEmpty()) {
                         AsyncImage(
                             model = avatarUrl,
@@ -66,8 +68,8 @@ fun CommentRenderer(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    navigator.navigate(IUserSpaceScreen(comment.user.uid, comment.user.name))
+                                .clickable(enabled = canOpenProfile) {
+                                    navigator.navigate(IUserSpaceScreen(comment.author.uid, comment.author.name))
                                 },
                             contentScale = ContentScale.Crop
                         )
@@ -76,8 +78,8 @@ fun CommentRenderer(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    navigator.navigate(IUserSpaceScreen(comment.user.uid, comment.user.name))
+                                .clickable(enabled = canOpenProfile) {
+                                    navigator.navigate(IUserSpaceScreen(comment.author.uid, comment.author.name))
                                 }
                                 .background(colors.brownPrimary.copy(alpha = 0.2f))
                         )
@@ -92,16 +94,16 @@ fun CommentRenderer(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = comment.user.name,
+                                text = comment.author.name,
                                 color = colors.brownPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable {
-                                    navigator.navigate(IUserSpaceScreen(comment.user.uid, comment.user.name))
+                                modifier = Modifier.clickable(enabled = canOpenProfile) {
+                                    navigator.navigate(IUserSpaceScreen(comment.author.uid, comment.author.name))
                                 }
                             )
                             Text(
-                                text = comment.time.text,
+                                text = comment.timeCreate.text,
                                 color = colors.textDark.copy(alpha = 0.5f),
                                 fontSize = 11.sp
                             )
@@ -110,7 +112,7 @@ fun CommentRenderer(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = comment.message,
+                            text = comment.contentHtml.readerText(),
                             color = colors.textDark,
                             fontSize = (fontSize - 2).coerceAtLeast(10).sp,
                             lineHeight = ((fontSize - 2).coerceAtLeast(10) * lineSpacing).sp,

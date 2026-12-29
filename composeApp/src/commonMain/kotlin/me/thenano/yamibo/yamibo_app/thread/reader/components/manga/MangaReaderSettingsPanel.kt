@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
 import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaChapterSeparatorsSetting
+import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaFirstPageAloneSetting
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import me.thenano.yamibo.yamibo_app.i18n.localizedLabel
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.components.theme.ensureContrastOn
 import me.thenano.yamibo.yamibo_app.profile.settings.bound.MangaReverseTouchZonesSetting
 import me.thenano.yamibo.yamibo_app.repository.settings.EffectiveReadingModeSource
 import me.thenano.yamibo.yamibo_app.repository.settings.ReadingMode
@@ -57,10 +59,12 @@ fun MangaReaderSettingsPanel(
         visible = visible,
         enter = slideInVertically(initialOffsetY = { it }),
         exit = slideOutVertically(targetOffsetY = { it }),
-        modifier = modifier
+        // Leave a dismissible scrim even on phones in landscape with wrapped mode labels.
+        modifier = modifier.statusBarsPadding().padding(top = 40.dp)
     ) {
         Surface(
             color = colors.brownDeep,
+            contentColor = Color.White.ensureContrastOn(colors.brownDeep, 4.5),
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -73,7 +77,7 @@ fun MangaReaderSettingsPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     .padding(horizontal = 20.dp, vertical = 16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -104,8 +108,10 @@ fun MangaReaderSettingsPanel(
                             checked = threadModeOverrideEnabled,
                             onCheckedChange = onThreadModeOverrideEnabledChange,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.brownPrimary,
-                                checkedTrackColor = colors.brownPrimary.copy(alpha = 0.45f),
+                                checkedThumbColor = colors.brownPrimary.ensureContrastOn(colors.brownDeep, 4.5),
+                                checkedTrackColor = colors.brownPrimary.ensureContrastOn(colors.brownDeep, 4.5).copy(alpha = 0.45f),
+                                uncheckedThumbColor = Color.White.copy(alpha = 0.65f),
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.2f),
                             ),
                         )
                     }
@@ -117,6 +123,7 @@ fun MangaReaderSettingsPanel(
                     enabled = !lockedByTag,
                     onSelect = onReadingModeChange
                 )
+                if (currentReadingMode.isDoublePage) MangaFirstPageAloneSetting(dark = true)
 
                 Spacer(Modifier.height(20.dp))
 
@@ -160,24 +167,19 @@ private fun <T> ChipGroup(
     enabled: Boolean = true,
     onSelect: (T) -> Unit
 ) {
-    // Use FlowRow-like layout with wrapping
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val chunked = options.chunked(3)
-        chunked.forEach { rowItems ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                rowItems.forEach { option ->
-                    Chip(
-                        option = option,
-                        isSelected = option == selectedOption,
-                        label = labelExtractor(option),
-                        enabled = enabled,
-                        onSelect = onSelect
-                    )
-                }
-            }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { option ->
+            Chip(
+                option = option,
+                isSelected = option == selectedOption,
+                label = labelExtractor(option),
+                enabled = enabled,
+                onSelect = onSelect
+            )
         }
     }
 }
@@ -192,12 +194,12 @@ private fun <T> Chip(
 ) {
     val colors = YamiboTheme.colors
     val bgColor = when {
-        isSelected -> colors.brownPrimary
+        isSelected -> colors.brownPrimary.ensureContrastOn(colors.brownDeep, 3.0)
         enabled -> Color.White.copy(alpha = 0.1f)
         else -> Color.White.copy(alpha = 0.06f)
     }
     val textColor = when {
-        isSelected -> Color.White
+        isSelected -> Color.White.ensureContrastOn(bgColor, 4.5)
         enabled -> Color.White.copy(alpha = 0.8f)
         else -> Color.White.copy(alpha = 0.42f)
     }

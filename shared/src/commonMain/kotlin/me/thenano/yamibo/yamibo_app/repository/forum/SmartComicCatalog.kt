@@ -1,41 +1,48 @@
 package me.thenano.yamibo.yamibo_app.repository.forum
 
-import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.value.SearchId
+import io.github.littlesurvival.dto.page.ComicCatalogPage
+import io.github.littlesurvival.dto.page.ComicChapter
+import io.github.littlesurvival.dto.query.ReaderQuery
+import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import io.github.littlesurvival.dto.value.ForumId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-import okio.ByteString.Companion.encodeUtf8
-import kotlinx.coroutines.IO
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import me.thenano.yamibo.yamibo_app.repository.servernotice.invalidRequest
+import me.thenano.yamibo.yamibo_app.repository.servernotice.loginRequired
 import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import okio.ByteString.Companion.encodeUtf8
 import kotlin.time.Duration.Companion.hours
 
 class SmartComicCatalog(factory: DiskCacheFactory) {
     @Serializable
-    private data class Snapshot(val checkedAt: Long, val threads: List<ThreadSummary>, val verified: Boolean = false)
+    private data class Snapshot(val checkedAt: Long, val threads: List<ComicChapter>, val verified: Boolean = false)
     private val cache = factory.create<Snapshot>("smart_comic", maxSize = 80)
 
-    private val searches = InFlightReads<String, YamiboResult<ComicSearchPages>>()
+    private val searches = InFlightReads<String, YamiboResult<List<ComicCatalogPage>>>()
 
     private val works = factory.database.smartComicWorkQueries
     private val json = factory.json
 
     data class SavedWork(val id: Long, val fid: ForumId, val title: String, val lastTid: ThreadId?,
-                         val completeAt: Long?, val members: List<ThreadSummary>)
+                         val completeAt: Long?, val members: List<ComicChapter>)
 
     private fun replaceResetVisit(id: Long, account: Long, board: Long, chapter: Long, clearedLastVisit: Boolean) {
         val previous = works.latestVisitedMember(id).executeAsOneOrNull()
@@ -48,11 +55,13 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         val id = works.memberWork(account, fid.value.toLong(), tid.value.toLong()).executeAsOneOrNull()
             ?: return@withContext null
         val work = works.workById(id, account).executeAsOneOrNull() ?: return@withContext null
-        SavedWork(work.id, fid, work.title, work.lastTid?.let { ThreadId(it.toInt()) }, work.completeAt,
-            works.members(work.id).executeAsList().map { json.decodeFromString<ThreadSummary>(it) })
+        val rows = works.members(work.id).executeAsList()
+        val chapters = rows.mapIndexedNotNull { index, row -> chapterSummary(row, number = index + 1) }
+        SavedWork(work.id, fid, work.title, work.lastTid?.let { ThreadId(it.toInt()) },
+            work.completeAt?.takeIf { chapters.size == rows.size }, chapters)
     }
 
-    suspend fun downloadedReaderChapters(owner: UserId, fid: ForumId, tid: ThreadId): List<ThreadSummary> = withContext(Dispatchers.IO) {
+    suspend fun downloadedReaderChapters(owner: UserId, fid: ForumId, tid: ThreadId): List<ComicChapter> = withContext(Dispatchers.IO) {
         val chapters = works.downloadedReaderChapters(owner.value.toLong(), fid.value.toLong(), tid.value.toLong())
             .executeAsOneOrNull() ?: return@withContext emptyList()
         listOfNotNull(
@@ -61,14 +70,24 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         )
     }
 
-    private fun chapterSummary(summary: String?, expectedTid: Long?): ThreadSummary? = if (summary == null) null else try {
-        json.decodeFromString<ThreadSummary>(summary).takeIf { it.tid.value.toLong() == expectedTid }
-    } catch (_: SerializationException) {
-        null
+    /** Before 2.0 a saved chapter was a list row. Its ordinal and title are still sufficient offline. */
+    private fun chapterSummary(summary: String?, expectedTid: Long? = null, number: Int = 1): ComicChapter? {
+        if (summary == null) return null
+        return try {
+            val row = json.parseToJsonElement(summary) as? JsonObject ?: return null
+            val id = (row["tid"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: return null
+            if (expectedTid != null && id.toLong() != expectedTid) return null
+            if ("number" in row) return json.decodeFromJsonElement(ComicChapter.serializer(), row)
+            val name = (row["title"] as? JsonPrimitive)?.contentOrNull ?: return null
+            val work = smartComicTitle(name)
+            ComicChapter(ThreadId(id), name, work.chapter, work.part, number)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 
-    suspend fun saveWork(owner: UserId, fid: ForumId, seed: ThreadSummary,
-                         members: List<ThreadSummary>, complete: Boolean): Long = withContext(Dispatchers.IO) {
+    suspend fun saveWork(owner: UserId, fid: ForumId, seed: ComicChapter,
+                         members: List<ComicChapter>, complete: Boolean): Long = withContext(Dispatchers.IO) {
         val account = owner.value.toLong()
         val board = fid.value.toLong()
         val ordered = members.distinctBy { it.tid }
@@ -159,7 +178,7 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         }
     }
 
-    private suspend fun compatibleMembership(owner: UserId, fid: ForumId, chapters: List<ThreadSummary>,
+    private suspend fun compatibleMembership(owner: UserId, fid: ForumId, chapters: List<ComicChapter>,
                                              coverSaved: Boolean = false) = withContext(Dispatchers.IO) {
         val memberships = chapters.chunked(400).flatMap { batch ->
             works.memberOwners(owner.value.toLong(), fid.value.toLong(), batch.map { it.tid.value.toLong() }).executeAsList()
@@ -170,120 +189,175 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         !coverSaved || chapters.mapTo(hashSetOf()) { it.tid.value.toLong() }.containsAll(works.activeMemberTids(id).executeAsList())
     }
 
-    fun chapters(seed: ThreadSummary, candidates: List<ThreadSummary>): List<ThreadSummary> {
-        return orderedComicChapters(seed, seed.fid, candidates)
+    fun chapters(seed: ComicChapter, candidates: List<ComicChapter>): List<ComicChapter> {
+        val work = smartComicTitle(seed.title)
+        return orderChapters(listOf(seed) + candidates.filter { work.matches(smartComicTitle(it.title)) })
     }
 
-    fun workName(seed: ThreadSummary) = smartComicTitle(seed.title).query
+    fun workName(seed: ComicChapter) = smartComicTitle(seed.title).query
 
     suspend fun load(
-        fid: ForumId, seed: ThreadSummary, local: List<ThreadSummary>, forum: ForumRepository,
-        auth: AuthRepository, refresh: Boolean, onCached: (List<ThreadSummary>) -> Unit,
-        onVerified: () -> Unit = {},
-    ): YamiboResult<List<ThreadSummary>> {
+        fid: ForumId, seed: ComicChapter, local: List<ThreadSummary>, forum: ForumRepository,
+        auth: AuthRepository, refresh: Boolean, onCached: (List<ComicChapter>) -> Unit,
+        onVerified: () -> Unit = {}, seedAuthorId: UserId? = null,
+    ): YamiboResult<List<ComicChapter>> {
+        if (seed.tid.value <= 0 || fid.value <= 0) return invalidRequest()
         val work = smartComicTitle(seed.title)
-        suspend fun ordered(threads: List<ThreadSummary>, saved: List<ThreadSummary> = emptyList()) =
-            withContext(Dispatchers.Default) { orderedComicChapters(seed, fid, threads, saved) }
-        if (work.nameKey.length < 2) return YamiboResult.Success(ordered(local))
-        val account = auth.currentUser()?.uid
-        val key = listOf(account?.value, fid.value, work.nameKey, work.credit ?: seed.author?.uid?.value)
+        val account = auth.currentUser()?.user?.uid
+        val session = auth.cookieStore.load().orEmpty()
+        val scope = readerAccessScope(session)
+        fun sameReader() = auth.currentUser()?.user?.uid == account && readerAccessScope(auth.cookieStore.load().orEmpty()) == scope
+        val author = seedAuthorId ?: local.firstOrNull { it.tid == seed.tid }?.author?.uid
+        val key = listOf(scope, account?.value, fid.value, work.nameKey, work.credit ?: author?.value ?: seed.tid.value)
             .joinToString("|").encodeUtf8().sha256().hex()
         val snapshot = account?.let { withContext(Dispatchers.IO) { cache.get(key) } }
-        if (!refresh && snapshot?.verified == true &&
+        val neighbors = local.matchingChapters(fid, seed, author)
+        if (!refresh && account != null && snapshot?.verified == true &&
             currentTimeMillis() - snapshot.checkedAt in 0L until 2.hours.inWholeMilliseconds) {
-            val cached = ordered(local, snapshot.threads)
             val ids = snapshot.threads.mapTo(hashSetOf()) { it.tid }
-            // A warm hit needs only the saved member IDs, never another decode of the complete directory.
-            if (cached.all { it.tid in ids } && compatibleMembership(account, fid, cached, coverSaved = true)) {
-                if (auth.currentUser()?.uid != account) return YamiboResult.NotLoggedIn
+            if (seed.tid in ids && neighbors.all { it.tid in ids } &&
+                compatibleMembership(account, fid, snapshot.threads, coverSaved = true)) {
+                if (!sameReader()) return loginRequired()
                 onVerified()
-                return YamiboResult.Success(cached)
+                return YamiboResult.Success(snapshot.threads)
             }
         }
         val saved = account?.let { savedWork(it, fid, seed.tid) }
-        val known = snapshot?.threads.orEmpty() + saved?.members.orEmpty()
-        val initial = ordered(local, known)
-        if (auth.currentUser()?.uid != account) return YamiboResult.NotLoggedIn
+        val initial = orderChapters(listOf(seed) + neighbors + snapshot?.threads.orEmpty() + saved?.members.orEmpty())
+        if (!sameReader()) return loginRequired()
         onCached(initial)
-        return searches.read(key) { search(forum, auth, fid, work.query) }.flatMapSuccess { pages ->
-            if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
-            val sorted = ordered(pages.threads + local, known)
-            if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
-            val returned = pages.threads.mapTo(hashSetOf()) { it.tid }
-            val covered = pages.error == null && sorted.all { it.tid in returned }
-            if (!covered) {
-                onCached(sorted)
-                return@flatMapSuccess YamiboResult.Failure(pages.error ?: i18n("目前找到 {} 話，目錄尚未確認完整", sorted.size))
+        val result = searches.read("${key}_${seed.tid.value}") {
+            val client = auth.yamiboClient
+            client.setNativeCookies(session)
+            collectCatalog(fid, seed.tid) { page ->
+                if (!sameReader()) loginRequired()
+                else client.forum.viewthread.comiccatalog.get(ReaderQuery(seed.tid, page))
             }
-            if (account != null && compatibleMembership(account, fid, sorted)) {
-                withContext(Dispatchers.IO) { cache.set(key, Snapshot(currentTimeMillis(), sorted, verified = true)) }
-                if (saved != null) saveWork(account, fid, seed, sorted, complete = true)
-                if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
-                onVerified()
-            }
-            YamiboResult.Success(sorted)
         }
+        if (!sameReader()) return loginRequired()
+        var truncated = false
+        val chapters = when (result) {
+            is YamiboResult.Success -> {
+                truncated = result.value.any { it.scanTruncated }
+                result.value.flatMap { it.chapters }
+            }
+            is YamiboResult.ApiFailure -> {
+                // Only unsupported boards use the old title search. Never bypass a denied read.
+                if (result.code != "comic_thread_unsupported" || work.nameKey.length < 2) return result
+                when (val fallback = search(forum, auth, fid, work.query, ::sameReader)) {
+                    is YamiboResult.Success -> fallback.value.matchingChapters(fid, seed, author)
+                    is YamiboResult.Failure -> return fallback
+                    is YamiboResult.ApiFailure -> return fallback
+                    is YamiboResult.WafChallenge -> return fallback
+                }
+            }
+            is YamiboResult.Failure -> return result
+            is YamiboResult.WafChallenge -> return result
+        }
+        if (!sameReader()) return loginRequired()
+        val returned = chapters.mapTo(hashSetOf()) { it.tid }
+        if (truncated || initial.any { it.tid !in returned }) {
+            val partial = orderChapters(chapters + initial)
+            onCached(partial)
+            return YamiboResult.Failure(i18n("目前找到 {} 話，目錄尚未確認完整", partial.size))
+        }
+        if (account != null && compatibleMembership(account, fid, chapters, coverSaved = true)) {
+            if (!sameReader()) return loginRequired()
+            withContext(Dispatchers.IO) { cache.set(key, Snapshot(currentTimeMillis(), chapters, verified = true)) }
+            if (saved != null) saveWork(account, fid, seed, chapters, complete = true)
+            if (!sameReader()) return loginRequired()
+            onVerified()
+        }
+        return YamiboResult.Success(chapters)
     }
 
-    private suspend fun search(forum: ForumRepository, auth: AuthRepository, fid: ForumId, name: String):
-        YamiboResult<ComicSearchPages> {
+    private suspend fun collectCatalog(
+        board: ForumId,
+        seed: ThreadId,
+        fetch: suspend (Int) -> YamiboResult<ComicCatalogPage>,
+    ): YamiboResult<List<ComicCatalogPage>> {
+        val pages = mutableListOf<ComicCatalogPage>()
+        val seen = mutableSetOf<ThreadId>()
+        fun incomplete() = YamiboResult.Failure(i18n("無法載入閱讀目錄"))
+        while (true) {
+            val number = pages.size + 1
+            val page = when (val result = fetch(number)) {
+                is YamiboResult.Success -> result.value
+                is YamiboResult.Failure -> return result
+                is YamiboResult.ApiFailure -> return result
+                is YamiboResult.WafChallenge -> return result
+            }
+            val nav = page.pagination
+            val first = pages.firstOrNull()?.pagination
+            if (page.fid != board || page.seedTid != seed || page.orderType != 0 || nav.page != number ||
+                nav.pageSize <= 0 || nav.totalItems <= 0 || nav.totalPages != (nav.totalItems - 1) / nav.pageSize + 1 ||
+                (first != null && (first.pageSize != nav.pageSize || first.totalItems != nav.totalItems)) ||
+                page.chapters.size != minOf(nav.pageSize, nav.totalItems - seen.size)
+            ) return incomplete()
+            for (chapter in page.chapters) {
+                if (chapter.tid.value <= 0 || chapter.title.isBlank() || chapter.number != seen.size + 1 ||
+                    !seen.add(chapter.tid)) return incomplete()
+            }
+            pages += page
+            if (!nav.hasMore) break
+        }
+        return if (seed in seen) YamiboResult.Success(pages) else incomplete()
+    }
+
+    private suspend fun search(
+        forum: ForumRepository,
+        auth: AuthRepository,
+        board: ForumId,
+        name: String,
+        sameReader: () -> Boolean,
+    ): YamiboResult<List<ThreadSummary>> {
         val query = name.take(32).trimEnd()
-        return auth.refreshFormHash().flatMapSuccess { forum.fetchSearch(query, fid, it) }.flatMapSuccess { first ->
-            YamiboResult.Success(collectComicSearch(first, fid) { id, index -> forum.fetchSearchById(query, id, index) })
+        val threads = linkedMapOf<ThreadId, ThreadSummary>()
+        var result = auth.refreshFormHash().flatMapSuccess { forum.fetchSearch(query, board, it) }
+        var expectedPage = 1
+        var total = 0
+        while (true) {
+            if (!sameReader()) return loginRequired()
+            val page = when (val response = result) {
+                is YamiboResult.Success -> response.value
+                is YamiboResult.Failure -> return response
+                is YamiboResult.ApiFailure -> return response
+                is YamiboResult.WafChallenge -> return response
+            }
+            val nav = page.pagination
+            val before = threads.size
+            for (thread in page.threads) threads[thread.tid] = thread
+            if (nav.page != expectedPage || (page.forumId != null && page.forumId != board) ||
+                (expectedPage > 1 && before == threads.size)) return YamiboResult.Failure(i18n("搜尋分頁未前進"))
+            total = maxOf(total, nav.total ?: 0)
+            if (!(nav.hasMore ?: (nav.page < (nav.totalPages ?: nav.page)))) {
+                if (threads.size < total) return YamiboResult.Failure(i18n("搜尋分頁未前進"))
+                return YamiboResult.Success(threads.values.toList())
+            }
+            result = forum.fetchSearchById(page.searchId, ++expectedPage)
         }
     }
 }
 
-private fun ThreadSummary.belongsTo(board: ForumId?): Boolean {
-    val declared = fid ?: tag?.let(YamiboForum::toForumId)
-    return declared == null || board == null || declared == board
-}
-
-internal fun orderedComicChapters(seed: ThreadSummary, board: ForumId?, candidates: List<ThreadSummary>,
-                                  saved: List<ThreadSummary> = emptyList()): List<ThreadSummary> {
+fun List<ThreadSummary>.matchingChapters(
+    board: ForumId,
+    seed: ComicChapter,
+    author: UserId?,
+): List<ComicChapter> {
     val work = smartComicTitle(seed.title)
-    val known = saved.mapTo(hashSetOf()) { it.tid }
-    return buildList {
-        addAll(listOf(seed))
-        addAll(candidates)
-        addAll(saved)
-    }.asSequence().filter { it.belongsTo(board) }.distinctBy { it.tid }
-        .map { it to smartComicTitle(it.title) }
-        .filter { (thread, title) -> thread.tid == seed.tid || thread.tid in known || work.matches(title) &&
-            (work.credit != null && title.credit != null || seed.author != null && seed.author?.uid == thread.author?.uid) }
-        .sortedWith(compareBy({ it.second.chapter ?: Int.MAX_VALUE }, { it.second.part }, { it.first.tid.value }))
-        .map { it.first }.toList()
+    return orderChapters(filter { row ->
+        val title = smartComicTitle(row.title)
+        row.fid == board && (row.tid == seed.tid || work.matches(title) &&
+            (work.credit != null && title.credit != null || author != null && author.value > 0 && author == row.author.uid))
+    }.asComicChapters())
 }
 
-internal data class ComicSearchPages(val threads: List<ThreadSummary>, val error: String? = null)
-
-internal suspend fun collectComicSearch(first: SearchPage, board: ForumId,
-    fetch: suspend (SearchId, Int) -> YamiboResult<SearchPage>): ComicSearchPages {
-    val threads = mutableListOf<ThreadSummary>()
-    val seen = mutableSetOf<ThreadId>()
-    var page = first
-    var index = 1
-    var promisedPages = 1
-    var promisedCount = 0
-    fun incomplete() = ComicSearchPages(threads, i18n("搜尋分頁未前進"))
-    while (true) {
-        val nav = page.pageNav
-        if (nav?.currentPage?.let { it != index } == true ||
-            page.forumId?.let { it != board } == true ||
-            page.searchId?.let { first.searchId != null && it != first.searchId } == true) return incomplete()
-        val fresh = page.threads.filter { seen.add(it.tid) }
-        threads += fresh.filter { it.belongsTo(board) }
-        if (index > 1 && fresh.isEmpty()) return incomplete()
-        promisedCount = maxOf(promisedCount, page.totalCount)
-        promisedPages = maxOf(promisedPages, nav?.totalPages ?: 1)
-        if (nav?.nextPageIndex == null && nav?.nextUrl.isNullOrBlank() && index >= promisedPages) {
-            return if (seen.size < promisedCount) incomplete() else ComicSearchPages(threads)
-        }
-        if (nav?.nextPageIndex?.let { it != index + 1 } == true) return incomplete()
-        val id = first.searchId ?: return ComicSearchPages(threads, i18n("缺少搜尋分頁識別碼"))
-        when (val next = fetch(id, ++index)) {
-            is YamiboResult.Success -> page = next.value
-            else -> return ComicSearchPages(threads, next.message())
-        }
-    }
+fun List<ThreadSummary>.asComicChapters(): List<ComicChapter> = mapIndexed { index, row ->
+    val parsed = smartComicTitle(row.title)
+    ComicChapter(row.tid, row.title, parsed.chapter, parsed.part, index + 1)
 }
+
+private fun orderChapters(rows: List<ComicChapter>): List<ComicChapter> =
+    rows.distinctBy { it.tid }
+        .sortedWith(compareBy({ it.chapterNumber ?: smartComicTitle(it.title).chapter ?: Int.MAX_VALUE }, { it.part }, { it.tid.value }))
+        .mapIndexed { index, chapter -> chapter.copy(number = index + 1) }

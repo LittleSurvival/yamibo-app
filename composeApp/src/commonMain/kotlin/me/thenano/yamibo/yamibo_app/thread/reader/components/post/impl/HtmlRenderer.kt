@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -206,20 +205,6 @@ private data class LinkMenuState(
 )
 
 private const val SPOILER_ANNOTATION_TAG = "YAMIBO_SPOILER"
-
-private fun applyThemedLinkStyle(text: AnnotatedString, linkColor: Color): AnnotatedString {
-    val links = text.getStringAnnotations("URL", 0, text.length)
-    if (links.isEmpty()) return text
-    val builder = AnnotatedString.Builder(text)
-    links.forEach { link ->
-        builder.addStyle(
-            SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
-            link.start,
-            link.end,
-        )
-    }
-    return builder.toAnnotatedString()
-}
 
 private fun applySpoilerAnnotations(
     text: AnnotatedString,
@@ -792,10 +777,7 @@ private fun HtmlBlockRenderer(
                 applyFirstLineIndent(block, firstLineIndent, firstLineIndentChars)
             }
             val textColor = settings.textColor ?: colors.htmlTextDark
-            val linkedAnnotatedString = remember(displayBlock.annotatedString, textColor) {
-                applyThemedLinkStyle(displayBlock.annotatedString, textColor)
-            }
-            val readableText = adjustAnnotatedString(linkedAnnotatedString)
+            val readableText = adjustAnnotatedString(displayBlock.annotatedString)
             val adjustedAnnotatedString = remember(readableText, revealedSpoilerKeys, textColor) {
                 applySpoilerAnnotations(
                     text = readableText,

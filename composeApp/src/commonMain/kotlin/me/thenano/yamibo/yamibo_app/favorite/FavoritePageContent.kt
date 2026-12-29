@@ -2,6 +2,7 @@
 
 import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -227,7 +228,7 @@ internal fun FavoritePageContent(
         }
 
         if (openedCollection != null) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().centeredFeed()) {
                 if (gridEntries.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(i18n("這個集合還沒有內容"), color = colors.textDark.copy(alpha = 0.52f), fontSize = 16.sp)
@@ -272,7 +273,7 @@ internal fun FavoritePageContent(
                 }
                 previousTabIndex.intValue = selectedTabIndex
             }
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = contentOffsetX.value; alpha = contentAlpha.value }) {
+            Box(Modifier.fillMaxSize().centeredFeed().graphicsLayer { translationX = contentOffsetX.value; alpha = contentAlpha.value }) {
                 Box(Modifier.fillMaxSize()) {
                     if (gridEntries.isEmpty()) {
                         val selectedCategory = ready.categories.firstOrNull { it.id == ready.selectedCategoryId }

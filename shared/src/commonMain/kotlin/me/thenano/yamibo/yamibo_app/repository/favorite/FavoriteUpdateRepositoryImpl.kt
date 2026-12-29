@@ -2,7 +2,7 @@
 
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.TagId
@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository.*
@@ -21,9 +22,9 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncEntityId
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
 import me.thenano.yamibo.yamibo_app.repository.backup.favoriteUpdateEventIdentity
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import me.thenano.yamibo.yamibo_app.store.appsync.LocalSyncOperationDraft
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.*
 import kotlin.math.max
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -397,13 +398,13 @@ class FavoriteUpdateRepositoryImpl internal constructor(
         val latest = postsForMode.maxByOrNull { it.pid.value }
         val latestPid = latest?.pid?.value?.toLong()
         val latestUpdateMillis = latest?.updateTimeMillis()
-        val pageCount = page.pageNav?.totalPages ?: page.pageNav?.currentPage
-        val replyCount = page.thread.totalReplies
+        val pageCount = page.pagination.totalPages
+        val replyCount = page.thread.replyCount
 
         if (item.forumId == null || item.forumName.isNullOrBlank()) {
             itemQueries.updateForumInfo(
-                forumId = page.thread.forum.fid.value.toLong(),
-                forumName = page.thread.forum.name,
+                forumId = page.forum.fid.value.toLong(),
+                forumName = page.forum.name,
                 id = item.id,
             )
         }
@@ -517,7 +518,7 @@ class FavoriteUpdateRepositoryImpl internal constructor(
     }
 
     private fun Post.updateTimeMillis(): Long? {
-        val latestEpoch = maxOf(timeCreate.epoch, lastEditedTime?.epoch ?: 0L)
+        val latestEpoch = maxOf(timeCreate.epoch ?: 0L, lastEditedTime()?.epoch ?: 0L)
         return latestEpoch.takeIf { it > 0L }?.let { it * 1000L }
     }
 
@@ -601,8 +602,8 @@ class FavoriteUpdateRepositoryImpl internal constructor(
             else -> return result.toCheckResult(item.title)
         }
         val knownIds = existing?.knownThreadIds?.csvLongs()?.toMutableSet() ?: linkedSetOf()
-        val firstPageIds = pageOne.threadSummaries.map { it.tid.value.toLong() }
-        val currentMaxPage = pageOne.pageNav?.totalPages ?: pageOne.pageNav?.currentPage ?: 1
+        val firstPageIds = pageOne.content.threads.map { it.tid.value.toLong() }
+        val currentMaxPage = pageOne.pagination?.totalPages?.coerceAtLeast(1) ?: 1
         val previousMaxPage = existing?.knownMaxPage?.toInt() ?: currentMaxPage
         val pagesToScan = linkedSetOf(1, previousMaxPage, currentMaxPage)
         if (currentMaxPage > previousMaxPage) {
@@ -624,8 +625,10 @@ class FavoriteUpdateRepositoryImpl internal constructor(
                     is TagPageCheck.Interrupted -> return CheckResult.Interrupted(result.reason)
                 }
             }
-            scannedPages[pageIndex] = page
-            val pageMax = page.pageNav?.totalPages ?: maxPageSeen
+            val nav = page.pagination
+            val actualPage = nav?.page ?: pageIndex
+            scannedPages[actualPage] = page
+            val pageMax = nav?.totalPages ?: if (nav?.hasMore == true) actualPage + 1 else maxPageSeen
             if (pageMax > maxPageSeen) {
                 for (next in (maxPageSeen + 1)..pageMax) pagesToScan += next
                 maxPageSeen = pageMax
@@ -633,7 +636,7 @@ class FavoriteUpdateRepositoryImpl internal constructor(
         }
 
         val baselineReady = existing?.baselineReady == 1L
-        val allScannedThreads = scannedPages.values.flatMap { it.threadSummaries }
+        val allScannedThreads = scannedPages.values.flatMap { it.content.threads }
         val newThreads = if (baselineReady) {
             allScannedThreads.filter { it.tid.value.toLong() !in knownIds }.distinctBy { it.tid.value }
         } else {
@@ -641,7 +644,7 @@ class FavoriteUpdateRepositoryImpl internal constructor(
         }
         val ambiguous = pagesToScan.size > MAX_TAG_SCAN_PAGES
         val fingerprints = scannedPages.map { (page, tagPage) ->
-            "$page:${tagPage.threadSummaries.map { it.tid.value }.joinToString("|")}"
+            "$page:${tagPage.content.threads.map { it.tid.value }.joinToString("|")}"
         }.joinToString(";")
         val detectedCount = when {
             !baselineReady -> 0
@@ -681,7 +684,7 @@ class FavoriteUpdateRepositoryImpl internal constructor(
             authorId = authorId,
             fid = item.forumId?.value?.toLong(),
             forumName = item.forumName,
-            title = pageOne.tagName.ifBlank { item.title },
+            title = pageOne.tag.name.ifBlank { item.title },
             mode = TargetMode.TagManga.name,
             coverUrl = item.coverUrl,
             knownLatestPostId = null,

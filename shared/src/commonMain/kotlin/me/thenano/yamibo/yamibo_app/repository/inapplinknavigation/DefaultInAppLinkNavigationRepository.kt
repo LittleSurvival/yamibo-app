@@ -2,8 +2,7 @@ package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.ForumId
@@ -13,15 +12,13 @@ import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.InAppLinkNavigationRepository
-import me.thenano.yamibo.yamibo_app.repository.NovelPrePostCommentsCacheRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
+import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 
 class DefaultInAppLinkNavigationRepository(
     private val threadRepository: ThreadRepository,
-    private val novelCacheRepository: NovelPrePostCommentsCacheRepository,
     private val readingMode: (ForumId) -> ForumReadingMode,
 ) : InAppLinkNavigationRepository {
     override suspend fun resolve(
@@ -66,25 +63,19 @@ class DefaultInAppLinkNavigationRepository(
             else -> return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), result.message())
         }
 
-        val currentPage = fullPage.resolvedCurrentPage()
+        val currentPage = fullPage.pagination.page
         val title = fullPage.thread.title.ifBlank { targetContext?.currentTitle ?: "Thread ${tid.value}" }
-        val forumId = fullPage.thread.forum.fid
+        val forumId = fullPage.forum.fid
         onProgress(i18n("判斷討論區類型"))
 
+        threadRepository.setCachedThread(tid, null, currentPage, fullPage)
         val mode = readingMode(forumId)
         if (mode != ForumReadingMode.Novel) {
-            threadRepository.setCachedThread(tid, null, currentPage, fullPage)
             val post = fullPage.posts.firstOrNull { it.pid == pid }
             if (mode == ForumReadingMode.SmartComic && post != null && post.readerImageUrls().isNotEmpty()) {
-                val author = fullPage.posts.firstOrNull { it.floor == 1 }?.author
-                    ?: if (currentPage > 1) {
-                        val first = threadRepository.getCachedThread(tid, null, 1)
-                            ?: (threadRepository.fetchThread(tid, page = 1) as? YamiboResult.Success)?.value
-                        first?.posts?.firstOrNull { it.floor == 1 }?.author
-                    } else null
-                if (author != null && author.uid == post.author.uid) {
-                    val seed = ThreadSummary(tid, title, forumId, hasPoll = false, url = fullUrl, author = author)
-                    return InAppLinkResolveResult.Resolved(InAppLinkTarget.SmartComicPostTarget(seed, currentPage, pid))
+                val author = fullPage.thread.author
+                if (author.uid.value > 0 && author.uid == post.author.uid) {
+                    return InAppLinkResolveResult.Resolved(InAppLinkTarget.SmartComicPostTarget(fullPage.thread, currentPage, pid))
                 }
             }
             return InAppLinkResolveResult.Resolved(InAppLinkTarget.ThreadReaderTarget(
@@ -92,10 +83,9 @@ class DefaultInAppLinkNavigationRepository(
             ))
         }
 
-        novelCacheRepository.setCachedFullPage(tid, currentPage, fullPage)
         onProgress(i18n("取得小說作者資訊"))
-        val authorId = targetContext?.currentAuthorId ?: findNovelAuthorId(tid, currentPage, fullPage)
-        ?: return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), "missing author id")
+        val authorId = fullPage.thread.author.uid.takeIf { it.value > 0 } ?: targetContext?.currentAuthorId
+            ?: return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), "missing author id")
         val targetPost = fullPage.posts.firstOrNull { it.pid == pid }
             ?: return InAppLinkResolveResult.Failed(
                 InAppLinkTarget.NovelDetailTarget(tid, title, authorId, i18n("無法精準定位，已開啟小說頁")),
@@ -124,32 +114,34 @@ class DefaultInAppLinkNavigationRepository(
                 result.message(),
             )
         }
-        val totalPages = firstReverse.pageNav?.totalPages ?: 1
-        findPostInPage(firstReverse, pid)?.let {
-            return resolveNovelForwardAuthorPage(tid, title, authorId, pid, totalPages, totalPages, onProgress)
+        val pagination = firstReverse.pagination
+        // Reverse pages pin the opener outside the reply limit. Forward pages count it as a post.
+        val forwardPages = 1 + (pagination.totalPosts - 1) / pagination.pageSize
+        findPostInPage(firstReverse, pid)?.let { post ->
+            val estimated = if (post.isFirst) 1 else forwardPages
+            return resolveNovelForwardAuthorPage(tid, title, authorId, pid, forwardPages, estimated, onProgress)
         }
 
         var left = 2
-        var right = totalPages
+        var right = pagination.totalPages
         var fetches = 0
         while (left <= right && fetches < AUTHOR_PAGE_SEARCH_LIMIT) {
             val reversePage = (left + right) / 2
             fetches++
-            onProgress(i18n("搜尋作者頁 {} / {}", reversePage, totalPages))
+            onProgress(i18n("搜尋作者頁 {} / {}", reversePage, pagination.totalPages))
             val page = when (val result = threadRepository.fetchThread(tid, authorId, page = reversePage, reverse = true)) {
                 is YamiboResult.Success -> result.value
                 else -> break
             }
             val range = page.pidRange()
             if (findPostInPage(page, pid) != null) {
-                val forwardPage = totalPages - reversePage + 1
                 return resolveNovelForwardAuthorPage(
                     tid = tid,
                     title = title,
                     authorId = authorId,
                     pid = pid,
-                    totalPages = totalPages,
-                    estimatedForwardPage = forwardPage.coerceAtLeast(1),
+                    totalPages = forwardPages,
+                    estimatedForwardPage = forwardPages - reversePage + 1,
                     onProgress = onProgress,
                 )
             }
@@ -222,9 +214,6 @@ class DefaultInAppLinkNavigationRepository(
     ): InAppLinkResolveResult {
         onProgress(i18n("尋找評論所屬正文"))
         findNearestPreviousAuthorPost(currentFullPage, authorId, targetPid)?.let { oPost ->
-            val comments = currentFullPage.postsAfter(oPost.pid, untilNextAuthorId = authorId)
-            novelCacheRepository.setCachedComments(tid, oPost.pid, comments)
-            novelCacheRepository.setCommentComplete(tid, oPost.pid, currentFullPage.hasNextAuthorAfter(oPost.pid, authorId))
             return InAppLinkResolveResult.Resolved(
                 InAppLinkTarget.CommentReaderTarget(tid, oPost.title.ifBlank { title }, oPost.pid, authorId, targetPid),
             )
@@ -235,18 +224,12 @@ class DefaultInAppLinkNavigationRepository(
         while (pageToScan >= 1 && scanned < COMMENT_BACK_SCAN_LIMIT) {
             scanned++
             onProgress(i18n("向前掃描評論頁 {}", pageToScan))
-            val page = novelCacheRepository.getCachedFullPage(tid, pageToScan)
+            val page = threadRepository.getCachedThread(tid, null, pageToScan)
                 ?: when (val result = threadRepository.fetchThread(tid, authorId = null, page = pageToScan)) {
-                    is YamiboResult.Success -> result.value.also {
-                        novelCacheRepository.setCachedFullPage(tid, it.resolvedCurrentPage(), it)
-                    }
+                    is YamiboResult.Success -> result.value
                     else -> break
                 }
             page.posts.lastOrNull { it.author.uid == authorId }?.let { oPost ->
-                val comments = page.postsAfter(oPost.pid, untilNextAuthorId = authorId) +
-                    currentFullPage.posts.takeWhile { it.author.uid != authorId }
-                novelCacheRepository.setCachedComments(tid, oPost.pid, comments)
-                novelCacheRepository.setCommentComplete(tid, oPost.pid, currentFullPage.posts.any { it.author.uid == authorId })
                 return InAppLinkResolveResult.Resolved(
                     InAppLinkTarget.CommentReaderTarget(tid, oPost.title.ifBlank { title }, oPost.pid, authorId, targetPid),
                 )
@@ -316,16 +299,6 @@ class DefaultInAppLinkNavigationRepository(
         )
     }
 
-    private suspend fun findNovelAuthorId(tid: ThreadId, currentPage: Int, currentFullPage: ThreadPage): UserId? {
-        if (currentPage == 1) return currentFullPage.posts.firstOrNull()?.author?.uid
-        val firstPage = novelCacheRepository.getCachedFullPage(tid, 1)
-            ?: when (val result = threadRepository.fetchThread(tid, authorId = null, page = 1)) {
-                is YamiboResult.Success -> result.value.also { novelCacheRepository.setCachedFullPage(tid, 1, it) }
-                else -> return null
-            }
-        return firstPage.posts.firstOrNull()?.author?.uid
-    }
-
     private fun unsupported(url: String, reason: String): InAppLinkResolveResult {
         return InAppLinkResolveResult.Failed(InAppLinkTarget.UnsupportedTarget(url), reason)
     }
@@ -379,15 +352,8 @@ class DefaultInAppLinkNavigationRepository(
             return Regex("""(?:forum|thread)-\d+-(\d+)""").find(path)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
 
-        fun ThreadPage.resolvedCurrentPage(): Int {
-            return pageNav?.currentPage
-                ?: pageNav?.prevPageIndex?.plus(1)
-                ?: pageNav?.nextPageIndex?.minus(1)
-                ?: 1
-        }
-
         fun ThreadPage.pidRange(): IntRange? {
-            val values = posts.map { it.pid.value }
+            val values = posts.filterNot { it.isPinned || it.isFirst }.map { it.pid.value }
             if (values.isEmpty()) return null
             return values.min()..values.max()
         }
@@ -401,17 +367,5 @@ class DefaultInAppLinkNavigationRepository(
             if (targetIndex <= 0) return null
             return page.posts.take(targetIndex).lastOrNull { it.author.uid == authorId }
         }
-
-        fun ThreadPage.postsAfter(oPostId: PostId, untilNextAuthorId: UserId): List<Post> {
-            val start = posts.indexOfFirst { it.pid == oPostId }
-            if (start < 0 || start + 1 >= posts.size) return emptyList()
-            return posts.drop(start + 1).takeWhile { it.author.uid != untilNextAuthorId }
-        }
-
-        fun ThreadPage.hasNextAuthorAfter(oPostId: PostId, authorId: UserId): Boolean {
-            val start = posts.indexOfFirst { it.pid == oPostId }
-            return start >= 0 && posts.drop(start + 1).any { it.author.uid == authorId }
-        }
     }
 }
-

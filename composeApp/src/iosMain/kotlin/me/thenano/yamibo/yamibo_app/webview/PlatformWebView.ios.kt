@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.webview
 
+import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -20,7 +21,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
-import io.github.littlesurvival.fetch.FetchFactory
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.network.WKWebViewCookieBridge
 import platform.Foundation.NSURL
@@ -185,7 +185,7 @@ actual fun PlatformWebViewContent(
         modifier = Modifier.fillMaxSize(),
         factory = {
             WKWebView().apply {
-                customUserAgent = FetchFactory.Device.MOBILE.userAgent
+                customUserAgent = FORUM_MOBILE_USER_AGENT
                 webViewInstance = this
                 this.navigationDelegate = delegate
                 if (syncAuthCookies) {

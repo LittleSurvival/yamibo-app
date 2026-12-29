@@ -1,10 +1,5 @@
 package me.thenano.yamibo.yamibo_app.userspace
 
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -22,13 +17,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
-import io.github.littlesurvival.dto.page.*
+import io.github.littlesurvival.dto.page.ProfilePage
+import io.github.littlesurvival.dto.page.UserSpaceBlogPage
+import io.github.littlesurvival.dto.page.UserSpaceFriendPage
+import io.github.littlesurvival.dto.page.UserSpaceThreadPage
+import io.github.littlesurvival.dto.query.BlogOrder
+import io.github.littlesurvival.dto.query.FriendView
+import io.github.littlesurvival.dto.response.AddFriendResponse
+import io.github.littlesurvival.dto.response.FriendGroup
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
@@ -39,12 +43,17 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBarIconAction
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
 import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
+import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -79,17 +88,14 @@ private sealed interface UserSpaceState {
 internal sealed interface UserSpaceScreenContent {
     data class Profile(val page: ProfilePage) : UserSpaceScreenContent
     data class Threads(val page: UserSpaceThreadPage) : UserSpaceScreenContent
-    data class Replies(val page: UserSpaceThreadReplyPage) : UserSpaceScreenContent
+    data class Replies(val page: UserSpaceThreadPage) : UserSpaceScreenContent
     data class Blogs(val page: UserSpaceBlogPage) : UserSpaceScreenContent
     data class Friends(val page: UserSpaceFriendPage) : UserSpaceScreenContent
 }
 
-private enum class ViewAllBlogFilter(
-    val title: String,
-    val apiType: YamiboRoute.UserSpace.Blog.ViewAllType,
-) {
-    Latest(i18n("最新發表的日志"), YamiboRoute.UserSpace.Blog.ViewAllType.Latest),
-    Hot(i18n("推薦閱讀的日志"), YamiboRoute.UserSpace.Blog.ViewAllType.Hot),
+private fun BlogOrder.title() = when (this) {
+    BlogOrder.Latest -> i18n("最新發表的日志")
+    BlogOrder.Hot -> i18n("推薦閱讀的日志")
 }
 
 @Composable
@@ -99,6 +105,20 @@ fun UserSpaceScreen(
     group: UserSpaceSection = UserSpaceSection.Space,
     initialTab: UserSpaceSubPage = UserSpaceSubPage.Profile,
     mainTabTopBar: Boolean = false,
+) {
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, userId, group, initialTab) {
+        UserSpaceContent(userId, titleHint, group, initialTab, mainTabTopBar)
+    }
+}
+
+@Composable
+private fun UserSpaceContent(
+    userId: UserId?,
+    titleHint: String?,
+    group: UserSpaceSection,
+    initialTab: UserSpaceSubPage,
+    mainTabTopBar: Boolean,
 ) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
@@ -110,7 +130,7 @@ fun UserSpaceScreen(
     val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val currentUser = authRepository.currentUser()
-    val isSelf = userId == null || currentUser?.uid?.value == userId.value
+    val isSelf = userId == null || currentUser?.user?.uid?.value == userId.value
     val tabs = remember(isSelf, group) { tabsFor(group, isSelf) }
 
     var selectedTab by remember(userId, group, initialTab) {
@@ -120,35 +140,40 @@ fun UserSpaceScreen(
     var state by remember { mutableStateOf<UserSpaceState>(UserSpaceState.Loading) }
     var profile by remember { mutableStateOf(repository.getCachedProfile(userId)) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var viewAllBlogFilter by remember(userId, group) { mutableStateOf(ViewAllBlogFilter.Latest) }
+    var viewAllBlogFilter by remember(userId, group) { mutableStateOf(BlogOrder.Latest) }
     var addFriendProfile by remember { mutableStateOf<ProfilePage?>(null) }
-    var addFriendPopout by remember { mutableStateOf<AddFriendPopoutScreen?>(null) }
+    var addFriendForm by remember { mutableStateOf<AddFriendResponse?>(null) }
     var addFriendError by remember { mutableStateOf<String?>(null) }
     var isAddFriendLoading by remember { mutableStateOf(false) }
     var isAddFriendSubmitting by remember { mutableStateOf(false) }
 
     suspend fun loadTab(tab: UserSpaceSubPage, page: Int, preferCache: Boolean = true) {
+        val filter = viewAllBlogFilter
         if (preferCache) {
-            cachedContent(repository, userId, tab, page, viewAllBlogFilter.apiType)?.let {
-                currentPage = page
+            cachedContent(repository, userId, tab, page, filter)?.let {
+                if (it is UserSpaceScreenContent.Profile) profile = it.page
+                currentPage = it.pageNumber() ?: page
                 state = UserSpaceState.Success(it)
                 return
             }
         }
 
-        val result = fetchContent(repository, userId, tab, page, viewAllBlogFilter.apiType)
+        currentPage = page
+        val result = fetchContent(repository, userId, tab, page, filter)
+        if (selectedTab != tab || viewAllBlogFilter != filter) return
         state = when (result) {
             is YamiboResult.Success -> {
-                currentPage = result.value.pageNumber() ?: page
-                UserSpaceState.Success(result.value)
+                val content = result.value
+                if (content is UserSpaceScreenContent.Profile) profile = content.page
+                currentPage = content.pageNumber() ?: page
+                UserSpaceState.Success(content)
             }
             else -> UserSpaceState.Error(i18n(errorMessages.resolve(result)))
         }
     }
 
     LaunchedEffect(userId) {
-        profile = repository.getCachedProfile(userId)
-        if (profile == null) {
+        if (profile == null && !isSelf && titleHint == null && selectedTab != UserSpaceSubPage.Profile) {
             when (val result = repository.fetchProfile(userId)) {
                 is YamiboResult.Success -> profile = result.value
                 else -> Unit
@@ -171,7 +196,7 @@ fun UserSpaceScreen(
                     title = group.mainTitle(),
                     profile = currentUser,
                     onSpaceClick = {
-                        navigator.navigate(IUserSpaceScreen(currentUser?.uid, currentUser?.username))
+                        navigator.navigate(IUserSpaceScreen(currentUser?.user?.uid, currentUser?.user?.name))
                     },
                 )
             } else {
@@ -228,12 +253,6 @@ fun UserSpaceScreen(
                                 isRefreshing = true
                                 scope.launch {
                                     loadTab(selectedTab, currentPage, preferCache = false)
-                                    if (selectedTab == UserSpaceSubPage.Profile) {
-                                        when (val result = repository.fetchProfile(userId)) {
-                                            is YamiboResult.Success -> profile = result.value
-                                            else -> Unit
-                                        }
-                                    }
                                     isRefreshing = false
                                 }
                             },
@@ -243,12 +262,11 @@ fun UserSpaceScreen(
                                 content = current.content,
                                 isSelf = isSelf,
                                 selectedTab = selectedTab,
-                                currentPage = currentPage,
                                 onNavigateSection = { targetGroup, targetTab ->
                                     navigator.navigate(
                                         IUserSpaceScreen(
                                             userId = userId,
-                                            titleHint = profile?.username ?: titleHint,
+                                            titleHint = profile?.user?.name ?: titleHint,
                                             group = targetGroup,
                                             initialTab = targetTab,
                                         )
@@ -259,12 +277,12 @@ fun UserSpaceScreen(
                                 },
                                 onAddFriend = { targetProfile ->
                                     addFriendProfile = targetProfile
-                                    addFriendPopout = null
+                                    addFriendForm = null
                                     addFriendError = null
                                     isAddFriendLoading = true
                                     scope.launch {
-                                        when (val result = repository.fetchAddFriendPopoutScreen(targetProfile.uid)) {
-                                            is YamiboResult.Success -> addFriendPopout = result.value
+                                        when (val result = repository.fetchAddFriendForm(targetProfile.user.uid)) {
+                                            is YamiboResult.Success -> addFriendForm = result.value
                                             else -> addFriendError = i18n(errorMessages.resolve(result))
                                         }
                                         isAddFriendLoading = false
@@ -280,27 +298,21 @@ fun UserSpaceScreen(
                                 onBlogClick = { blog ->
                                     navigator.navigate(
                                         IBlogReaderScreen(
-                                            blogId = blog.bId,
+                                            blogId = blog.blogId,
                                             userId = blog.author.uid,
                                             titleHint = blog.title,
                                         )
                                     )
                                 },
-                                onReplyQuoteClick = {
-                                    scope.launch {
-                                        feedbackController.post(i18n("TODO: 回覆定位跳轉尚未接入"), duration = AppFeedbackDuration.Short)
-                                    }
-                                },
-                                onMessageAction = {
-                                    scope.launch {
-                                        feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = AppFeedbackDuration.Short)
-                                    }
+                                onReplyQuoteClick = { thread, postId ->
+                                    // Replies are in the full thread, including on boards that default to manga or novels.
+                                    navigator.navigate(IThreadReaderScreen(thread.tid, thread.title, targetPid = postId))
                                 },
                                 onOpenWebView = { title, url ->
                                     navigator.navigate(
                                         IActionWebView(
                                             title = title,
-                                            initialUrl = fullYamiboUrl(url),
+                                            initialUrl = normalizeYamiboUrl(url),
                                             successCondition = { false },
                                         )
                                     )
@@ -317,35 +329,42 @@ fun UserSpaceScreen(
     if (targetProfile != null) {
         AddFriendDialog(
             profile = targetProfile,
-            popout = addFriendPopout,
+            form = addFriendForm,
             loading = isAddFriendLoading,
             error = addFriendError,
             submitting = isAddFriendSubmitting,
             onDismiss = {
                 if (!isAddFriendSubmitting) {
                     addFriendProfile = null
-                    addFriendPopout = null
+                    addFriendForm = null
                     addFriendError = null
                 }
             },
             onSubmit = { note, option ->
-                val formHash = authRepository.currentUser()?.formHash ?: targetProfile.formHash
+                val formHash = authRepository.currentFormHash()
                 if (formHash == null) {
-                feedbackController.post(i18n("登入狀態已失效，請重新登入"))
+                    feedbackController.post(i18n("登入狀態已失效，請重新登入"))
                     return@AddFriendDialog
                 }
                 isAddFriendSubmitting = true
                 appTaskManager.launch(
-                    key = AppTaskKey("user-add-friend:${targetProfile.uid.value}"),
+                    key = AppTaskKey("user-add-friend:${UserStore.accountRevision}:${targetProfile.user.uid.value}"),
                 ) {
-                    when (val result = repository.addFriend(targetProfile.uid, formHash, note, option.id)) {
+                    when (val result = repository.addFriend(targetProfile.user.uid, formHash, note, option.groupId)) {
                         is YamiboResult.Success -> {
                             repository.clearFriendPages()
                             addFriendProfile = null
-                            addFriendPopout = null
+                            addFriendForm = null
                             addFriendError = null
+                            scope.launch {
+                                val refreshed = repository.fetchProfile(targetProfile.user.uid)
+                                if (refreshed is YamiboResult.Success && selectedTab == UserSpaceSubPage.Profile) {
+                                    profile = refreshed.value
+                                    state = UserSpaceState.Success(UserSpaceScreenContent.Profile(refreshed.value))
+                                }
+                            }
                             feedbackController.post(
-                                result.value.takeIf { it.isNotBlank() } ?: i18n("好友請求已送出"),
+                                result.value.message.takeIf { it.isNotBlank() } ?: i18n("好友請求已送出"),
                                 duration = AppFeedbackDuration.Short,
                             )
                         }
@@ -364,20 +383,20 @@ fun UserSpaceScreen(
 @Composable
 private fun AddFriendDialog(
     profile: ProfilePage,
-    popout: AddFriendPopoutScreen?,
+    form: AddFriendResponse?,
     loading: Boolean,
     error: String?,
     submitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (String, AddFriendOption) -> Unit,
+    onSubmit: (String, FriendGroup) -> Unit,
 ) {
     val colors = YamiboTheme.colors
-    var note by remember(profile.uid) { mutableStateOf("") }
-    var selectedOption by remember(popout) {
-        mutableStateOf(popout?.availableOption?.firstOrNull { it.id == 1 } ?: popout?.availableOption?.firstOrNull())
+    var note by remember(profile.user.uid) { mutableStateOf("") }
+    var selectedOption by remember(form) {
+        mutableStateOf(form?.friendGroups?.firstOrNull { it.groupId == 1 } ?: form?.friendGroups?.firstOrNull())
     }
     var menuExpanded by remember { mutableStateOf(false) }
-    val targetName = popout?.user?.name?.takeIf { it.isNotBlank() } ?: profile.username
+    val targetName = form?.target?.name?.takeIf { it.isNotBlank() } ?: profile.user.name
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -388,7 +407,7 @@ private fun AddFriendDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                UserAvatar(popout?.user?.avatarUrl ?: profile.avatarUrl, size = 132)
+                UserAvatar(form?.target?.avatarUrl ?: profile.user.avatarUrl, size = 132)
                 Spacer(Modifier.height(18.dp))
                 when {
                     loading -> {
@@ -399,7 +418,7 @@ private fun AddFriendDialog(
                     error != null -> {
                         Text(error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                     }
-                    popout != null && selectedOption != null -> {
+                    form != null && selectedOption != null -> {
                         Text(
                             text = i18n("添加 {} 為好友，附言:", targetName),
                             color = colors.textDark,
@@ -428,7 +447,7 @@ private fun AddFriendDialog(
                                     onClick = { menuExpanded = true },
                                 ) {
                                     Text(
-                                        selectedOption?.reason.orEmpty(),
+                                        selectedOption?.name.orEmpty(),
                                         color = colors.textDark,
                                         fontSize = 14.sp,
                                     )
@@ -438,9 +457,9 @@ private fun AddFriendDialog(
                                     onDismissRequest = { menuExpanded = false },
                                     containerColor = colors.creamSurface,
                                 ) {
-                                    popout.availableOption.forEach { option ->
+                                    form.friendGroups.forEach { option ->
                                         DropdownMenuItem(
-                                            text = { Text(option.reason, color = colors.textDark) },
+                                            text = { Text(option.name, color = colors.textDark) },
                                             onClick = {
                                                 selectedOption = option
                                                 menuExpanded = false
@@ -499,8 +518,8 @@ private fun UserSpaceSection.mainTitle(): String = when (this) {
 
 @Composable
 private fun UserSpaceViewAllBlogFilterRow(
-    selected: ViewAllBlogFilter,
-    onSelect: (ViewAllBlogFilter) -> Unit,
+    selected: BlogOrder,
+    onSelect: (BlogOrder) -> Unit,
 ) {
     val colors = YamiboTheme.colors
     Row(
@@ -511,8 +530,8 @@ private fun UserSpaceViewAllBlogFilterRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ViewAllBlogFilter.entries.forEach { filter ->
-            YamiboActionChip(text = filter.title, selected = filter == selected, onClick = { onSelect(filter) })
+        BlogOrder.entries.forEach { filter ->
+            YamiboActionChip(text = filter.title(), selected = filter == selected, onClick = { onSelect(filter) })
         }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.45f))
@@ -552,7 +571,7 @@ private fun UserSpaceMainTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                UserAvatar(profile?.avatarUrl, size = 28)
+                UserAvatar(profile?.user?.avatarUrl, size = 28)
                 Text(
                     text = i18n("我的空間"),
                     color = colors.textOnBackground,
@@ -608,7 +627,7 @@ private suspend fun fetchContent(
     userId: UserId?,
     tab: UserSpaceSubPage,
     page: Int,
-    viewAllType: YamiboRoute.UserSpace.Blog.ViewAllType,
+    viewAllType: BlogOrder,
 ): YamiboResult<UserSpaceScreenContent> {
     return when (tab) {
         UserSpaceSubPage.Profile -> repository.fetchProfile(userId).mapSuccess { UserSpaceScreenContent.Profile(it) }
@@ -617,10 +636,10 @@ private suspend fun fetchContent(
         UserSpaceSubPage.MyBlogs -> repository.fetchMyBlogs(userId, page).mapSuccess { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.FriendBlogs -> repository.fetchFriendBlogs(page).mapSuccess { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.ViewAllBlogs -> repository.fetchViewAllBlogs(viewAllType, page).mapSuccess { UserSpaceScreenContent.Blogs(it) }
-        UserSpaceSubPage.Friends -> repository.fetchFriends(YamiboRoute.UserSpace.FriendPageType.MyFriend, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Online -> repository.fetchFriends(YamiboRoute.UserSpace.FriendPageType.OnlineMember, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Visitors -> repository.fetchFriends(YamiboRoute.UserSpace.FriendPageType.MyVisitor, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Traces -> repository.fetchFriends(YamiboRoute.UserSpace.FriendPageType.MyTrace, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Friends -> repository.fetchFriends(FriendView.Friends, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Online -> repository.fetchFriends(FriendView.Online, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Visitors -> repository.fetchFriends(FriendView.Visitors, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Traces -> repository.fetchFriends(FriendView.Visited, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
     }
 }
 
@@ -629,7 +648,7 @@ private fun cachedContent(
     userId: UserId?,
     tab: UserSpaceSubPage,
     page: Int,
-    viewAllType: YamiboRoute.UserSpace.Blog.ViewAllType,
+    viewAllType: BlogOrder,
 ): UserSpaceScreenContent? {
     return when (tab) {
         UserSpaceSubPage.Profile -> repository.getCachedProfile(userId)?.let { UserSpaceScreenContent.Profile(it) }
@@ -638,19 +657,19 @@ private fun cachedContent(
         UserSpaceSubPage.MyBlogs -> repository.getCachedMyBlogs(userId, page)?.let { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.FriendBlogs -> repository.getCachedFriendBlogs(page)?.let { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.ViewAllBlogs -> repository.getCachedViewAllBlogs(viewAllType, page)?.let { UserSpaceScreenContent.Blogs(it) }
-        UserSpaceSubPage.Friends -> repository.getCachedFriends(YamiboRoute.UserSpace.FriendPageType.MyFriend, page)?.let { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Online -> repository.getCachedFriends(YamiboRoute.UserSpace.FriendPageType.OnlineMember, page)?.let { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Visitors -> repository.getCachedFriends(YamiboRoute.UserSpace.FriendPageType.MyVisitor, page)?.let { UserSpaceScreenContent.Friends(it) }
-        UserSpaceSubPage.Traces -> repository.getCachedFriends(YamiboRoute.UserSpace.FriendPageType.MyTrace, page)?.let { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Friends -> repository.getCachedFriends(FriendView.Friends, page)?.let { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Online -> repository.getCachedFriends(FriendView.Online, page)?.let { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Visitors -> repository.getCachedFriends(FriendView.Visitors, page)?.let { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.Traces -> repository.getCachedFriends(FriendView.Visited, page)?.let { UserSpaceScreenContent.Friends(it) }
     }
 }
 
 private fun UserSpaceScreenContent.pageNumber(): Int? = when (this) {
     is UserSpaceScreenContent.Profile -> null
-    is UserSpaceScreenContent.Threads -> page.pageNav?.currentPage
-    is UserSpaceScreenContent.Replies -> page.pageNav?.currentPage
-    is UserSpaceScreenContent.Blogs -> page.pageNav?.currentPage
-    is UserSpaceScreenContent.Friends -> page.pageNav?.currentPage
+    is UserSpaceScreenContent.Threads -> page.pagination.page
+    is UserSpaceScreenContent.Replies -> page.pagination.page
+    is UserSpaceScreenContent.Blogs -> page.pagination.page
+    is UserSpaceScreenContent.Friends -> page.pagination.page
 }
 
 private fun topBarTitle(
@@ -660,7 +679,7 @@ private fun topBarTitle(
     tab: UserSpaceSubPage,
     isSelf: Boolean,
 ): String {
-    val name = profile?.username ?: titleHint ?: i18n("用戶")
+    val name = profile?.user?.name ?: titleHint ?: i18n("用戶")
     return when (group) {
         UserSpaceSection.Space -> if (isSelf) i18n("我的資料") else i18n("{}的資料", name)
         UserSpaceSection.Threads -> if (isSelf) i18n("我的主題") else i18n("{} - Ta的主題", name)
@@ -669,14 +688,11 @@ private fun topBarTitle(
     }
 }
 
-private fun fullYamiboUrl(url: String): String =
-    YamiboRoute.Domain.toFullLink(url)
-
 private fun userSpaceEditActionWebView(group: UserSpaceSection): IActionWebView {
     return when (group) {
         UserSpaceSection.Blogs -> IActionWebView(
             title = i18n("發日志"),
-            initialUrl = YamiboRoute.SendBlogPage.build(),
+            initialUrl = normalizeYamiboUrl("home.php?mod=spacecp&ac=blog&mobile=2"),
             successCondition = { url -> isSendBlogSuccessUrl(url) },
         )
         else -> error("UserSpace edit action is only available for blog pages.")
@@ -685,5 +701,5 @@ private fun userSpaceEditActionWebView(group: UserSpaceSection): IActionWebView 
 }
 
 private fun isSendBlogSuccessUrl(url: String): Boolean {
-    return url.startsWith("https://bbs.yamibo.com/home.php?mod=spacecp&ac=blog&blogid=")
+    return url.startsWith(normalizeYamiboUrl("home.php?mod=spacecp&ac=blog&blogid="))
 }

@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.thread.detail.novel.components
+package me.thenano.yamibo.yamibo_app.thread.detail.novel.components
 
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme

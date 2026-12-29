@@ -1,5 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.components.navigation
 
+import io.github.littlesurvival.dto.model.ForumPagination
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,42 +18,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.PageNav
+import io.github.littlesurvival.dto.model.Pagination
 import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
-/**
- * Unified page navigation for both full and prev/next-only pages.
- *
- * Use this whenever a page is backed by `PageNav`. If `PageNav` contains
- * `currentPage` and `totalPages`, the existing full page selector is used. If a
- * Discuz page only exposes previous/next links, this falls back to compact
- * i18n("上一頁 / 下一頁") buttons using `prevPageIndex` / `nextPageIndex` when
- * available.
- *
- * This is intended for ForumPage, UserSpace subpages, BlogReader comments, and
- * PrivateMessage pages so pagination behavior stays consistent.
- *
- * @param pageNav Parsed page navigation DTO.
- * @param currentPage App-side fallback current page when the DTO does not carry
- * a current page value.
- * @param onPageChange Called with the target page number.
- */
+/** Lists with unknown totals only expose the directions confirmed by the server. */
 @Composable
 fun YamiboPageNavigation(
-    pageNav: PageNav,
-    currentPage: Int,
+    pageNav: Pagination,
     onPageChange: (Int) -> Unit,
 ) {
-    val current = pageNav.currentPage
-    val total = pageNav.totalPages
-    if (current != null && total != null) {
-        PageNavigation(pageNav = pageNav, onPageChange = onPageChange)
+    val current = pageNav.page
+    val total = if (pageNav is ForumPagination) pageNav.accessiblePages else pageNav.totalPages
+    if (total != null && total > 0) {
+        PageNavigation(
+            current = current,
+            total = total,
+            hasMore = pageNav.hasMore ?: (current < total),
+            onPageChange = onPageChange,
+        )
         return
     }
-
-    val prevPage = pageNav.prevPageIndex ?: (currentPage - 1).takeIf { pageNav.prevUrl != null && it >= 1 }
-    val nextPage = pageNav.nextPageIndex ?: (currentPage + 1).takeIf { pageNav.nextUrl != null }
+    val prevPage = (current - 1).takeIf { current > 1 }
+    val nextPage = (current + 1).takeIf { pageNav.hasMore == true }
+    if (prevPage == null && nextPage == null) return
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),

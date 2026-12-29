@@ -1,9 +1,5 @@
 package me.thenano.yamibo.yamibo_app.home
 
-import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
-import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import YamiboIcons
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -41,26 +37,37 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ForumSummary
-import io.github.littlesurvival.dto.page.ForumCategory
 import io.github.littlesurvival.dto.page.HomePage
-import io.github.littlesurvival.dto.page.SwiperImages
+import io.github.littlesurvival.dto.page.SwiperItem
+import io.github.littlesurvival.dto.value.ThreadId
+import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
 import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalForumRepository
+import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboDetailedErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.shimmer
+import me.thenano.yamibo.yamibo_app.components.layout.LocalMainSidebarVisible
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboHomeTopBar
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabIconAction
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.event.AppEventBus
 import me.thenano.yamibo.yamibo_app.event.events.LoginSuccessEvent
+import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.IForumScreen
+import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.state
 import org.jetbrains.compose.resources.painterResource
@@ -117,11 +124,13 @@ fun HomePageScreen(
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val forumRepository = LocalForumRepository.current
+    val userSpaceRepository = LocalUserSpaceRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
 
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading()) }
+    var unreadRevision by remember { mutableStateOf(0) }
     var isRefreshing by remember { mutableStateOf(false) }
     var isFetching by remember { mutableStateOf(false) }
     val requestMutex = remember { Mutex() }
@@ -161,9 +170,10 @@ fun HomePageScreen(
             val result = forumRepository.fetchHomePage()
             if (result is YamiboResult.Success) {
                 state = HomeState.Success(result.value)
+                unreadRevision++
             } else {
                 val reason = (result as? YamiboResult.Failure)?.reason.orEmpty()
-                val networkFailure = reason.startsWith("[Network]")
+                val networkFailure = reason == "REST request failed" || reason.startsWith("[Network]")
                 recovery.requestFailed(requestGeneration, networkFailure)
                 val failureMessage = errorMessages.resolve(result)
                 state = if (!hadContent && networkFailure && networkAvailability != null &&
@@ -218,9 +228,15 @@ fun HomePageScreen(
         }
     }
 
-    LaunchedEffect(state) {
+    LaunchedEffect(unreadRevision) {
+        if (unreadRevision == 0) return@LaunchedEffect
         val page = (state as? HomeState.Success)?.page ?: return@LaunchedEffect
-        onNewMessageStatusChange(page.hasNewMessage)
+        if (!page.viewer.isLoggedIn) {
+            onNewMessageStatusChange(false)
+        } else {
+            val unread = (userSpaceRepository.fetchUnread() as? YamiboResult.Success)?.value ?: return@LaunchedEffect
+            onNewMessageStatusChange(unread.pm || unread.notice)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(colors.creamBackground)) {
@@ -254,6 +270,9 @@ fun HomePageScreen(
 private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
     val appSettingsRepo = LocalAppSettingsRepository.current
     val showSwiperImages = appSettingsRepo.showHomeSwiperImages.state()
+    val banners = remember(homePage.mobileSwiper) {
+        homePage.mobileSwiper.items.filterNot { it.imageUrl.isNullOrBlank() }
+    }
 
     val topScrollState = rememberLazyListState()
     StatusBarScrollToTop { topScrollState.scrollToItem(0) }
@@ -261,29 +280,57 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
         /** header banner */
         item { HomeHeader(onSearch = onSearch) }
 
-        if (showSwiperImages && homePage.swiperImages.isNotEmpty()) {
+        if (showSwiperImages && homePage.mobileSwiper.visible && banners.isNotEmpty()) {
             item(key = "home_swiper") {
-                HomeSwiper(images = homePage.swiperImages)
+                HomeSwiper(images = banners)
+            }
+        }
+
+        if (homePage.favoriteForums.isNotEmpty()) {
+            item(key = "favorite_forums") {
+                CategorySection(i18n("我的收藏"), homePage.favoriteForums)
             }
         }
 
         /** categories */
         homePage.categories.forEachIndexed { index, category ->
-            item(key = "cat_${category.title}") {
-                CategorySection(category = category, initialExpanded = index < 3)
+            item(key = "cat_${category.fid.value}") {
+                CategorySection(category.title, category.forums, initialExpanded = index < 3)
             }
         }
     }
 }
 
+private val bannerThread = Regex("""/thread-(\d+)(?:-\d+)*\.html""")
+
+private fun SwiperItem.linkedThread(): ThreadId? {
+    if (tid.value > 0) return tid
+    val link = linkUrl?.takeIf { hasLink && it.isNotBlank() } ?: return null
+    val url = runCatching { Url(normalizeYamiboUrl(link)) }.getOrNull() ?: return null
+    if (url.host != "bbs.yamibo.com") return null
+    val raw = if (url.encodedPath == "/forum.php" && url.parameters["mod"] == "viewthread") {
+        url.parameters["tid"]
+    } else bannerThread.matchEntire(url.encodedPath)?.groupValues?.get(1)
+    return raw?.toIntOrNull()?.takeIf { it > 0 }?.let(::ThreadId)
+}
+
+private fun SwiperItem.bannerUrl(): String {
+    val image = normalizeYamiboUrl(imageUrl.orEmpty())
+    // Discuz block paths are relative to the attachment directory.
+    return if (image.startsWith("https://bbs.yamibo.com/block/") || image.startsWith("http://bbs.yamibo.com/block/")) {
+        normalizeYamiboUrl("data/attachment/block/" + image.substringAfter("/block/"))
+    } else image
+}
+
 @Composable
-private fun HomeSwiper(images: List<SwiperImages>) {
+private fun HomeSwiper(images: List<SwiperItem>) {
     val colors = YamiboTheme.colors
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { images.size })
     val page = pagerState.currentPage.coerceIn(0, images.lastIndex)
     val current = images.getOrNull(page) ?: return
+    val currentTid = remember(current) { current.linkedThread() }
 
     LaunchedEffect(images, pagerState) {
         if (images.size <= 1) return@LaunchedEffect
@@ -298,7 +345,7 @@ private fun HomeSwiper(images: List<SwiperImages>) {
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .centeredFeed()
             .padding(horizontal = 12.dp)
             .padding(top = 10.dp, bottom = 6.dp),
     ) {
@@ -309,12 +356,12 @@ private fun HomeSwiper(images: List<SwiperImages>) {
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.creamSurface)
                 .clickable(
-                    enabled = current.tId != null,
+                    enabled = currentTid != null,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    current.tId?.let { tid ->
-                        threadOpener.open(tid, i18n("首頁輪播圖"))
+                    currentTid?.let { tid ->
+                        threadOpener.open(tid, current.title.ifBlank { i18n("首頁輪播圖") })
                     }
                 },
         ) {
@@ -325,7 +372,7 @@ private fun HomeSwiper(images: List<SwiperImages>) {
                 val target = images.getOrNull(index) ?: current
                 key(target.imageUrl) {
                     SubcomposeAsyncImage(
-                        model = rememberImageRequest(target.imageUrl),
+                        model = rememberImageRequest(target.bannerUrl()),
                         contentDescription = i18n("首頁輪播圖"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -389,6 +436,16 @@ private fun HomeSwiper(images: List<SwiperImages>) {
 /** Header Banner */
 @Composable
 private fun HomeHeader(onSearch: () -> Unit) {
+    if (LocalMainSidebarVisible.current) {
+        YamiboMainTabTopBar(title = i18n("首頁")) {
+            YamiboMainTabIconAction(
+                icon = YamiboIcons.Search,
+                contentDescription = i18n("搜尋"),
+                onClick = onSearch,
+            )
+        }
+        return
+    }
     YamiboHomeTopBar(
         logo = {
             Image(
@@ -412,11 +469,11 @@ private fun HomeHeader(onSearch: () -> Unit) {
 
 /** Category Section (collapsible) */
 @Composable
-private fun CategorySection(category: ForumCategory, initialExpanded: Boolean = true) {
+private fun CategorySection(title: String, forums: List<ForumSummary>, initialExpanded: Boolean = true) {
     val colors = YamiboTheme.colors
     var expanded by rememberSaveable { mutableStateOf(initialExpanded) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.centeredFeed()) {
         /** category header bar */
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -447,7 +504,7 @@ private fun CategorySection(category: ForumCategory, initialExpanded: Boolean = 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = category.title,
+                        text = title,
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -480,7 +537,7 @@ private fun CategorySection(category: ForumCategory, initialExpanded: Boolean = 
                     Modifier.fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 4.dp)
-            ) { category.forums.forEach { forum -> ForumCard(forum = forum) } }
+            ) { forums.forEach { forum -> ForumCard(forum = forum) } }
         }
     }
 }
@@ -577,7 +634,7 @@ private fun LoadingSkeleton() {
     val colors = YamiboTheme.colors
     val shimmerColor = colors.brownLight
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().centeredFeed()) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val shimmerAnim = rememberInfiniteTransition(label = "shimmer")
         val shimmerX = shimmerAnim.animateFloat(

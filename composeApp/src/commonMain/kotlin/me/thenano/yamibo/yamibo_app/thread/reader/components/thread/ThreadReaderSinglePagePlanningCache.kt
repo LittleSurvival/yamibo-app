@@ -10,7 +10,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.PlatformContext
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
+import io.github.littlesurvival.dto.model.Poll
+import me.thenano.yamibo.yamibo_app.repository.thread.hasRatings
+import me.thenano.yamibo.yamibo_app.repository.thread.isReadable
+import me.thenano.yamibo.yamibo_app.repository.thread.isReaderFile
 import kotlin.time.TimeSource
 import me.thenano.yamibo.yamibo_app.thread.reader.PreparedReaderBody
 import me.thenano.yamibo.yamibo_app.thread.reader.footerSectionAnchor
@@ -471,15 +475,16 @@ internal data class ThreadReaderSinglePageLayoutResult(
     val footerMeasurementSpecs: List<SinglePageFooterMeasurementSpec>,
 )
 
-private fun Post.singlePageFooterSections(includeNavigation: Boolean): Set<PostFooterSection> =
+private fun Post.singlePageFooterSections(includeNavigation: Boolean, hasPoll: Boolean): Set<PostFooterSection> =
     buildSet {
-        if (lastEditedTime != null) add(PostFooterSection.Metadata)
+        if ("pstatus" in contentHtml) add(PostFooterSection.Metadata)
         if (includeNavigation) add(PostFooterSection.Navigation)
-        if (poll != null) add(PostFooterSection.Poll)
-        if (rateBlock.rates.isNotEmpty()) add(PostFooterSection.Rates)
+        if (!isReadable()) return@buildSet
+        if (hasPoll) add(PostFooterSection.Poll)
+        if (rateBlock.hasRatings()) add(PostFooterSection.Rates)
         if (comments.isNotEmpty()) add(PostFooterSection.Comments)
-        if (attachments.isNotEmpty()) add(PostFooterSection.Attachments)
-        add(PostFooterSection.Actions)
+        if (attachments.any { it.isReaderFile() }) add(PostFooterSection.Attachments)
+        if (permissions.canReply || permissions.canComment || permissions.canRate) add(PostFooterSection.Actions)
     }
 
 private data class SinglePageFooterUnit(
@@ -556,7 +561,7 @@ private fun Post.singlePageMeasuredFooterUnits(
         )
     }
 
-    if (PostFooterSection.Metadata in sections && lastEditedTime != null) {
+    if (PostFooterSection.Metadata in sections) {
         addUnit("metadata", ThreadReaderMeasuredUnitKind.Metadata, setOf(PostFooterSection.Metadata), line * 3)
     }
     if (PostFooterSection.Navigation in sections) {
@@ -567,7 +572,7 @@ private fun Post.singlePageMeasuredFooterUnits(
             line * 4
         )
     }
-    if (PostFooterSection.Poll in sections && poll != null) {
+    if (PostFooterSection.Poll in sections) {
         addUnit(
             "poll",
             ThreadReaderMeasuredUnitKind.Poll,
@@ -575,8 +580,11 @@ private fun Post.singlePageMeasuredFooterUnits(
             (line * 8).coerceAtMost(maxHeight)
         )
     }
-    if (PostFooterSection.Rates in sections && rateBlock.rates.isNotEmpty()) {
+    if (PostFooterSection.Rates in sections) {
         val headerHeight = line * 4
+        if (rateBlock.rates.isEmpty()) {
+            addUnit("rates", ThreadReaderMeasuredUnitKind.RatingRows, setOf(PostFooterSection.Rates), headerHeight)
+        }
         val rateRowHeight = line * 2
         val rowsPerUnit = ((maxHeight - headerHeight).coerceAtLeast(rateRowHeight) / rateRowHeight).coerceAtLeast(1)
         rateBlock.rates.indices.chunked(rowsPerUnit).forEachIndexed { chunkIndex, rows ->
@@ -606,12 +614,12 @@ private fun Post.singlePageMeasuredFooterUnits(
             )
         }
     }
-    if (PostFooterSection.Attachments in sections && attachments.isNotEmpty()) {
+    if (PostFooterSection.Attachments in sections) {
         addUnit(
             "attachments",
             ThreadReaderMeasuredUnitKind.AttachmentRows,
             setOf(PostFooterSection.Attachments),
-            line * (attachments.size.coerceAtMost(4) * 2 + 2)
+            line * (attachments.count { it.isReaderFile() }.coerceAtMost(4) * 2 + 2)
         )
     }
     if (PostFooterSection.Actions in sections) {
@@ -619,13 +627,6 @@ private fun Post.singlePageMeasuredFooterUnits(
     }
     return units
 }
-
-private fun Post.hasSinglePageSemanticFooter(): Boolean =
-    lastEditedTime != null ||
-        poll != null ||
-        rateBlock.rates.isNotEmpty() ||
-        comments.isNotEmpty() ||
-        attachments.isNotEmpty()
 
 private fun singlePageFooterMeasurementKeyPrefix(
     postId: Long,
@@ -655,7 +656,7 @@ internal fun Post.hasSinglePageTagNavigation(
     showRegularFirstPostTagBanner: Boolean,
     showNovelFirstPostTagBanner: Boolean,
 ): Boolean =
-    floor == 1 &&
+    isFirst &&
         postPage == 1 &&
         (showRegularFirstPostTagBanner || (isNovelThread && showNovelFirstPostTagBanner))
 
@@ -675,6 +676,7 @@ internal fun ThreadReaderSinglePagePlanningCache.planLayout(
     density: Density,
     readerEntries: List<ReaderListEntry>,
     preparedBodies: Map<Long, PreparedReaderBody>,
+    poll: Poll?,
     lastPostIndex: Int,
     pageByPid: Map<Long, Int>,
     initialPage: Int,
@@ -766,10 +768,8 @@ internal fun ThreadReaderSinglePagePlanningCache.planLayout(
             val includeNavigation = showTagAction || showCommentReaderAction
             val maxPageHeightPx = (viewportHeightPx - pageVerticalPaddingPx).coerceAtLeast(1)
             val inlineFooterMeasuredHeightPx: Int?
-            val footerUnits = if (
-                plannedPages.size > 1 || entry.post.hasSinglePageSemanticFooter() || includeNavigation
-            ) {
-                val sections = entry.post.singlePageFooterSections(includeNavigation)
+            val sections = entry.post.singlePageFooterSections(includeNavigation, entry.post.isFirst && poll != null)
+            val footerUnits = if (plannedPages.size > 1 || sections.any { it != PostFooterSection.Actions }) {
                 val measurementKeyPrefix = singlePageFooterMeasurementKeyPrefix(
                     postId = postId,
                     sections = sections,
@@ -778,7 +778,9 @@ internal fun ThreadReaderSinglePagePlanningCache.planLayout(
                     fontSize = generation.fontSize,
                     lineSpacing = generation.lineSpacing,
                     readerFontId = generation.readerFontId,
-                    convertedContentVersion = convertedContentVersion,
+                    convertedContentVersion = if (PostFooterSection.Poll in sections) {
+                        31 * convertedContentVersion + poll.hashCode()
+                    } else convertedContentVersion,
                 )
                 val units = entry.post.singlePageMeasuredFooterUnits(
                     sections = sections,

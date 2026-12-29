@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.storage.YamiboStorageUsageOverview
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.core.cache.CacheStorageBreakdown
@@ -84,6 +85,7 @@ internal fun SettingsCategoryScreen(category: String) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .centeredFeed()
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {
@@ -133,6 +135,24 @@ private fun AppearanceContent(feedbackController: AppFeedbackController) {
         currentScheme = themeScheme,
         onModeChange = { appSettingsRepo.themeMode.setValue(it) },
         onSchemeChange = { appSettingsRepo.themeScheme.setValue(it) },
+    )
+
+    Spacer(Modifier.height(24.dp))
+    SectionLabel(i18n("主導覽列"))
+    SettingsChipRow(
+        options = listOf(
+            MainNavigationMode.AUTO to i18n("自動"),
+            MainNavigationMode.BOTTOM to i18n("底欄"),
+            MainNavigationMode.SIDEBAR to i18n("側邊欄"),
+        ),
+        selectedValue = appSettingsRepo.mainNavigationMode.state(),
+        onSelect = { appSettingsRepo.mainNavigationMode.setValue(it) },
+    )
+    Text(
+        text = i18n("自動模式會在寬螢幕顯示側邊欄。窄螢幕一律使用底欄。"),
+        color = YamiboTheme.colors.textDark,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 8.dp),
     )
 
     Spacer(Modifier.height(24.dp))
@@ -803,9 +823,7 @@ private fun StorageSummaryRow(label: String, value: String) {
 private fun SignSettingsContent() {
     val colors = YamiboTheme.colors
     val appSettingsRepository = LocalAppSettingsRepository.current
-    val signMode = appSettingsRepository.signInMode.state()
     val launchReminder = appSettingsRepository.signInLaunchReminderEnabled.state()
-    val allowRepair = appSettingsRepository.signInAllowRepair.state()
     val directWebView = appSettingsRepository.signInDirectWebView.state()
     val reminderFrequency = appSettingsRepository.signInReminderFrequency.state()
     val signReminderScheduler = LocalSignReminderScheduler.current
@@ -855,33 +873,10 @@ private fun SignSettingsContent() {
         modifier = Modifier.padding(horizontal = 4.dp),
     )
     Spacer(Modifier.height(24.dp))
-    SectionLabel(i18n("簽到模式"))
     Text(
-        text = i18n("簽到行為"),
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Medium,
+        text = i18n("簽到及補簽請在每日簽到網頁操作。"),
         color = colors.textDark,
         modifier = Modifier.padding(horizontal = 4.dp),
-    )
-    Spacer(Modifier.height(6.dp))
-    SettingsChipRow(
-        options = SignInMode.entries.map { it to it.localizedLabel() },
-        selectedValue = signMode,
-        onSelect = { appSettingsRepository.signInMode.setValue(it) },
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-
-    Spacer(Modifier.height(24.dp))
-
-    SectionLabel(i18n("補簽"))
-    SettingsToggleRow(
-        title = i18n("自動進行補簽"),
-        subtitle = when (signMode) {
-            SignInMode.FULL_MANUAL -> i18n("手動模式下只保存這個偏好；半自動模式才會真的自動補簽。")
-            SignInMode.SEMI_AUTOMATIC -> i18n("完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。")
-        },
-        checked = allowRepair,
-        onCheckedChange = { appSettingsRepository.signInAllowRepair.setValue(it) },
     )
 }
 
