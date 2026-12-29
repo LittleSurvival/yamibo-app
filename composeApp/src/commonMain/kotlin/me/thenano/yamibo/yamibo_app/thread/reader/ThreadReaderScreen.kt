@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -688,11 +689,8 @@ internal fun ThreadReaderScreen(
     val listState = rememberLazyListState()
     val isNovelThread = threadType == ReadHistoryRepository.ThreadEntryType.Novel && authorId != null
     val keepSystemBarsBackground = novelSettingsRepository.keepSystemBarsBackground.state()
-    val readerFontSize = novelSettingsRepository.fontSize.state()
+    val readerText = readerTextSettings()
     val favoriteAddDownloadPromptEnabled = appSettingsRepository.favoriteAddDownloadPromptEnabled.state()
-    val readerLineSpacing = novelSettingsRepository.lineSpacing.state()
-    val readerFirstLineIndent = novelSettingsRepository.firstLineIndent.state()
-    val readerFirstLineIndentChars = novelSettingsRepository.firstLineIndentChars.state()
     val readerFontId = novelSettingsRepository.readerFontId.state()
     val readerContentWidthFraction = novelSettingsRepository.contentWidthFraction.state()
     val scrollButtonDisplayMode = novelSettingsRepository.scrollButtonDisplayMode.state()
@@ -788,7 +786,7 @@ internal fun ThreadReaderScreen(
     val readerUsesBrownSystemBar = { showMenu || showSettingsPanel || catalogVisible }
     ReaderSystemBars(readerUsesBrownSystemBar)
 
-    var hasRestoredPosition by remember { mutableStateOf(false) }
+    var hasRestoredPosition by remember(tid, targetPid) { mutableStateOf(false) }
     var pendingSavedPosition by remember(tid, targetPid) { mutableStateOf<ThreadReadingHistory?>(null) }
     // A legacy whole-post ratio includes its footer. Keep its original geometry for this visit.
     var restoredSectionLayouts by remember(tid, targetPid) { mutableStateOf(emptyMap<Long, Boolean>()) }
@@ -802,7 +800,7 @@ internal fun ThreadReaderScreen(
     var allowAdjacentPagePreload by remember(tid, authorId, threadType) { mutableStateOf(false) }
     var canPersistReadingState by remember(tid, targetPid) { mutableStateOf(false) }
     var hasPresentedInitialSinglePage by remember(tid, targetPid) { mutableStateOf(false) }
-    var pendingTargetPid by remember(tid, targetPid) { mutableStateOf(targetPid?.value?.toLong()) }
+    var pendingTargetPid by remember(tid, targetPid) { mutableStateOf<Long?>(null) }
     var pendingCatalogTargetPid by remember(tid) { mutableStateOf<Long?>(null) }
     var lastReadingSnapshot by remember(tid) {
         mutableStateOf<ReaderPersistenceSnapshot?>(null)
@@ -1132,8 +1130,8 @@ internal fun ThreadReaderScreen(
         readerEntries,
         readerViewportWidthPx,
         singlePageContentHeightPx,
-        readerFontSize,
-        readerLineSpacing,
+        readerText.fontSize,
+        readerText.lineSpacing,
         readerFontId,
         readerContentWidthFraction,
         convertedContentVersion,
@@ -1251,10 +1249,7 @@ internal fun ThreadReaderScreen(
         pageByPid,
         initialPage,
         singlePageContentHeightPx,
-        readerFontSize,
-        readerLineSpacing,
-        readerFirstLineIndent,
-        readerFirstLineIndentChars,
+        readerText,
         readerFontId,
         readerContentWidthFraction,
         convertedContentVersion,
@@ -1285,11 +1280,16 @@ internal fun ThreadReaderScreen(
             fontScale = density.fontScale,
             layoutDirection = layoutDirection.name,
             contentWidthFraction = readerContentWidthFraction,
-            fontSize = readerFontSize,
-            lineSpacing = readerLineSpacing,
-            firstLineIndent = readerFirstLineIndent,
-            firstLineIndentChars = readerFirstLineIndentChars,
+            fontSize = readerText.fontSize,
+            lineSpacing = readerText.lineSpacing,
+            firstLineIndent = readerText.firstLineIndent,
+            firstLineIndentChars = readerText.firstLineIndentChars,
             readerFontId = readerFontId,
+            tableTextStyle = TextStyle(
+                fontFamily = readerText.fontFamily,
+                fontWeight = readerText.fontWeight,
+                fontStyle = readerText.fontStyle,
+            ),
             textMeasurerIdentity = textMeasurer.hashCode(),
             localeEngineId = "platform-default-v1",
             paginationStrategy = if (referencePlanningEnabled) {
@@ -1339,10 +1339,7 @@ internal fun ThreadReaderScreen(
         readerEntries,
         threadPoll,
         singlePageContentHeightPx,
-        readerFontSize,
-        readerLineSpacing,
-        readerFirstLineIndent,
-        readerFirstLineIndentChars,
+        readerText,
         readerFontId,
         readerContentWidthFraction,
         convertedContentVersion,
@@ -1355,10 +1352,7 @@ internal fun ThreadReaderScreen(
             readerEntries.firstOrNull()?.key,
             readerEntries.lastOrNull()?.key,
             singlePageContentHeightPx,
-            readerFontSize,
-            readerLineSpacing,
-            readerFirstLineIndent,
-            readerFirstLineIndentChars,
+            readerText,
             readerFontId,
             readerContentWidthFraction,
             convertedContentVersion,
@@ -2405,9 +2399,15 @@ internal fun ThreadReaderScreen(
                 preserveRestoredProgress = start.preserveUntilMoved
                 stageSavedPosition(saved)
             }
-            if (saved == null && targetPid == null && opened) {
-                hasRestoredPosition = true
-                canPersistReadingState = true
+            // Same-thread links reuse this reader. Its old posts are still visible until
+            // the requested page is ready and must not trigger nearest-post fallback.
+            if (saved == null && opened) {
+                if (targetPid != null) {
+                    pendingTargetPid = targetPid.value.toLong()
+                } else {
+                    hasRestoredPosition = true
+                    canPersistReadingState = true
+                }
             }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -2565,35 +2565,33 @@ internal fun ThreadReaderScreen(
         hasPresentedInitialSinglePage = true
     }
 
-    LaunchedEffect(readerEntries, pendingCatalogTargetPid) {
+    val targetPlanReady = !isSinglePageMode || singlePageSession?.layoutKey == singlePageLayoutKey
+    LaunchedEffect(readerEntries, pendingCatalogTargetPid, targetPlanReady) {
         val pid = pendingCatalogTargetPid ?: return@LaunchedEffect
+        if (!targetPlanReady) return@LaunchedEffect
         val index = entryIndexByPid[pid] ?: return@LaunchedEffect
         // Resolve against the composition that contains the newly loaded page.
         scrollToChapterTarget(index, pid)
         pendingCatalogTargetPid = null
     }
 
-    LaunchedEffect(state, posts, readerEntries, pendingTargetPid) {
-        val targetPidLong = pendingTargetPid ?: return@LaunchedEffect
-        if (state != ReaderState.Success || posts.isEmpty() || readerEntries.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(state, readerEntries, pendingTargetPid, targetPlanReady, singlePageEntries) {
+        val pid = pendingTargetPid ?: return@LaunchedEffect
+        if (state != ReaderState.Success || readerEntries.isEmpty() || !targetPlanReady) return@LaunchedEffect
 
-        val targetIndex = entryIndexByPid[targetPidLong] ?: -1
-        if (targetIndex >= 0) {
-            if (isSinglePageMode) {
-                setSinglePageEntryIndex(targetIndex)
+        val entry = entryIndexByPid[pid]
+        when {
+            entry == null -> fallbackNearestPost(pid, initialPage)
+            isSinglePageMode -> {
+                val pageIndex = singlePageEntries.indexOfFirst { it.page.postId == pid }
+                if (!updateSinglePagePosition(pageIndex)) return@LaunchedEffect
                 listState.scrollToItem(0)
-            } else {
-                listState.scrollToItem(targetIndex)
             }
-            hasRestoredPosition = true
-            canPersistReadingState = true
-            pendingTargetPid = null
-        } else {
-            fallbackNearestPost(targetPidLong, initialPage)
-            hasRestoredPosition = true
-            canPersistReadingState = true
-            pendingTargetPid = null
+            else -> listState.scrollToItem(entry)
         }
+        hasRestoredPosition = true
+        canPersistReadingState = true
+        pendingTargetPid = null
     }
 
     val latestContentPostEndingAtIndex = rememberUpdatedState(contentPostEndingAtIndex)
@@ -3075,11 +3073,7 @@ internal fun ThreadReaderScreen(
                 readerPostSettingsProvider(
                     repository = novelSettingsRepository,
                     contentWidthFraction = readerContentWidthFraction,
-                    fontSize = readerFontSize,
-                    lineSpacing = readerLineSpacing,
-                    firstLineIndent = readerFirstLineIndent,
-                    firstLineIndentChars = readerFirstLineIndentChars,
-                    readerFontId = readerFontId,
+                    textSettings = readerText,
                 ),
                 LocalReaderOverlayVisible provides remember { { showMenu } },
                 LocalReaderImagePainterCache provides singlePageImagePainterCache,
@@ -3112,7 +3106,14 @@ internal fun ThreadReaderScreen(
                                 finishSession = { latestFinishScrollSession.value(it) },
                             )
                         }
-                        .pointerInput(isSinglePageMode, threadReaderMode, singlePageEntries, singlePageTurnAnimating) {
+                        // Catalog and link jumps change the current page without a turn animation.
+                        .pointerInput(
+                            isSinglePageMode,
+                            threadReaderMode,
+                            singlePageEntries,
+                            singlePageModelIndex,
+                            singlePageTurnAnimating,
+                        ) {
                             if (!isSinglePageMode) return@pointerInput
                             var dragDistance = 0f
                             detectDragGestures(
@@ -3173,7 +3174,8 @@ internal fun ThreadReaderScreen(
                             touchZoneLayout,
                             reverseTouchZones,
                             singlePageEntries,
-                            singlePageTurnAnimating
+                            singlePageModelIndex,
+                            singlePageTurnAnimating,
                         ) {
                             detectTapGestures { position ->
                                 if (isSinglePageMode && singlePageEntries.isNotEmpty()) {
