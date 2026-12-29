@@ -18,6 +18,7 @@ fun MangaReadingModeSetting() {
         selectedValue = readingMode,
         onSelect = { mangaSettingsRepo.readingMode.setValue(it) }
     )
+    if (readingMode.isDoublePage) MangaFirstPageAloneSetting()
 }
 
 @Composable

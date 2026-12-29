@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
+import androidx.compose.material3.LocalTextStyle
 import YamiboIcons
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 import androidx.compose.animation.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ fun MangaReaderOverlay(
     visible: Boolean,
     title: String,
     currentPage: Int,
+    pageLabel: String,
     totalPages: Int,
     isRtl: Boolean,
     onBack: () -> Unit,
@@ -115,12 +118,13 @@ fun MangaReaderOverlay(
                                     onClick = { onPageChange(0) },
                                     modifier = Modifier.size(32.dp)
                                 ) {
-                Text(NavigationBackSymbol, color = Color.White, fontSize = 14.sp)
+                                    Text(if (isRtl) "▶" else NavigationBackSymbol, color = Color.White, fontSize = 14.sp)
                                 }
 
                                 // Current page
                                 Text(
-                                    text = "${currentPage + 1}",
+                                    text = pageLabel,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
@@ -153,7 +157,7 @@ fun MangaReaderOverlay(
                                     onClick = { onPageChange(totalPages - 1) },
                                     modifier = Modifier.size(32.dp)
                                 ) {
-                                    Text("▶", color = Color.White, fontSize = 14.sp)
+                                    Text(if (isRtl) NavigationBackSymbol else "▶", color = Color.White, fontSize = 14.sp)
                                 }
                             }
                         }

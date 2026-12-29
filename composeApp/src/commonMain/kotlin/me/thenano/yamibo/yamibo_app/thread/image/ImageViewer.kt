@@ -162,6 +162,7 @@ fun ImageViewer(
     onRenderedHeightChanged: ((Int) -> Unit)? = null,
     onRenderedAspectRatioChanged: ((Float) -> Unit)? = null,
     imageZoom: (() -> Float)? = null,
+    fitAlignment: Alignment = Alignment.Center,
 ) {
     val missing = remember(url) { MissingThreadImage.fromReaderUri(url) }
     val original = remember(url) { normalizeImageUrl(url) }
@@ -373,6 +374,7 @@ fun ImageViewer(
                                 modifier = (if (fillContainer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                                     .then(maxRenderedHeight?.let { Modifier.heightIn(max = it) } ?: Modifier)
                                     .padding(vertical = if (fillContainer) 0.dp else imageVerticalPadding),
+                                alignment = fitAlignment,
                                 contentScale = contentScale
                             )
                         } else if (showLoadingPlaceholder && !suppressLoadingPlaceholderWhenCached) {
@@ -430,12 +432,19 @@ fun ImageViewer(
                             }
                         }
 
+                        val scan = state.result.image
                         Image(
                             painter = painter,
                             contentDescription = contentDescription ?: "Yamibo Image",
                             modifier = (if (fillContainer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                                 .then(maxRenderedHeight?.let { Modifier.heightIn(max = it) } ?: Modifier)
                                 .padding(vertical = if (fillContainer) 0.dp else imageVerticalPadding)
+                                .then(
+                                    // Keep zoom crop coordinates local to each scan when aligned to the spine.
+                                    if (fitAlignment != Alignment.Center && scan.width > 0 && scan.height > 0) {
+                                        Modifier.wrapContentSize(fitAlignment).aspectRatio(scan.width.toFloat() / scan.height)
+                                    } else Modifier
+                                )
                                 .then(
                                     if (imageZoom != null && state.result.isSampled && state.result.image is BitmapImage) {
                                         rememberOriginalRegion(state.result, fullUrl, contentScale, imageZoom)

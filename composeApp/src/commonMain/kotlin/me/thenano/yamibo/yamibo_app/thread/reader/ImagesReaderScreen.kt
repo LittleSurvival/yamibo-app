@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults.outlinedButtonColors
 import androidx.compose.runtime.*
+import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -120,6 +121,7 @@ private const val STRIP_HEIGHT_CACHE_LIMIT = 128
 private data class ImageReaderPageTarget(
     val threadId: Int,
     val page: Int,
+    val layout: MangaPageLayout,
     val transitionSerial: Int,
     val directionOverride: Int = 0,
     val snap: Boolean = false,
@@ -227,7 +229,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
     val touchZoneLayout = mangaSettingsRepo.touchZone.state()
     val reverseTouchZones = mangaSettingsRepo.reverseTouchZones.state()
     
-    val isRtl = readingMode == ReadingMode.SINGLE_RTL
+    val firstPageAlone = mangaSettingsRepo.firstPageAlone.state()
+    val isRtl = readingMode.isRtl
     var chapterStateRevision by remember { mutableIntStateOf(0) }
     var tagThreadChapterStates by remember { mutableStateOf<Map<Long, ChapterStateRepository.Entry>>(emptyMap()) }
 
@@ -290,7 +293,14 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var previousRequest by remember(activeTid) { mutableIntStateOf(0) }
     var nextRequest by remember(activeTid) { mutableIntStateOf(0) }
     val entry = adopted?.takeIf { it.tid == activeTid }
-    var actualImageList by remember(activeTid, accountRevision) { mutableStateOf(entry?.images ?: if (activeTid == tid) imageList else emptyList()) }
+    // Inline images are intentionally omitted from saved navigation payloads. Keep them in
+    // memory across window changes together with their cursor, scoped to this post and account.
+    val inlinePost = postId != null && !isCatalogMode && linkedForumPage == null
+    var actualImageList by if (inlinePost) {
+        retain(accountRevision, tid, postId) { mutableStateOf(imageList) }
+    } else {
+        remember(activeTid, accountRevision) { mutableStateOf(entry?.images ?: if (activeTid == tid) imageList else emptyList()) }
+    }
     var isLoadingImages by remember { mutableStateOf(actualImageList.isEmpty()) }
     var imageLoadError by remember(activeTid, accountRevision) { mutableStateOf<String?>(null) }
     var linkedPost by remember(accountRevision) { mutableStateOf(postId.takeIf { linkedForumPage != null }) }
@@ -480,13 +490,29 @@ internal fun IImageReaderScreen.RenderImageReader() {
         previousSegment == null && (awaitingCatalog || hasPrevChapter)
 
     val scrollListState = rememberLazyListState()
-    var currentPage by remember { mutableIntStateOf(initialPage - 1) }
+    var currentPage by if (inlinePost) {
+        retain(accountRevision, tid, postId) { mutableIntStateOf(initialPage - 1) }
+    } else {
+        remember { mutableIntStateOf(initialPage - 1) }
+    }
+    fun layoutFor(segment: MangaSegment? = null): MangaPageLayout {
+        val mode = if (segment == null || segment.tid == activeTid) readingMode else {
+            val author = segment.author ?: knownAuthors[segment.tid]
+            resolveEffectiveReadingMode(
+                globalReadingMode, tagLongStripEnabled,
+                imageReaderModeOverrideRepository.getThreadMode(segment.tid, author),
+            ).mode
+        }
+        return MangaPageLayout(mode, firstPageAlone && (segment?.page ?: sourcePage) == 1)
+    }
+    val pageLayout = layoutFor()
     var separatorForward by remember(readingMode, showSeparators, activeTid, sourcePage) { mutableStateOf<Boolean?>(null) }
     fun pagerPosition() = when (separatorForward) {
         true -> actualImageList.size
         false -> -1
-        null -> currentPage
+        null -> layoutFor().first(currentPage, actualImageList.size)
     }
+    fun turnTarget(forward: Boolean) = pageLayout.turn(pagerPosition(), actualImageList.size, forward)
     // Only trim images behind the first visible image. The center can be many small images ahead.
     var stripHead by remember { mutableIntStateOf(0) }
     fun headFor(first: Int) = if (isCatalogMode) ((first - STRIP_PREFIX_CHUNK).coerceAtLeast(0) / STRIP_PREFIX_CHUNK) * STRIP_PREFIX_CHUNK else 0
@@ -776,7 +802,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
             val finalOffset = first?.let { scrollListState.layoutInfo.viewportStartOffset - it.offset }
             val snapshotPage = currentPage
             val total = actualImageList.size
-            val displayPage = snapshotPage.coerceIn(0, total - 1)
+            // A visit to the final pair also completes a chapter with an even image count.
+            val displayPage = pageLayout.pages(snapshotPage.coerceIn(0, total - 1), total).last
             passiveImageIndex = null
             suppressedChapterPosition = null
             val activeTidSnap = activeTid
@@ -919,7 +946,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
 
-    LaunchedEffect(activeTid, sourcePage, currentPage, currentTagPage) {
+    LaunchedEffect(activeTid, sourcePage, currentPage, currentTagPage, pageLayout) {
         delay(2.seconds)
         currentHistorySaver()
     }
@@ -939,7 +966,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
     var pageDragTarget by remember { mutableStateOf<Int?>(null) }
     var isPageDragSettling by remember { mutableStateOf(false) }
     var committedPageOverlay by remember { mutableStateOf<Int?>(null) }
-    var readyPreviewImage by remember { mutableStateOf<String?>(null) }
+    val readyPreviewImages = remember { mutableSetOf<String>() }
     var settlingCommitTarget by remember { mutableStateOf<Int?>(null) }
     val pageAnimationOwner = remember { ImagePageAnimationOwner() }
 
@@ -947,7 +974,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         pageDragOffset = 0f
         pageDragTarget = null
         committedPageOverlay = null
-        readyPreviewImage = null
+        readyPreviewImages.clear()
         settlingCommitTarget = null
         isPageDragSettling = false
     }
@@ -957,7 +984,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         clearPageDrag()
     }
 
-    DisposableEffect(readingMode, accountRevision) {
+    DisposableEffect(readingMode, firstPageAlone, accountRevision) {
         onDispose { cancelPageDrag() }
     }
 
@@ -968,29 +995,36 @@ internal fun IImageReaderScreen.RenderImageReader() {
     }
 
     var displayedImage by remember(activeTid, sourcePage, accountRevision) { mutableStateOf<String?>(null) }
-    var readyBaseImage by remember { mutableStateOf<String?>(null) }
+    var readyBaseImages by remember { mutableStateOf(emptySet<String>()) }
     if (!isScrollMode && containerSize.width > 0 && containerSize.height > 0) {
         val viewport = containerSize
-        val visible by rememberUpdatedState(actualImageList.getOrNull(currentPage))
-        val neighbors by rememberUpdatedState(listOfNotNull(
-            actualImageList.getOrNull(currentPage + 1) ?: nextSegment?.images?.firstOrNull(),
-            actualImageList.getOrNull(currentPage - 1) ?: previousSegment?.images?.lastOrNull(),
-        ).distinct())
+        val visible by rememberUpdatedState(pageLayout.pages(currentPage, actualImageList.size).map { actualImageList[it] })
+        val neighbors by rememberUpdatedState(buildMap {
+            for (forward in listOf(false, true)) {
+                val target = pageLayout.turn(currentPage, actualImageList.size, forward)
+                val segment = if (target in actualImageList.indices) null else if (forward) nextSegment else previousSegment
+                val images = segment?.images ?: actualImageList
+                val index = if (segment == null) target else if (forward) 0 else images.lastIndex
+                val spread = layoutFor(segment).pages(index, images.size)
+                val width = if (spread.first == spread.last) viewport.width else (viewport.width + 1) / 2
+                for (page in spread) put(images[page], width)
+            }
+        })
         LaunchedEffect(viewport, accountRevision) {
             val imageLoader = SingletonImageLoader.get(platformContext)
             val jobs = mutableMapOf<String, Job>()
             snapshotFlow { visible to neighbors }.collect { (current, adjacent) ->
                 for (url in jobs.keys.toList()) {
-                    if (url != current && (current == null || url !in adjacent)) jobs.remove(url)?.cancel()
+                    if (url !in current && (current.isEmpty() || url !in adjacent)) jobs.remove(url)?.cancel()
                 }
-                if (current != null) {
-                    for (url in adjacent) {
-                        if (url == current || MissingThreadImage.isReaderUri(url)) continue
+                if (current.isNotEmpty()) {
+                    for ((url, width) in adjacent) {
+                        if (url in current || MissingThreadImage.isReaderUri(url)) continue
                         jobs.getOrPut(url) {
                             this@LaunchedEffect.launch {
                                 val cookie = authRepository.cookieStore.load().orEmpty()
                                 val request = buildImageRequest(platformContext, url, cookie = cookie, enableCrossfade = false)
-                                    .newBuilder().size(viewport.width, viewport.height).scale(coil3.size.Scale.FIT).build()
+                                    .newBuilder().size(width, viewport.height).scale(coil3.size.Scale.FIT).build()
                                 imageLoader.execute(request)
                             }
                         }
@@ -1005,6 +1039,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         if (!forward && (previousRequest == 0 || previousError != null)) previousRequest++
     }
 
+    val latestLayout by rememberUpdatedState(pageLayout)
     if (isCatalogMode && actualImageList.isNotEmpty()) for (forward in listOf(false, true)) key(forward) {
         val step = if (forward) 1 else -1
         val withinThread = sourcePage + step in 1..sourcePageCount && !(if (forward) exhaustedAfter else exhaustedBefore)
@@ -1030,8 +1065,9 @@ internal fun IImageReaderScreen.RenderImageReader() {
             var lastAttempt = -1
             snapshotFlow {
                 val demand = if (forward) nextRequest else previousRequest
-                val near = if (forward) currentPage >= actualImageList.lastIndex - 1 else currentPage <= 1
-                (demand > 0 || separatorForward == forward || near && displayedImage != null && displayedImage == actualImageList.getOrNull(currentPage)) to demand
+                val visible = latestLayout.pages(currentPage, actualImageList.size)
+                val near = if (forward) visible.last >= actualImageList.lastIndex - 1 else visible.first <= 1
+                (demand > 0 || separatorForward == forward || near && visible.any { displayedImage == actualImageList[it] }) to demand
             }.collect { (needed, demand) ->
                 if (!needed || lastAttempt == demand || (if (forward) nextSegment else previousSegment) != null) return@collect
                 lastAttempt = demand
@@ -1129,6 +1165,10 @@ internal fun IImageReaderScreen.RenderImageReader() {
         }
     }
     
+    LaunchedEffect(firstPageAlone) {
+        if (readingMode.isDoublePage) resetZoom()
+    }
+
     fun prepareChapterSwitch(
         forward: Boolean,
         startAtLastPage: Boolean = false,
@@ -1278,16 +1318,18 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 snapNextTransition = true
                 // Commit without cancelling our own frame handoff.
                 pageTurnDirection = 0
-                readyBaseImage = null
+                readyBaseImages = emptySet()
                 if (!commitPreviewPage(targetPage)) return@launch
                 committedPageOverlay = pagerPosition()
                 pageDragTarget = pagerPosition()
                 settlingCommitTarget = null
                 resetZoom()
-                // Keep the preview until the new base can draw this image (or its error card).
-                val destination = actualImageList.getOrNull(pagerPosition())
-                if (destination != null && destination == readyPreviewImage && !MissingThreadImage.isReaderUri(destination)) {
-                    snapshotFlow { readyBaseImage }.first { it == destination }
+                // Hand off both images together when both previews were already visible.
+                val destination = layoutFor().pages(pagerPosition(), actualImageList.size)
+                    .map { actualImageList[it] }
+                    .filter { it in readyPreviewImages && !MissingThreadImage.isReaderUri(it) }
+                if (destination.isNotEmpty()) {
+                    snapshotFlow { readyBaseImages }.first { it.containsAll(destination) }
                 }
                 withFrameNanos { }
             } else {
@@ -1335,7 +1377,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 TouchAction.PREV, TouchAction.NEXT -> {
                     if (actualImageList.isEmpty()) return
                     val forward = action == TouchAction.NEXT
-                    val target = pagerPosition() + if (forward) 1 else -1
+                    val target = turnTarget(forward)
                     if (isScrollMode) {
                         if (target !in actualImageList.indices) waitForNeighbor(forward)
                     } else if (target in actualImageList.indices) {
@@ -1359,7 +1401,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
 
     // Local function references compare equal even when they capture a different active page.
     val latestSingleTap by rememberUpdatedState { x: Float, y: Float -> handleSingleTap(x, y) }
-    val latestPagerPosition by rememberUpdatedState { pagerPosition() }
+    val latestTurnTarget by rememberUpdatedState { forward: Boolean -> turnTarget(forward) }
     val takeOverPageTurn by rememberUpdatedState {
         val target = settlingCommitTarget
         if (committedPageOverlay != null) {
@@ -1397,6 +1439,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 val centerX = containerSize.width / 2f
                 val centerY = containerSize.height / 2f
                 val targetScale = 2.0f
+                offsetXAnim.updateBounds(-centerX, centerX)
+                offsetYAnim.updateBounds(-centerY, centerY)
                 launch { scaleAnim.animateTo(targetScale, tween(280)) }
                 launch { offsetXAnim.animateTo((centerX - tapOffset.x) * (targetScale - 1f), tween(280)) }
                 launch { offsetYAnim.animateTo((centerY - tapOffset.y) * (targetScale - 1f), tween(280)) }
@@ -1443,11 +1487,14 @@ internal fun IImageReaderScreen.RenderImageReader() {
                     else Modifier
                 )
                 .onSizeChanged {
-                    if (containerSize != it) cancelPageDrag()
+                    if (containerSize != it) {
+                        cancelPageDrag()
+                        if (readingMode.isDoublePage && containerSize != IntSize.Zero) resetZoom()
+                    }
                     containerSize = it
                 }
                 // 1. Unified Tap Handler
-                .pointerInput(touchZoneLayout, reverseTouchZones, readingMode, activeTid, sourcePage, accountRevision) {
+                .pointerInput(touchZoneLayout, reverseTouchZones, pageLayout, showSeparators, activeTid, sourcePage, accountRevision) {
                     detectTapGestures(
                         onTap = { offset ->
                             val xFrac = offset.x / size.width.toFloat()
@@ -1455,14 +1502,21 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             latestSingleTap(xFrac, yFrac)
                         },
                         onDoubleTap = { handleDoubleTap(it) },
-                        onLongPress = {
-                            contextMenuImageUrl = actualImageList.getOrElse(currentPage) { "" }
-                            showContextMenu = true
+                        onLongPress = { offset ->
+                            if (separatorForward == null) {
+                                // The spread pivots about its center. Only pan shifts the spine on screen.
+                                val rightSide = offset.x >= size.width / 2f + offsetXAnim.value
+                                val index = pageLayout.imageAt(currentPage, actualImageList.size, rightSide)
+                                actualImageList.getOrNull(index)?.let {
+                                    contextMenuImageUrl = it
+                                    showContextMenu = true
+                                }
+                            }
                         }
                     )
                 }
-                // 2. Swipe Handler for Single Page Mode
-                .pointerInput(readingMode, accountRevision) {
+                // 2. Swipe handler for paged modes
+                .pointerInput(pageLayout, accountRevision) {
                     if (!isScrollMode) {
                         var dragAccX = 0f
                         var dragAccY = 0f
@@ -1496,7 +1550,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                     else -> 0f
                                 }
                                 val forward = movement < 0f
-                                val target = latestPagerPosition() + if (forward) 1 else -1
+                                val target = latestTurnTarget(forward)
                                 val turn = movement != 0f && scaleAnim.value <= 1.05f
                                 if (turn && latestCanPreview(target)) {
                                     if (preview != target) pageDragOffset = 0f
@@ -1520,8 +1574,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 val effectiveDrag = if (isVerticalMode) dragAccY else dragAccX * if (isRtl) -1 else 1
                                 val target = when {
                                     effectiveDrag == 0f -> null
-                                    effectiveDrag < 0f -> latestPagerPosition() + 1
-                                    else -> latestPagerPosition() - 1
+                                    else -> latestTurnTarget(effectiveDrag < 0f)
                                 }?.takeIf(latestCanPreview)
                                 pageDragTarget = target
                                 pageDragOffset = if (target != null) {
@@ -1827,7 +1880,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                 }
             } else {
                 @Composable
-                fun SinglePageContent(
+                fun PagedContent(
                     page: Int,
                     modifier: Modifier = Modifier,
                     showLoadingPlaceholder: Boolean = true,
@@ -1873,29 +1926,26 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 else -> null
                             }
                             val index = if (segment == null) page else if (page < 0) segment.images.lastIndex else 0
-                            val imageUrl = (segment?.images ?: actualImageList).getOrNull(index) ?: return@Box
-                            key(segment?.tid ?: activeTid, index, imageUrl) {
-                                ImageViewer(
-                                    url = imageUrl,
+                            val images = segment?.images ?: actualImageList
+                            val layout = layoutFor(segment)
+                            val pages = layout.pages(index, images.size)
+                            if (pages.isEmpty()) return@Box
+                            key(segment?.tid ?: activeTid, segment?.page ?: sourcePage, pages) {
+                                MangaPageImages(
+                                    images = images,
+                                    pages = pages,
+                                    isRtl = layout.mode.isRtl,
                                     imageZoom = imageZoom.takeIf { inspectImage && isBase && page == pagerPosition() },
-                                    onSuccess = {
-                                        if (isBase && page == pagerPosition()) {
-                                            readyBaseImage = imageUrl
-                                            displayedImage = imageUrl
-                                        } else if (!isBase) readyPreviewImage = imageUrl
-                                    },
-                                    onError = { _, _ ->
-                                        if (isBase && page == pagerPosition()) readyBaseImage = imageUrl
-                                    },
-                                    contentDescription = i18n("第{}頁", index + 1),
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
-                                    fillContainer = true,
-                                    enableContextMenu = false,
-                                    isDarkTheme = true,
-                                    enableCrossfade = false,
                                     showLoadingPlaceholder = showLoadingPlaceholder,
-                                    reuseCachedPainterWhileLoading = true,
+                                    onSuccess = { imageUrl ->
+                                        if (isBase && page == pagerPosition()) {
+                                            if (isPageDragSettling) readyBaseImages += imageUrl
+                                            displayedImage = imageUrl
+                                        } else if (!isBase) readyPreviewImages.add(imageUrl)
+                                    },
+                                    onError = { imageUrl ->
+                                        if (isPageDragSettling && isBase && page == pagerPosition()) readyBaseImages += imageUrl
+                                    },
                                 )
                             }
                         }
@@ -1916,6 +1966,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                         targetState = ImageReaderPageTarget(
                             threadId = activeTid.value,
                             page = presentedPage,
+                            layout = pageLayout,
                             transitionSerial = pageTransitionSerial,
                             directionOverride = pageTurnDirection,
                             snap = snapNextTransition,
@@ -1925,7 +1976,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             val forcedDir = targetState.directionOverride.takeIf { it != 0 }
                             val dir = forcedDir ?: if (targetState.page > initialState.page) 1 else -1
 
-                            if (targetState.snap) {
+                            if (targetState.snap || targetState.layout != initialState.layout) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else if (isVerticalMode) {
                                 slideInVertically(tween(300)) { it * dir } togetherWith
@@ -1949,12 +2000,12 @@ internal fun IImageReaderScreen.RenderImageReader() {
                                 }
                             }
                     ) { pageTarget ->
-                        SinglePageContent(page = pageTarget.page, modifier = Modifier.fillMaxSize(),
+                        PagedContent(page = pageTarget.page, modifier = Modifier.fillMaxSize(),
                             isBase = pageTarget.threadId == activeTid.value)
                     }
 
                     if (activeDragTarget != null) {
-                        SinglePageContent(
+                        PagedContent(
                             page = activeDragTarget,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1971,7 +2022,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
                             showLoadingPlaceholder = activeDragTarget !in actualImageList.indices,
                         )
                     } else if (committedPageOverlay != null && committedPageOverlay == presentedPage) {
-                        SinglePageContent(
+                        PagedContent(
                             page = presentedPage,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1994,11 +2045,11 @@ internal fun IImageReaderScreen.RenderImageReader() {
         /** Overlays (Not affected by graphicsLayer zoom) */
 
         // Page Indicator
+        val clampedPage = currentPage.coerceIn(0, actualImageList.lastIndex.coerceAtLeast(0))
+        val pageLabel = pageLayout.pages(clampedPage, actualImageList.size).mangaPageLabel()
         if (!showOverlay && actualImageList.isNotEmpty()) {
-            val totalPagesUi = actualImageList.size.coerceAtLeast(1)
-            val clampedPage = currentPage.coerceIn(0, totalPagesUi - 1)
             Text(
-                text = "${clampedPage + 1} / $totalPagesUi",
+                text = "$pageLabel / ${actualImageList.size}",
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -2032,7 +2083,8 @@ internal fun IImageReaderScreen.RenderImageReader() {
         MangaReaderOverlay(
             visible = showOverlay && !showSettings && !showCatalog,
             title = activeTitle,
-            currentPage = currentPage.coerceIn(0, (actualImageList.size - 1).coerceAtLeast(0)),
+            currentPage = clampedPage,
+            pageLabel = pageLabel,
             totalPages = actualImageList.size,
             isRtl = isRtl,
             onBack = {

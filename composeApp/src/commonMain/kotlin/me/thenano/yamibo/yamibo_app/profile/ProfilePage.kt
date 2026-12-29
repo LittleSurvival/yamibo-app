@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.layout.centeredFeed
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme.colors
 import me.thenano.yamibo.yamibo_app.event.AppEvent
 import me.thenano.yamibo.yamibo_app.event.AppEventBus
@@ -131,6 +132,7 @@ fun ProfilePage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .centeredFeed()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
         ) {

@@ -16,6 +16,8 @@ enum class AppThemeMode(val label: String) {
     DARK("dark"),
 }
 
+enum class MainNavigationMode { AUTO, BOTTOM, SIDEBAR }
+
 enum class AppThemeScheme(val label: String) {
     DEFAULT("default"),
     DEFAULT_DARK("default_dark"),
@@ -184,6 +186,11 @@ class AppSettingsRepository(store: SettingsStore) : SettingsRegistry(store, pref
     val themeScheme by enumSetting(
         name = "theme_scheme",
         default = AppThemeScheme.DEFAULT,
+    )
+
+    val mainNavigationMode by enumSetting(
+        name = "main_navigation_mode",
+        default = MainNavigationMode.AUTO,
     )
 
     /** 語言 */

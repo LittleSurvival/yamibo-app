@@ -8,8 +8,13 @@ enum class ReadingMode(val label: String) {
     SINGLE_LTR("single_ltr"),
     SINGLE_RTL("single_rtl"),
     SINGLE_TTB("single_ttb"),
+    DOUBLE_LTR("double_ltr"),
+    DOUBLE_RTL("double_rtl"),
     SCROLL_CONTINUOUS("scroll_continuous"),
-    SCROLL_GAP("scroll_gap")
+    SCROLL_GAP("scroll_gap");
+
+    val isDoublePage get() = this == DOUBLE_LTR || this == DOUBLE_RTL
+    val isRtl get() = this == SINGLE_RTL || this == DOUBLE_RTL
 }
 
 /** Touch zone layout options for manga reader navigation. */
@@ -34,6 +39,8 @@ class MangaReaderSettingsRepository(store: SettingsStore) : SettingsRegistry(sto
     )
 
     val chapterSeparators by boolSetting(name = "chapter_separators", default = true)
+
+    val firstPageAlone by boolSetting(name = "first_page_alone", default = false)
 
     val reverseTouchZones by boolSetting(
         name = "reverse_touch_zones",
