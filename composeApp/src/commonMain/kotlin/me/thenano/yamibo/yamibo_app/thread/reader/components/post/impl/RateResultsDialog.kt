@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,22 +28,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.RateResultPopoutPage
+import io.github.littlesurvival.dto.page.RatingPage
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.thread.readerText
 
 @Composable
 internal fun RateResultsDialog(
-    onLoad: suspend () -> YamiboResult<RateResultPopoutPage>,
+    onLoad: suspend () -> YamiboResult<RatingPage>,
     onDismiss: () -> Unit,
 ) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
-    var page by remember { mutableStateOf<RateResultPopoutPage?>(null) }
+    var page by remember { mutableStateOf<RatingPage?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
 
-    LaunchedEffect(onLoad) {
+    LaunchedEffect(retry) {
+        loading = true
+        error = null
         when (val result = onLoad()) {
             is YamiboResult.Success -> page = result.value
             else -> error = i18n(errorMessages.resolve(result))
@@ -71,32 +74,36 @@ internal fun RateResultsDialog(
                         CircularProgressIndicator(color = colors.brownPrimary)
                     }
 
-                    error != null -> Text(
-                        text = error.orEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    error != null -> {
+                        Text(error.orEmpty(), color = colors.redAccent)
+                        TextButton(onClick = { retry++ }) { Text(i18n("重試"), color = colors.brownPrimary) }
+                    }
 
                     result != null -> {
+                        val participantCount = remember(result) { result.ratings.distinctBy { it.user.uid }.size }
+                        val totals = remember(result) { result.totals.ratingTotals() }
+                        val showCreditNames = result.totals.size > 1
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(i18n("參與人數 {}", result.rates.size), color = colors.textDark, fontSize = 13.sp)
-                            result.totalScore?.let {
-                                Text("${i18n("積分")} ${if (it >= 0) "+" else ""}$it", color = colors.redAccent, fontSize = 13.sp)
-                            }
+                            Text(i18n("參與人數 {}", participantCount), color = colors.textDark, fontSize = 13.sp)
+                            Text(totals, color = colors.redAccent, fontSize = 13.sp)
                             Text(i18n("理由"), color = colors.textDark, fontSize = 13.sp)
                         }
                         HorizontalDivider(color = colors.brownLight.copy(alpha = 0.5f))
                         LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                            items(result.rates) { rate ->
+                            items(result.ratings) { rate ->
+                                val title = remember(rate.credit.title, showCreditNames) {
+                                    if (showCreditNames) rate.credit.title.readerText() else ""
+                                }
+                                val reason = remember(rate.reason) { rate.reason.readerText() }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     Text(
-                                        text = rate.userName,
+                                        text = rate.user.name,
                                         modifier = Modifier.weight(0.42f),
                                         color = colors.textDark.copy(alpha = 0.7f),
                                         fontSize = 13.sp,
@@ -104,14 +111,14 @@ internal fun RateResultsDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${if (rate.score >= 0) "+" else ""}${rate.score}",
-                                        modifier = Modifier.weight(0.18f),
+                                        text = ratingScore(rate.credit.score, title),
+                                        modifier = Modifier.weight(if (showCreditNames) 0.34f else 0.18f),
                                         color = colors.redAccent,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        text = rate.reason.orEmpty(),
+                                        text = reason,
                                         modifier = Modifier.weight(0.4f),
                                         color = colors.textDark.copy(alpha = 0.7f),
                                         fontSize = 13.sp,

@@ -12,13 +12,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.RateBlock
+import io.github.littlesurvival.dto.model.RateBlock
+import io.github.littlesurvival.dto.model.RatingTotal
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.repository.thread.hasRatings
+import me.thenano.yamibo.yamibo_app.repository.thread.readerText
+
+internal fun ratingScore(score: Int, title: String): String {
+    val signed = if (score > 0) "+$score" else score.toString()
+    return if (title.isBlank()) signed else "$title $signed"
+}
+
+internal fun List<RatingTotal>.ratingTotals() = joinToString(" · ") { ratingScore(it.score, it.title.readerText()) }
 
 @Composable
 fun RateRenderer(
@@ -28,7 +37,10 @@ fun RateRenderer(
     modifier: Modifier = Modifier
 ) {
     val colors = YamiboTheme.colors
-    if (rateBlock.rates.isEmpty()) return
+    if (!rateBlock.hasRatings()) return
+    val participantCount = rateBlock.userCount?.takeIf { rateBlock.userCountExact }
+    val showCreditNames = rateBlock.totals.size > 1
+    val lastChunk = rateRange == null || rateRange.last == rateBlock.rates.lastIndex
     val visibleRates = rateRange
         ?.let { range -> rateBlock.rates.filterIndexed { index, _ -> index in range } }
         ?: rateBlock.rates
@@ -47,17 +59,20 @@ fun RateRenderer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = i18n("🌟 本帖評分 (共 {} 人)", rateBlock.rateParticipatePeople),
+                    text = if (participantCount == null) i18n("本帖評分")
+                    else i18n("🌟 本帖評分 (共 {} 人)", participantCount),
                     color = colors.brownPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
-                Text(
-                    text = i18n("總積分 +{}", rateBlock.rateTotalScore.toString()),
-                    color = Color(0xFFD32F2F), // Standard red point color for total
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
+                if (rateBlock.totals.isNotEmpty()) {
+                    Text(
+                        text = rateBlock.totals.ratingTotals(),
+                        color = colors.redAccent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                }
             }
 
             // Divider
@@ -71,21 +86,22 @@ fun RateRenderer(
                         verticalAlignment = Alignment.Top
                     ) {
                         Text(
-                            text = rate.userName,
+                            text = rate.user.name,
                             color = colors.textDark.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(0.3f)
                         )
                         Text(
-                            text = "+${rate.score}",
-                            color = Color(0xFFD32F2F),
+                            text = if (showCreditNames || rate.scores.size > 1) rate.scores.ratingTotals()
+                            else rate.scores.singleOrNull()?.let { ratingScore(it.score, "") }.orEmpty(),
+                            color = colors.redAccent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(0.15f)
+                            modifier = Modifier.weight(if (showCreditNames) 0.3f else 0.15f)
                         )
                         Text(
-                            text = rate.reason ?: "",
+                            text = rate.reason.readerText(),
                             color = colors.textDark,
                             fontSize = 13.sp,
                             maxLines = 2,
@@ -94,7 +110,7 @@ fun RateRenderer(
                         )
                     }
                 }
-                if (rateRange == null && rateBlock.rateParticipatePeople > 10 && onShowAllRatings != null) {
+                if (lastChunk && rateBlock.hasMore && onShowAllRatings != null) {
                     TextButton(
                         onClick = onShowAllRatings,
                         contentPadding = PaddingValues(0.dp),

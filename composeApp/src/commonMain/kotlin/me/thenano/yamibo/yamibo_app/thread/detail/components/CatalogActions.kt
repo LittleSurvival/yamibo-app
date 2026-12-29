@@ -217,5 +217,4 @@ internal fun CatalogFavoriteRemovalDialogs(
 }
 
 internal fun isCatalogMangaThread(thread: ThreadSummary): Boolean =
-    thread.fid?.let { YamiboForum.isMangaForum(it) } == true ||
-        thread.tag?.let { YamiboForum.isMangaForum(it) } == true
+    YamiboForum.isMangaForum(thread.fid) || thread.forumName?.let { YamiboForum.isMangaForum(it) } == true

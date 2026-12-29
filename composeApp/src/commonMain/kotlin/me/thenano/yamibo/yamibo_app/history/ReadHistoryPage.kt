@@ -17,7 +17,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.PageNav
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -689,12 +688,8 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                             if (totalPages > 1) {
                                 item(key = "pagination") {
                                     PageNavigation(
-                                        pageNav = PageNav(
-                                            currentPage = current.currentPage,
-                                            totalPages = totalPages,
-                                            prevUrl = if (current.currentPage > 1) "prev" else null,
-                                            nextUrl = if (current.currentPage < totalPages) "next" else null
-                                        ),
+                                        current = current.currentPage,
+                                        total = totalPages,
                                         onPageChange = { page ->
                                             scope.launch {
                                                 if (mode == PageMode.Search && searchQuery.isNotBlank()) doSearch(searchQuery, page)

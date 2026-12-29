@@ -1,8 +1,5 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
-import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
-import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
-import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
@@ -12,22 +9,26 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
+import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
+import me.thenano.yamibo.yamibo_app.repository.download.pageKey
+import me.thenano.yamibo.yamibo_app.repository.download.sourceKeys
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isMaintenance
 
-/** A parser's successful empty snapshot is not evidence of an empty discussion. */
+/** Reject mismatched pages before publishing any floors or adding them to the PID index. */
 fun ThreadPage.isValidThreadPage(
     tid: ThreadId,
     target: PostId? = null,
     page: Int? = null,
     authorId: UserId? = null,
 ): Boolean {
-    val nav = pageNav
-    val currentPage = nav?.currentPage ?: 1
-    val totalPages = nav?.totalPages ?: currentPage
-    return thread.tid == tid && posts.isNotEmpty() && posts.all { it.pid.value > 0 } &&
+    return thread.tid == tid && forum.fid == thread.fid && thread.fid.value > 0 &&
+        !pagination.isSinglePost && pagination.pageSize > 0 && pagination.page in 1..pagination.totalPages &&
+        posts.isNotEmpty() && posts.all { it.pid.value > 0 && it.tid == tid } &&
         (target == null || posts.any { it.pid == target }) &&
         (authorId == null || posts.all { it.author.uid == authorId }) &&
-        currentPage > 0 && totalPages >= currentPage &&
-        (page == null || currentPage == page)
+        (page == null || pagination.page == page)
 }
 
 fun YamiboResult<ThreadPage>.validatedThreadPage(
@@ -38,27 +39,50 @@ fun YamiboResult<ThreadPage>.validatedThreadPage(
 ): YamiboResult<ThreadPage> = when {
     this !is YamiboResult.Success -> this
     value.isValidThreadPage(tid, target, page, authorId) -> this
-    else -> YamiboResult.Failure("[THREAD_INVALID_CONTENT] 帖子內容不完整或版本不符，請重新載入")
+    else -> invalidReaderPage()
 }
 
 data class ScopedReaderPage(val page: ThreadPage, val author: UserId?)
 
+/** The comic catalog has no author IDs. Only infer a local projection when its account has one unambiguous author. */
+suspend fun DownloadRepository.downloadedReaderAuthors(tids: Set<ThreadId>): Map<ThreadId, UserId> {
+    if (tids.isEmpty()) return emptyMap()
+    return try {
+        val projections = mutableMapOf<ThreadId, MutableSet<UserId>>()
+        for (group in getDownloadedContentGroups()) {
+            for (item in group.items) {
+                for (key in item.sourceKeys) {
+                    val page = key.pageKey
+                    val tid = ThreadId(page.tid)
+                    val author = page.authorId?.takeIf { it > 0 } ?: continue
+                    if (tid in tids && page.page == 1) projections.getOrPut(tid) { mutableSetOf() } += UserId(author)
+                }
+            }
+        }
+        projections.mapNotNull { (tid, ids) -> ids.singleOrNull()?.let { tid to it } }.toMap()
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        Logger.w("Reader", "Could not list offline reader projections", error)
+        emptyMap()
+    }
+}
+
 /** Keep one copy per pin in the display list. Never store this projection in the page or PID caches. */
 internal fun ThreadPage.withPinnedReplies(fullPage: ThreadPage = this, author: UserId? = null): ThreadPage {
-    if ((pageNav?.currentPage ?: 1) != 1 || fullPage.posts.none { it.isPinned }) return this
-    val root = posts.firstOrNull { it.floor == 1 } ?: return this
+    if (pagination.page != 1 || fullPage.posts.none { it.isPinned }) return this
+    val root = posts.firstOrNull { it.isFirst } ?: return this
     if (fullPage !== this) {
         // Discuz omits pins in its author filter. Only borrow replies from the same thread and author.
         if (root.author.uid != author || !fullPage.isValidThreadPage(thread.tid, page = 1)) return this
-        if (fullPage.posts.firstOrNull { it.floor == 1 && it.author.uid == author }?.pid != root.pid) return this
+        if (fullPage.posts.firstOrNull { it.isFirst && it.author.uid == author }?.pid != root.pid) return this
     }
     val pinned = fullPage.posts.filter { it.isPinned && (author == null || it.author.uid == author) && it.pid != root.pid }
         .distinctBy { it.pid }
     if (pinned.isEmpty()) return this
-    val byId = posts.filter { it.floor > 0 }.associateBy { it.pid }
+    val byId = posts.filter { it.number > 0 }.associateBy { it.pid }
     val pins = pinned.map { post ->
         // Floor numbers in the two views are independent. Prefer the local chapter and its offline images.
-        byId[post.pid]?.copy(isPinned = true) ?: post.copy(floor = 0)
+        byId[post.pid]?.copy(isPinned = true) ?: post.copy(number = 0)
     }
     val pinnedIds = pins.mapTo(mutableSetOf()) { it.pid }
     val ordered = buildList {
@@ -75,7 +99,7 @@ suspend fun ThreadRepository.readerPageWithPins(
     refresh: Boolean = false,
     cacheOnly: Boolean = false,
 ): ThreadPage {
-    if ((page.pageNav?.currentPage ?: 1) != 1) return page
+    if (page.pagination.page != 1) return page
     if (author == null || page.posts.any { it.isPinned }) return page.withPinnedReplies()
     return withContext(Dispatchers.Default) {
         val tid = page.thread.tid
@@ -83,7 +107,8 @@ suspend fun ThreadRepository.readerPageWithPins(
             val cached = if (refresh) null else getCachedThread(tid, null, 1)
             val full = cached ?: if (cacheOnly) null else when (val result = fetchThread(tid)) {
                 is YamiboResult.Success -> result.value
-                is YamiboResult.Failure, YamiboResult.Maintenance -> if (refresh) getCachedThread(tid, null, 1) else null
+                is YamiboResult.Failure -> if (refresh) getCachedThread(tid, null, 1) else null
+                is YamiboResult.ApiFailure -> if (refresh && result.isMaintenance) getCachedThread(tid, null, 1) else null
                 else -> null
             }
             if (full == null) page else page.withPinnedReplies(full, author)
@@ -105,7 +130,7 @@ suspend fun DownloadRepository.getDownloadedReaderPage(
     return read(authorId) ?: if (allowFullView && authorId != null && number == 1) read(null) else null
 }
 
-/** findpost uses full-thread pagination; fromuid is not an author filter. */
+/** findpost locates the page before applying the author filter, so its page is a full-thread index. */
 suspend fun ThreadRepository.fetchReaderStartPage(
     tid: ThreadId,
     target: PostId,
@@ -142,7 +167,7 @@ suspend fun ThreadRepository.fetchReaderStartPage(
         fetchFindPost(tid, target).validatedThreadPage(tid, target)
     }
     if (fetched is YamiboResult.Success && authorId == null) {
-        setCachedThread(tid, null, fetched.value.pageNav?.currentPage ?: 1, fetched.value)
+        setCachedThread(tid, null, fetched.value.pagination.page, fetched.value)
     }
     return fetched
 }

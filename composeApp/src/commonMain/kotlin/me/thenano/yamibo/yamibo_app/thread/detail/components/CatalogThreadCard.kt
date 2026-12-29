@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.dto.model.AttachmentType
 import io.github.littlesurvival.dto.model.ThreadSummary
 import me.thenano.yamibo.yamibo_app.forum.components.StatBadge
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
@@ -82,7 +81,7 @@ fun CatalogThreadCard(
             // Author + Time (Top)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 var hasLeadingMetadata = false
-                thread.author?.let { author ->
+                thread.author.takeIf { it.name.isNotBlank() }?.let { author ->
                     UserAvatar(
                         author.avatarUrl,
                         size = 22,
@@ -94,14 +93,14 @@ fun CatalogThreadCard(
                         fontSize = 12.sp,
                         color = colors.brownPrimary,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier.clickable(enabled = author.uid.value > 0 && author.anonymous != true) {
                             navigator.navigate(IUserSpaceScreen(author.uid, author.name))
                         }
                     )
                     hasLeadingMetadata = true
                 }
                 val lastUpdate = thread.lastUpdate
-                if (lastUpdate != null) {
+                if (lastUpdate.text.isNotBlank()) {
                     Text(
                         text = "${if (hasLeadingMetadata) " · " else ""}${lastUpdate.text}",
                         fontSize = 12.sp,
@@ -138,9 +137,9 @@ fun CatalogThreadCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 // Attachment type icon
-                val attachIcon = when (thread.attachmentType) {
-                    AttachmentType.Image -> "🖼"
-                    AttachmentType.Other -> "📎"
+                val attachIcon = when (thread.attachment) {
+                    2 -> "🖼"
+                    1 -> "📎"
                     else -> null
                 }
                 if (attachIcon != null) {
@@ -197,20 +196,13 @@ fun CatalogThreadCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // View count
-                if (thread.viewCount != null) {
-                    StatBadge(icon = YamiboIcons.Views, value = "${thread.viewCount}")
-                    Spacer(Modifier.width(12.dp))
-                }
-                // Reply count
-                if (thread.replyCount != null) {
-                    StatBadge(icon = YamiboIcons.Comment, value = "${thread.replyCount}")
-                }
-                
+                StatBadge(icon = YamiboIcons.Views, value = thread.viewCount.toString())
+                Spacer(Modifier.width(12.dp))
+                StatBadge(icon = YamiboIcons.Comment, value = thread.replyCount.toString())
                 Spacer(Modifier.weight(1f))
-                
+
                 // Forum Name (Right)
-                val forumName = thread.fid?.let { YamiboForum.toForumName(it) } ?: thread.tag
+                val forumName = thread.forumName ?: YamiboForum.toForumName(thread.fid)
                 if (forumName != null) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),

@@ -139,7 +139,7 @@ internal fun SettingsScreen() {
             SettingsItem(
                 icon = YamiboIcons.EditOrSign,
                 title = i18n("簽到設定"),
-                subtitle = i18n("每日簽到模式與補簽偏好"),
+                subtitle = i18n("每日簽到提醒與開啟方式"),
                 onClick = { navigator.navigate(ISettingsCategoryScreen("sign")) },
             )
         }

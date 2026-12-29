@@ -21,10 +21,8 @@ import me.thenano.yamibo.yamibo_app.notification.dismissActiveSignReminder
 import me.thenano.yamibo.yamibo_app.network.AndroidYamiboClientProvider
 import me.thenano.yamibo.yamibo_app.repository.AndroidAuthRepository
 import me.thenano.yamibo.yamibo_app.repository.AndroidSignRepository
-import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
-import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
 
 class SignReminderWorker(
     context: Context,
@@ -43,8 +41,6 @@ class SignReminderWorker(
         }
 
         val dbFactory = DatabaseFactory(applicationContext)
-        val settingsStore = AndroidSettingsStore(applicationContext)
-        val appSettingsRepository = AppSettingsRepository(settingsStore)
         val cookieStore = AndroidCookieStore(applicationContext)
         val yamiboClient = AndroidYamiboClientProvider.get(cookieStore)
         val authRepository = AndroidAuthRepository(
@@ -55,8 +51,6 @@ class SignReminderWorker(
         val signRepository = AndroidSignRepository(
             dbFactory = dbFactory,
             authRepository = authRepository,
-            appSettingsRepository = appSettingsRepository,
-            yamiboClient = yamiboClient
         )
 
         if (!authRepository.isLoggedIn() || authRepository.currentUser() == null) {

@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
+package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
 import me.thenano.yamibo.yamibo_app.SmartComicProgress
 import me.thenano.yamibo.yamibo_app.repository.settings.ReadingMode
@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.value.ThreadId
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -184,24 +184,24 @@ internal fun StripNeighborStatus(error: String?, retry: () -> Unit, openCatalog:
 @Composable
 internal fun AnimatedVisibilityScope.TagCatalogPanel(
     totalPages: Int,
-    loadedThreadsByPage: Map<Int, List<ThreadSummary>>,
+    loadedThreadsByPage: Map<Int, List<ComicChapter>>,
     currentTagPage: Int,
     currentThreadId: ThreadId?,
     chapterStates: Map<Long, ChapterStateRepository.Entry> = emptyMap(),
     smartProgress: Map<Long, SmartComicProgress> = emptyMap(),
-    onSetSmartChapterRead: ((ThreadSummary, Boolean) -> Unit)? = null,
+    onSetSmartChapterRead: ((ComicChapter, Boolean) -> Unit)? = null,
     smartDescending: Boolean? = null,
     onReverse: () -> Unit = {},
     onRefresh: () -> Unit = {},
     loading: Boolean = false,
     error: String? = null,
-    onPageOrThreadClick: (Int, ThreadSummary?) -> Unit,
+    onPageOrThreadClick: (Int, ComicChapter?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = YamiboTheme.colors
     var expandedPages by remember { mutableStateOf(setOf(currentTagPage)) }
 
-    var actionChapter by remember { mutableStateOf<ThreadSummary?>(null) }
+    var actionChapter by remember { mutableStateOf<ComicChapter?>(null) }
     actionChapter?.let { chapter ->
         val id = chapter.tid.value.toLong()
         val comic = smartProgress[id]
@@ -379,7 +379,7 @@ internal fun AnimatedVisibilityScope.TagCatalogPanel(
 
 @Composable
 private fun CatalogChapterRow(
-    thread: ThreadSummary,
+    thread: ComicChapter,
     isCurrentThread: Boolean,
     chapterState: ChapterStateRepository.Entry?,
     comic: SmartComicProgress? = null,

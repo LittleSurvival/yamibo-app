@@ -11,7 +11,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.parseClientCookiesHeader
 import io.ktor.http.parseServerSetCookieHeader
 import io.ktor.http.renderCookieHeader
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import io.ktor.util.AttributeKey
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
 
@@ -21,6 +21,7 @@ private val forumCookieRequest = AttributeKey<Boolean>("YamiboForumCookieRequest
 internal class WafCookieHandshakeConfig {
     var platformCookieHeader: suspend (Url) -> String? = { null }
     var userAgent: String? = null
+    var platform: String? = null
 }
 
 /**
@@ -40,9 +41,10 @@ internal class WafCookieHandshakeConfig {
  */
 internal val WafCookieHandshakePlugin = createClientPlugin("WafCookieHandshake", ::WafCookieHandshakeConfig) {
     val storage = WafCookieStorage()
-    val yamiboOrigin = Url(YamiboRoute.Domain.build())
+    val yamiboOrigin = Url(YAMIBO_SITE)
     val platformCookieHeader = pluginConfig.platformCookieHeader
     val userAgent = pluginConfig.userAgent
+    val platform = pluginConfig.platform
 
     fun isForumUrl(url: Url): Boolean = url.protocol == URLProtocol.HTTPS &&
         url.host == yamiboOrigin.host && url.port == yamiboOrigin.port
@@ -53,10 +55,17 @@ internal val WafCookieHandshakePlugin = createClientPlugin("WafCookieHandshake",
 
     on(SendingRequest) { request, _ ->
         val requestUrl = request.url.build()
+        // Re-evaluate on redirects too. Neither app header belongs on a CDN or website request.
+        request.headers.remove("Yamibo-Client")
+        request.headers.remove("Yamibo-Platform")
         if (!isForumUrl(requestUrl)) {
             // Ktor's redirect plugin retains Cookie headers across authorities.
             if (request.attributes.contains(forumCookieRequest)) request.headers.remove(HttpHeaders.Cookie)
             return@on
+        }
+        if (platform != null && requestUrl.encodedPath.startsWith("/source/plugin/yami_restful_api/v1/")) {
+            request.headers["Yamibo-Client"] = "app"
+            request.headers["Yamibo-Platform"] = platform
         }
         if (userAgent != null && request.headers[HttpHeaders.UserAgent] == null) {
             request.headers[HttpHeaders.UserAgent] = userAgent

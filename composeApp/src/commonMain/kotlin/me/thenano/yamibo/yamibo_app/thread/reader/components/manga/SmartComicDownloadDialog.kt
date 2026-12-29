@@ -11,27 +11,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.dto.model.ThreadSummary
+import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.value.ThreadId
+import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalDownloadRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.thread.downloadedReaderAuthors
 
 @Composable
 internal fun SmartComicDownloadDialog(
-    chapters: List<ThreadSummary>,
+    chapters: List<ComicChapter>,
+    authors: Map<ThreadId, UserId>,
     current: ThreadId,
     complete: Boolean,
     onDismiss: () -> Unit,
-    onDownload: suspend (List<ThreadSummary>) -> Unit,
+    onDownload: suspend (List<ComicChapter>) -> Unit,
 ) {
     val colors = YamiboTheme.colors
     val scope = rememberCoroutineScope()
     var selected by remember(current) { mutableStateOf(setOf(current)) }
     val downloads = LocalDownloadRepository.current
-    val availability by produceState<Map<ThreadId, Boolean>?>(null, chapters) { value = downloads.chapterAvailability(chapters) }
+    val availability by produceState<Map<ThreadId, Boolean>?>(null, chapters, authors) {
+        val missing = chapters.mapTo(mutableSetOf()) { it.tid } - authors.keys
+        value = downloads.chapterAvailability(chapters, authors + downloads.downloadedReaderAuthors(missing))
+    }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val actions = ButtonDefaults.textButtonColors(contentColor = colors.brownPrimary,

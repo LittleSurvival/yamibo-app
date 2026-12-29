@@ -10,8 +10,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.TagPage
-import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
+import io.github.littlesurvival.dto.model.Pagination
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry
@@ -21,7 +21,8 @@ import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 /** Tag Detail Content (scrollable body) */
 @Composable
 fun CatalogDetailContent(
-    tagPage: TagPage,
+    threads: List<ThreadSummary>,
+    pagination: Pagination?,
     tagName: String,
     displayTitle: String = "#$tagName",
     badgeText: String = i18n("#標籤漫畫"),
@@ -55,8 +56,7 @@ fun CatalogDetailContent(
     onThreadLongPress: (ThreadSummary) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
-    val pageNav = tagPage.pageNav
-    val currentPage = pageNav?.currentPage
+    val currentPage = pagination?.page
 
     LaunchedEffect(currentPage) {
         if (currentPage != null) {
@@ -106,17 +106,17 @@ fun CatalogDetailContent(
         }
 
         // top page nav
-        if (pageNav != null) {
+        if (pagination != null) {
             item {
-                PageNavigation(
-                    pageNav = pageNav,
+                YamiboPageNavigation(
+                    pageNav = pagination,
                     onPageChange = onPageChange
                 )
             }
         }
 
         // Thread list
-        items(tagPage.threadSummaries, key = { it.tid.value }) { thread ->
+        items(threads, key = { it.tid.value }) { thread ->
             val threadId = thread.tid.value.toLong()
             val chapterState = chapterStates[threadId]
             val read = threadId in readThreadIds ||
@@ -144,10 +144,10 @@ fun CatalogDetailContent(
         }
 
         // bottom page nav
-        if (pageNav != null) {
+        if (pagination != null) {
             item {
-                PageNavigation(
-                    pageNav = pageNav,
+                YamiboPageNavigation(
+                    pageNav = pagination,
                     onPageChange = onPageChange
                 )
             }

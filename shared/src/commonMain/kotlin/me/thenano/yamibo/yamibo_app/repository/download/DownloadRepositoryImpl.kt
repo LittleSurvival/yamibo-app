@@ -1,36 +1,11 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
-import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
 import com.fleeksoft.ksoup.Ksoup
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
-import me.thenano.yamibo.yamibo_app.store.auth.UserStore
-import kotlinx.coroutines.flow.map
-import kotlin.uuid.Uuid
-import kotlin.concurrent.Volatile
-import no.synth.kmpzip.crypto.Crypto
-import no.synth.kmpzip.io.SeekableSource
-import no.synth.kmpzip.okio.asSource
-import no.synth.kmpzip.zip.ZipEntry
-import no.synth.kmpzip.zip.ZipFile
-import no.synth.kmpzip.zip.ZipFormatException
-import me.thenano.yamibo.yamibo_app.Database
-import okio.Path
-import okio.buffer
-import okio.use
-import okio.utf8Size
-import okio.ByteString.Companion.toByteString
-import okio.ByteString.Companion.encodeUtf8
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.PostImage
-import io.github.littlesurvival.dto.page.TagPage
+import io.github.littlesurvival.dto.page.ComicChapter
+import io.github.littlesurvival.dto.page.ComicImage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
@@ -39,19 +14,51 @@ import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.TagRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
+import me.thenano.yamibo.yamibo_app.repository.thread.fetchChapterImages
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
+import me.thenano.yamibo.yamibo_app.repository.thread.isReadable
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrl
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.repository.thread.readerPoll
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import no.synth.kmpzip.crypto.Crypto
+import no.synth.kmpzip.io.SeekableSource
+import no.synth.kmpzip.okio.asSource
+import no.synth.kmpzip.zip.ZipEntry
+import no.synth.kmpzip.zip.ZipFile
+import no.synth.kmpzip.zip.ZipFormatException
+import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
+import okio.Path
+import okio.buffer
+import okio.use
+import okio.utf8Size
+import kotlin.concurrent.Volatile
+import kotlin.uuid.Uuid
 
 class DownloadRepositoryImpl(
     threadRepository: ThreadRepository,
@@ -650,7 +657,10 @@ class DownloadRepositoryImpl(
     private val pendingImages = InFlightReads<String, ByteArray>()
     private val readerIndex = database.readerDownloadQueries
 
-    override suspend fun chapterAvailability(chapters: List<ThreadSummary>): Map<ThreadId, Boolean> = withContext(Dispatchers.IO) {
+    override suspend fun chapterAvailability(
+        chapters: List<ComicChapter>,
+        authors: Map<ThreadId, UserId>,
+    ): Map<ThreadId, Boolean> = withContext(Dispatchers.IO) {
         val storage = storageProvider.getStorageKey() ?: return@withContext emptyMap()
         val owner = activeOwner()
         val ids = chapters.map { it.tid.value.toLong() }
@@ -663,7 +673,7 @@ class DownloadRepositoryImpl(
             for (chapter in chapters) {
                 val tid = chapter.tid.value
                 if (tid.toLong() !in indexed && tid.toLong() !in legacyKeys) continue
-                val author = chapter.author?.uid
+                val author = authors[chapter.tid]
                 val authorKey = ThreadPageDownloadKey(tid, 1, author?.value)
                 val first = getDownloadedPage(authorKey)
                 val sourceKey = if (first == null) authorKey.copy(authorId = null) else authorKey
@@ -671,7 +681,7 @@ class DownloadRepositoryImpl(
                 if (page == null) { put(chapter.tid, false); continue }
                 var hasImages = false
                 var complete = true
-                for (number in 1..(page.pageNav?.totalPages ?: 1)) {
+                for (number in 1..page.pagination.totalPages) {
                     val local = if (number == 1) page else getDownloadedPage(sourceKey.copy(page = number))
                     if (local == null) { complete = false; break }
                     for (url in local.readerImageUrls(author)) {
@@ -780,7 +790,7 @@ class DownloadRepositoryImpl(
 
     private suspend fun hasCompletePage(key: ThreadPageDownloadKey): Boolean {
         val page = getDownloadedPage(key) ?: return false
-        return page.posts.none { post -> post.readerImageUrls().any(MissingThreadImage::isReaderUri) }
+        return page.imageSources().none(MissingThreadImage::isReaderUri)
     }
 
     private suspend fun readOriginalPage(key: ThreadPageDownloadKey): ThreadPage? {
@@ -788,7 +798,7 @@ class DownloadRepositoryImpl(
     }
 
     private fun decodePage(key: DownloadTaskKey, bytes: ByteArray): ThreadPage? {
-        return runCatching { json.decodeFromString<ThreadPage>(bytes.decodeToString()) }
+        return runCatching { json.decodeDownloadedPage(key.pageKey, bytes) }
             .onFailure { Logger.d(TAG, "Failed to decode downloaded page key=${key.stableId}", it) }
             .getOrNull()
     }
@@ -972,7 +982,7 @@ class DownloadRepositoryImpl(
             val saved = manifest.images.mapTo(hashSetOf()) { it.sourceUrl }
             val missing = urls.count { it !in saved }
             if (missing > 0 && manifest.missingImageCount == 0) return@withContext false
-            val totalPages = page.pageNav?.totalPages ?: 1
+            val totalPages = page.pagination.totalPages
             val updatedAt = currentTimeMillis()
             val updated = manifest.copy(
                     title = page.thread.title,
@@ -981,8 +991,8 @@ class DownloadRepositoryImpl(
                     downloadedAt = updatedAt,
                     sourceTotalPages = totalPages,
                     pageKind = if (key.page >= totalPages) DownloadPageKind.LastAtDownloadTime else DownloadPageKind.Normal,
-                    forumId = page.thread.forum.fid.value,
-                    forumName = page.thread.forum.name,
+                    forumId = page.forum.fid.value,
+                    forumName = page.forum.name,
             )
             val catalog = beginCatalogChange()
             val updatedClaims = if (manifest.shared) {
@@ -1063,7 +1073,7 @@ class DownloadRepositoryImpl(
             is YamiboResult.Success -> result.value
             else -> error(result.message())
         }
-        val totalPages = first.pageNav?.totalPages ?: 1
+        val totalPages = first.pagination.totalPages
         val lastPageToQueue = if (includeLastPage) totalPages else totalPages - 1
         if (lastPageToQueue < 1) error("此 Thread 只有一頁，沒有可排除最後頁後下載的內容")
         val owner = activeOwner()
@@ -1109,22 +1119,20 @@ class DownloadRepositoryImpl(
         initialized.await()
         ensureStorageReady()
         val repository = sources.tags ?: error("TagRepository is required for tag manga downloads")
-        val first = when (val result = repository.fetchTagPage(tagId, 1)) {
-            is YamiboResult.Success -> result.value
-            else -> error(result.message())
-        }
-        queueTagMangaPage(tagId, tagName, first, 1)
-        drainQueue()
-        val totalPages = first.pageNav?.totalPages ?: 1
-        for (page in 2..totalPages) {
+        var page = 1
+        while (true) {
             quota.requireAvailable()
-            when (val result = repository.fetchTagPage(tagId, page)) {
-                is YamiboResult.Success -> {
-                    queueTagMangaPage(tagId, tagName, result.value, page)
-                    drainQueue()
-                }
+            val data = when (val result = repository.fetchTagPage(tagId, page)) {
+                is YamiboResult.Success -> result.value
                 else -> error(result.message())
             }
+            val nav = data.pagination
+            check((nav?.page ?: page) == page) { i18n("搜尋分頁未前進") }
+            queueTagMangaThreads(tagId, tagName, data.content.threads, page)
+            drainQueue()
+            if (nav == null || !(nav.hasMore ?: (page < (nav.totalPages ?: page)))) break
+            check(data.content.threads.isNotEmpty()) { i18n("搜尋分頁未前進") }
+            page++
         }
     }
 
@@ -1161,17 +1169,17 @@ class DownloadRepositoryImpl(
         initialized.await()
         ensureStorageReady()
         val repository = sources.rss ?: error("RssSearchSubscriptionRepository is required for RSS manga downloads")
-        val first = repository.getCatalogPage(subscriptionId, 1)
-            ?: error("RSS 目錄無法載入")
-        queueRssMangaPage(subscriptionId, title, query, first.tagPage, 1)
-        drainQueue()
-        val totalPages = first.tagPage.pageNav?.totalPages ?: 1
-        for (page in 2..totalPages) {
+        var page = 1
+        while (true) {
             quota.requireAvailable()
-            val catalogPage = repository.getCatalogPage(subscriptionId, page)
-                ?: error("RSS 第 $page 頁無法載入")
-            queueRssMangaPage(subscriptionId, title, query, catalogPage.tagPage, page)
+            val catalog = repository.getCatalogPage(subscriptionId, page) ?: error("RSS 第 $page 頁無法載入")
+            val nav = catalog.pagination
+            check(nav.page == page) { i18n("搜尋分頁未前進") }
+            queueRssMangaThreads(subscriptionId, title, query, catalog.threads, page)
             drainQueue()
+            if (!(nav.hasMore ?: (page < (nav.totalPages ?: page)))) break
+            check(catalog.threads.isNotEmpty()) { i18n("搜尋分頁未前進") }
+            page++
         }
     }
 
@@ -1199,7 +1207,7 @@ class DownloadRepositoryImpl(
         }
     }
 
-    override suspend fun refreshTagMangaChapter(key: TagMangaChapterDownloadKey): YamiboResult<List<String>> = withContext(Dispatchers.IO) {
+    override suspend fun refreshTagMangaChapter(key: TagMangaChapterDownloadKey): YamiboResult<List<ComicImage>> = withContext(Dispatchers.IO) {
         initialized.await()
         refreshDownload(key) task@{
             if (!storageProvider.isReady()) return@task YamiboResult.Failure("尚未選擇備份資料夾")
@@ -1208,10 +1216,8 @@ class DownloadRepositoryImpl(
             val tagName = oldManifest?.tagName ?: task?.tagName ?: ""
             val title = oldManifest?.title ?: task?.chapterTitle ?: queueEntry(key)?.title ?: key.stableId
             val tagPage = oldManifest?.tagPage ?: task?.tagPage ?: 1
-            val result = fetchDownloadPage(key.pageKey)
-            if (result !is YamiboResult.Success) {
-                return@task YamiboResult.Failure(result.message())
-            }
+            val result = fetchChapterImages(key.pageKey)
+            if (result !is YamiboResult.Success) return@task result
             return@task try {
                 upsert(DownloadQueueEntry(key, tagMangaQueueTitle(tagName, title), DownloadStatus.Downloading, stage = DownloadStage.Preparing, updatedAt = currentTimeMillis()))
                 val images = persistTagMangaChapter(key, tagName, title, tagPage, result.value)
@@ -1227,7 +1233,7 @@ class DownloadRepositoryImpl(
         }
     }
 
-    override suspend fun refreshRssMangaChapter(key: RssMangaChapterDownloadKey): YamiboResult<List<String>> = withContext(Dispatchers.IO) {
+    override suspend fun refreshRssMangaChapter(key: RssMangaChapterDownloadKey): YamiboResult<List<ComicImage>> = withContext(Dispatchers.IO) {
         initialized.await()
         refreshDownload(key) task@{
             if (!storageProvider.isReady()) return@task YamiboResult.Failure("尚未選擇備份資料夾")
@@ -1237,8 +1243,8 @@ class DownloadRepositoryImpl(
             val subscriptionQuery = oldManifest?.subscriptionQuery ?: task?.subscriptionQuery ?: subscriptionTitle
             val title = oldManifest?.title ?: task?.chapterTitle ?: queueEntry(key)?.title ?: key.stableId
             val page = oldManifest?.subscriptionPage ?: task?.subscriptionPage ?: 1
-            val result = fetchDownloadPage(key.pageKey)
-            if (result !is YamiboResult.Success) return@task YamiboResult.Failure(result.message())
+            val result = fetchChapterImages(key.pageKey)
+            if (result !is YamiboResult.Success) return@task result
             return@task try {
                 val queueTitle = rssMangaQueueTitle(subscriptionTitle, title)
                 upsert(DownloadQueueEntry(key, queueTitle, DownloadStatus.Downloading, stage = DownloadStage.Preparing, updatedAt = currentTimeMillis()))
@@ -1615,8 +1621,7 @@ class DownloadRepositoryImpl(
         val title = oldManifest?.title ?: task?.chapterTitle ?: entry.title
         val tagPage = oldManifest?.tagPage ?: task?.tagPage ?: 1
         upsert(entry.copy(status = DownloadStatus.Downloading, stage = DownloadStage.FetchingContent, progressCurrent = 0, progressTotal = 0, message = null, updatedAt = currentTimeMillis()))
-        when (val result = pageForDownload(entry, ThreadPageDownloadKey(key.tid, 1, key.authorId))?.let { YamiboResult.Success(it) }
-            ?: fetchDownloadPage(key.pageKey)) {
+        when (val result = fetchChapterImages(key.pageKey)) {
             is YamiboResult.Success -> {
                 if (queueEntry(key, entry.owner)?.status != DownloadStatus.Downloading) return
                 persistEntry(
@@ -1639,8 +1644,7 @@ class DownloadRepositoryImpl(
         val title = oldManifest?.title ?: task?.chapterTitle ?: entry.title
         val page = oldManifest?.subscriptionPage ?: task?.subscriptionPage ?: 1
         upsert(entry.copy(status = DownloadStatus.Downloading, stage = DownloadStage.FetchingContent, progressCurrent = 0, progressTotal = 0, message = null, updatedAt = currentTimeMillis()))
-        when (val result = pageForDownload(entry, ThreadPageDownloadKey(key.tid, 1, key.authorId))?.let { YamiboResult.Success(it) }
-            ?: fetchDownloadPage(key.pageKey)) {
+        when (val result = fetchChapterImages(key.pageKey)) {
             is YamiboResult.Success -> {
                 if (queueEntry(key, entry.owner)?.status != DownloadStatus.Downloading) return
                 persistEntry(
@@ -1879,30 +1883,61 @@ class DownloadRepositoryImpl(
         sources.threads.setCachedThread(ThreadId(key.tid), key.authorId?.let(::UserId), key.page, page)
     }
 
-    private suspend fun persistTagMangaChapter(key: TagMangaChapterDownloadKey, tagName: String, title: String,
-                                               tagPage: Int, page: ThreadPage) = persistChapter(key, key.authorId, page) { images, order, generation, missing ->
-        TagMangaChapterManifest(key, tagName, title = title, tagPage = tagPage, imageCount = order.size,
-            downloadedAt = currentTimeMillis(), images = images, archiveId = generation, owner = accountId(), missingImageCount = missing, sourceOrder = order.takeUnless { it == images.map(DownloadedImage::sourceUrl) }.orEmpty())
+    private suspend fun fetchChapterImages(key: ThreadPageDownloadKey): YamiboResult<List<ComicImage>> {
+        return sources.threads.fetchChapterImages(
+            tid = ThreadId(key.tid),
+            author = key.authorId?.let(::UserId),
+            beforePage = {
+                activeOwner()
+                quota.requireAvailable()
+            },
+            onPage = { images ->
+                activeOwner()
+                quota.charge(images.sumOf { it.url.utf8Size() })
+            },
+            fetchPostPage = { page -> fetchDownloadPage(key.copy(page = page)) },
+        ).mapSuccess { images ->
+            images.map { image ->
+                val url = threadImageSource(image.url) ?: return YamiboResult.Failure(i18n("無法載入閱讀目錄"))
+                if (url == image.url) image else image.copy(url = url)
+            }
+        }
     }
 
-    private suspend fun persistRssMangaChapter(key: RssMangaChapterDownloadKey, subscriptionTitle: String,
-                                               subscriptionQuery: String, title: String, subscriptionPage: Int, page: ThreadPage) =
-        persistChapter(key, key.authorId, page) { images, order, generation, missing ->
-            RssMangaChapterManifest(key, subscriptionTitle, subscriptionQuery, title = title, subscriptionPage = subscriptionPage,
-                imageCount = order.size, downloadedAt = currentTimeMillis(), images = images, archiveId = generation, owner = accountId(), missingImageCount = missing, sourceOrder = order.takeUnless { it == images.map(DownloadedImage::sourceUrl) }.orEmpty())
-        }
+    private suspend fun persistTagMangaChapter(
+        key: TagMangaChapterDownloadKey, tagName: String, title: String, tagPage: Int, order: List<ComicImage>,
+    ) = persistChapter(key, order) { images, generation, missing ->
+        TagMangaChapterManifest(
+            key, tagName, title = title, tagPage = tagPage, imageCount = order.size,
+            downloadedAt = currentTimeMillis(), images = images, archiveId = generation, owner = accountId(),
+            missingImageCount = missing, chapterImages = order,
+        )
+    }
 
-    private suspend fun persistChapter(key: DownloadTaskKey, authorId: Int?, page: ThreadPage,
-                                      manifest: (List<DownloadedImage>, List<String>, String, Int) -> DownloadManifest): List<String> {
-        val order = page.readerImageUrls(authorId?.let(::UserId)).toList()
+    private suspend fun persistRssMangaChapter(
+        key: RssMangaChapterDownloadKey, subscriptionTitle: String, subscriptionQuery: String, title: String,
+        subscriptionPage: Int, order: List<ComicImage>,
+    ) = persistChapter(key, order) { images, generation, missing ->
+        RssMangaChapterManifest(
+            key, subscriptionTitle, subscriptionQuery, title = title, subscriptionPage = subscriptionPage,
+            imageCount = order.size, downloadedAt = currentTimeMillis(), images = images,
+            archiveId = generation, owner = accountId(), missingImageCount = missing, chapterImages = order,
+        )
+    }
+
+    private suspend fun persistChapter(
+        key: DownloadTaskKey,
+        order: List<ComicImage>,
+        manifest: (List<DownloadedImage>, String, Int) -> DownloadManifest,
+    ): List<ComicImage> {
         check(order.isNotEmpty()) { "此章節沒有可下載圖片" }
-        val saved = saveContent(key, page, order) { images, missing, generation ->
-            manifest(images, order, generation, missing).sharedCopy(images, accountId(), generation)
+        val saved = saveContent(key, null, order.map { it.url }) { images, missing, generation ->
+            manifest(images, generation, missing).sharedCopy(images, accountId(), generation)
         }
-        return orderedUris(saved)
+        return order.zip(orderedUris(saved)) { image, localUri -> image.copy(url = localUri) }
     }
 
-    private suspend fun saveContent(key: DownloadTaskKey, page: ThreadPage, order: Collection<String>,
+    private suspend fun saveContent(key: DownloadTaskKey, page: ThreadPage?, order: Collection<String>,
                                     make: (List<DownloadedImage>, Int, String) -> DownloadManifest): DownloadManifest =
         libraryMutation.withLock {
             val storage = checkNotNull(storageProvider.getStorageKey())
@@ -1911,11 +1946,13 @@ class DownloadRepositoryImpl(
             check(task == null || task.storage == storage) { "儲存資料夾已變更" }
             val old = readManifest(key)
             val urls = order.distinct().filter { it.startsWith("http://") || it.startsWith("https://") }
-            val previous = library.covered(key.pageKey)?.first?.posts.orEmpty().associateBy { it.pid }
-            val revised = page.posts.filter { post ->
-                val prior = previous[post.pid]
-                prior != null && post.lastEditedTime != prior.lastEditedTime
-            }.flatMapTo(mutableSetOf()) { it.readerImageUrls() }
+            val revised = if (page == null) emptySet() else {
+                val previous = library.covered(key.pageKey)?.first?.posts.orEmpty().associateBy { it.pid }
+                page.posts.filter { post ->
+                    val prior = previous[post.pid]
+                    prior != null && post.lastEditedTime() != prior.lastEditedTime()
+                }.flatMapTo(mutableSetOf()) { it.readerImageUrls() }
+            }
             val images = mutableListOf<DownloadedImage>()
             var firstFailure: Throwable? = null
             for (chunk in urls.chunked(3)) {
@@ -1952,7 +1989,7 @@ class DownloadRepositoryImpl(
         owner: Int,
         old: DownloadManifest?,
         item: DownloadManifest,
-        page: ThreadPage,
+        page: ThreadPage?,
         firstFailure: Throwable?,
     ) {
         val present = item.images.size
@@ -2119,10 +2156,6 @@ class DownloadRepositoryImpl(
         return missing.isNotEmpty()
     }
 
-    private suspend fun queueTagMangaPage(tagId: TagId, tagName: String, page: TagPage, pageNumber: Int) {
-        queueTagMangaThreads(tagId, tagName, page.threadSummaries, pageNumber)
-    }
-
     private suspend fun queueTagMangaThreads(
         tagId: TagId,
         tagName: String,
@@ -2137,16 +2170,6 @@ class DownloadRepositoryImpl(
             DownloadQueueEntry(key, title, DownloadStatus.Queued, updatedAt = currentTimeMillis())
         }
         upsertAll(entries)
-    }
-
-    private suspend fun queueRssMangaPage(
-        subscriptionId: Long,
-        title: String,
-        query: String,
-        page: TagPage,
-        pageNumber: Int,
-    ) {
-        queueRssMangaThreads(subscriptionId, title, query, page.threadSummaries, pageNumber)
     }
 
     private suspend fun queueRssMangaThreads(
@@ -2187,10 +2210,10 @@ class DownloadRepositoryImpl(
     }
 
     private fun tagMangaKey(tagId: TagId, thread: ThreadSummary): TagMangaChapterDownloadKey =
-        TagMangaChapterDownloadKey(tagId.value, thread.tid.value, thread.author?.uid?.value)
+        TagMangaChapterDownloadKey(tagId.value, thread.tid.value, thread.author.uid.value.takeIf { it > 0 })
 
     private fun rssMangaKey(subscriptionId: Long, thread: ThreadSummary): RssMangaChapterDownloadKey =
-        RssMangaChapterDownloadKey(subscriptionId, thread.tid.value, thread.author?.uid?.value)
+        RssMangaChapterDownloadKey(subscriptionId, thread.tid.value, thread.author.uid.value.takeIf { it > 0 })
 
     private fun tagMangaQueueTitle(tagName: String, title: String): String =
         if (tagName.isBlank()) title else "#$tagName / $title"
@@ -2308,28 +2331,36 @@ private fun threadImageSource(raw: String): String? {
 private fun threadImageDocument(html: String) =
     if (html.hasReaderImageTag()) Ksoup.parseBodyFragment(html) else null
 
-internal fun ThreadPage.threadImageUrls(): Set<String> = buildSet {
-    for (post in posts) {
-        post.readerImageUrls().filterTo(this) { it.startsWith("https://") || it.startsWith("http://") }
-    }
+private fun ThreadPage.imageSources(): Sequence<String> = sequence {
+    for (post in posts) yieldAll(post.readerImageUrls())
+    readerPoll()?.options?.forEach { option -> option.readerImageUrl()?.let { yield(it) } }
+}
+
+internal fun ThreadPage.threadImageUrls(): Set<String> = imageSources().filterTo(linkedSetOf()) {
+    it.startsWith("https://") || it.startsWith("http://")
 }
 
 /** Only the read-time copy contains local URIs and manual retry references. */
-private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPage = copy(posts = posts.map { post ->
-    val document = threadImageDocument(post.contentHtml)
-    if (document == null && post.images.isEmpty()) return@map post
-    val html = if (document != null) {
+private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPage {
+    val localPosts = posts.map { post ->
+        if (!post.isReadable()) return@map post
+        val document = threadImageDocument(post.contentHtml) ?: return@map post
         document.outputSettings().prettyPrint(false)
         document.select("img").forEach { element ->
             val attribute = element.readerImageAttribute()
             threadImageSource(element.attr(attribute))?.let { element.attr(attribute, transform(it)) }
         }
-        document.body().html()
-    } else post.contentHtml
-    post.copy(contentHtml = html, images = post.images.map { image ->
-        threadImageSource(image.url)?.let { PostImage(transform(it), image.alt) } ?: image
-    })
-})
+        post.copy(contentHtml = document.body().html())
+    }
+    val poll = readerPoll() ?: return copy(posts = localPosts)
+    val options = poll.options.map { option ->
+        val image = option.image ?: return@map option
+        val source = option.readerImageUrl()?.let(::threadImageSource) ?: return@map option
+        val local = transform(source)
+        option.copy(image = image.copy(largeUrl = local, smallUrl = local))
+    }
+    return copy(posts = localPosts, special = special?.copy(poll = poll.copy(options = options)))
+}
 
 internal const val DOWNLOAD_QUEUE_TERMINAL_RETENTION_MS: Long = 24L * 60L * 60L * 1000L
 private const val DEVICE_INDEX_SLOT = "device-download-index-v1"

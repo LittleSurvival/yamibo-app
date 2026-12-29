@@ -2,10 +2,9 @@ package me.thenano.yamibo.yamibo_app.repository.forum
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.FilterType
 import io.github.littlesurvival.dto.page.ForumPage
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
+import io.github.littlesurvival.dto.query.ForumOrder
+import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -20,8 +19,8 @@ internal class ForumPageCache(factory: DiskCacheFactory) {
     private val pages = factory.create<ForumPage>("forum_page", maxSize = 60, expiration = 2.hours)
     private val threadForums = factory.threadForums
 
-    fun key(fid: ForumId, page: Int, filterType: FilterType?, orderType: OrderType?): String =
-        "${fid.value}_${page}_${filterType?.id?.value ?: "all"}_${orderType?.filter ?: "default"}_${orderType?.orderBy ?: "default"}"
+    fun key(fid: ForumId, page: Int, filterType: ForumFilterTypeId?, orderType: ForumOrder?): String =
+        "${fid.value}_${page}_${filterType?.value ?: "all"}_${orderType?.name ?: "default"}"
 
     fun get(key: String, fid: ForumId, session: String): ForumPage? {
         val scope = readerAccessScope(session)
@@ -50,21 +49,22 @@ internal class ForumPageCache(factory: DiskCacheFactory) {
     }
 
     private fun ForumPage.threadForums() = buildMap {
-        // Pins, moved threads and related groups may be listed outside their owning forum.
-        for (pin in pinnedItems) {
-            if (pin is PinnedItem.Thread) threadLinkForumId(pin.url)?.let { put(pin.tid, ThreadForumInfo(it, title = pin.title)) }
-        }
         for (thread in threads) {
             val board = thread.sourceForumId()
-            if (board != null) put(thread.tid, ThreadForumInfo(board, thread.author?.uid, thread.title))
-            else if (thread.hasMissingForumCounts()) put(thread.tid, ThreadForumInfo(forum.fid, isRedirect = true))
+            val target = thread.listing?.viewTid ?: thread.tid
+            if (target != thread.tid) put(thread.tid, ThreadForumInfo(forum.fid, isRedirect = true))
+            if (board != null) {
+                put(target, ThreadForumInfo(board, thread.author.uid.takeIf { it.value > 0 }, thread.title))
+            }
         }
     }
 
-    private fun ForumPage.isValidFor(fid: ForumId) = forum.fid == fid && forum.name.isNotBlank()
+    private fun ForumPage.isValidFor(fid: ForumId) =
+        permissions.canView && forum.fid == fid && forum.name.isNotBlank() && pagination.page > 0
 }
 
-fun ThreadSummary.sourceForumId(): ForumId? = fid?.takeIf { it.value > 0 } ?: threadLinkForumId(url)
-
-// Discuz renders both counters as "-" when the row redirects to a moved thread.
-fun ThreadSummary.hasMissingForumCounts() = replyCount == null && viewCount == null
+fun ThreadSummary.sourceForumId(): ForumId? =
+    listing?.linkedGroup?.fid?.takeIf { it.value > 0 }
+        ?: listing?.sourceForum?.fid?.takeIf { it.value > 0 }
+        ?: fid.takeIf { it.value > 0 }
+        ?: threadLinkForumId(url)

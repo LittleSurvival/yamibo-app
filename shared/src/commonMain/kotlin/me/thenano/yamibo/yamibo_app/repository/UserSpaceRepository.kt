@@ -1,16 +1,19 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.AddFriendPopoutScreen
+import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
 import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.page.UserSpaceFriendPage
 import io.github.littlesurvival.dto.page.UserSpaceNoticePage
-import io.github.littlesurvival.dto.page.UserSpacePrivateMessagePage
 import io.github.littlesurvival.dto.page.UserSpaceThreadPage
-import io.github.littlesurvival.dto.page.UserSpaceThreadReplyPage
+import io.github.littlesurvival.dto.query.BlogOrder
+import io.github.littlesurvival.dto.query.FriendView
+import io.github.littlesurvival.dto.response.AddFriendResponse
+import io.github.littlesurvival.dto.response.FriendResponse
+import io.github.littlesurvival.dto.response.SendPrivateMessageResponse
+import io.github.littlesurvival.dto.response.UnreadFlags
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
@@ -18,47 +21,48 @@ import io.github.littlesurvival.dto.value.UserId
 interface UserSpaceRepository {
     suspend fun fetchProfile(userId: UserId? = null): YamiboResult<ProfilePage>
     suspend fun fetchThreads(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceThreadPage>
-    suspend fun fetchReplies(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceThreadReplyPage>
+    suspend fun fetchReplies(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceThreadPage>
     suspend fun fetchMyBlogs(userId: UserId? = null, page: Int = 1): YamiboResult<UserSpaceBlogPage>
     suspend fun fetchFriendBlogs(page: Int = 1): YamiboResult<UserSpaceBlogPage>
     suspend fun fetchViewAllBlogs(
-        type: YamiboRoute.UserSpace.Blog.ViewAllType = YamiboRoute.UserSpace.Blog.ViewAllType.Latest,
+        type: BlogOrder = BlogOrder.Latest,
         page: Int = 1
     ): YamiboResult<UserSpaceBlogPage>
     suspend fun fetchFriends(
-        type: YamiboRoute.UserSpace.FriendPageType,
+        type: FriendView,
         page: Int = 1
     ): YamiboResult<UserSpaceFriendPage>
-    suspend fun fetchPrivateMessages(page: Int = 1): YamiboResult<UserSpacePrivateMessagePage>
-    suspend fun fetchAddFriendPopoutScreen(userId: UserId): YamiboResult<AddFriendPopoutScreen>
+    suspend fun fetchUnread(): YamiboResult<UnreadFlags>
+    suspend fun fetchPrivateMessages(page: Int = 1): YamiboResult<PrivateMessageListPage>
+    suspend fun fetchAddFriendForm(userId: UserId): YamiboResult<AddFriendResponse>
     suspend fun addFriend(
         userId: UserId,
         formHash: FormHash,
         note: String = "",
         groupId: Int = 1,
-    ): YamiboResult<String>
+    ): YamiboResult<FriendResponse>
     suspend fun fetchPrivateMessagePage(toUser: UserId, page: Int? = null): YamiboResult<PrivateMessagePage>
     suspend fun sendPrivateMessage(
-        privateMessageId: PrivateMessageId,
+        replyTo: PrivateMessageId?,
         toUser: UserId,
         message: String,
         formHash: FormHash,
-    ): YamiboResult<String>
+    ): YamiboResult<SendPrivateMessageResponse>
     suspend fun fetchNotices(page: Int = 1): YamiboResult<UserSpaceNoticePage>
 
     fun getCachedProfile(userId: UserId? = null): ProfilePage?
     fun getCachedThreads(userId: UserId? = null, page: Int = 1): UserSpaceThreadPage?
-    fun getCachedReplies(userId: UserId? = null, page: Int = 1): UserSpaceThreadReplyPage?
+    fun getCachedReplies(userId: UserId? = null, page: Int = 1): UserSpaceThreadPage?
     fun getCachedMyBlogs(userId: UserId? = null, page: Int = 1): UserSpaceBlogPage?
     fun getCachedFriendBlogs(page: Int = 1): UserSpaceBlogPage?
-    fun getCachedViewAllBlogs(type: YamiboRoute.UserSpace.Blog.ViewAllType, page: Int = 1): UserSpaceBlogPage?
-    fun getCachedFriends(type: YamiboRoute.UserSpace.FriendPageType, page: Int = 1): UserSpaceFriendPage?
-    fun getCachedPrivateMessages(page: Int = 1): UserSpacePrivateMessagePage?
+    fun getCachedViewAllBlogs(type: BlogOrder, page: Int = 1): UserSpaceBlogPage?
+    fun getCachedFriends(type: FriendView, page: Int = 1): UserSpaceFriendPage?
+    fun getCachedPrivateMessages(page: Int = 1): PrivateMessageListPage?
     fun getCachedPrivateMessagePage(toUser: UserId, page: Int? = null): PrivateMessagePage?
     fun getCachedNotices(page: Int = 1): UserSpaceNoticePage?
 
     fun clearUserPages(userId: UserId?)
-    fun clearFriendPages(type: YamiboRoute.UserSpace.FriendPageType? = null)
+    fun clearFriendPages(type: FriendView? = null)
     fun clearMessagePages()
     fun clearPrivateMessagePages(toUser: UserId)
     fun clearNoticePages()

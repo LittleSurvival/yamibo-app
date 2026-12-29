@@ -524,11 +524,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         } else {
             FavoriteTargetType.ThreadNormal
         }
-        return itemQueries.findByTarget(
-            targetType = targetType.name,
-            targetId = tid.value.toLong(),
-            authorId = authorId?.value?.toLong() ?: 0L
-        ).executeAsOneOrNull() != null
+        return findFavoriteItem(targetType, tid.value.toLong(), authorId) != null
     }
 
     override suspend fun isTagFavorited(tagId: TagId): Boolean {
@@ -543,12 +539,22 @@ class FavoriteStoreRepositoryImpl internal constructor(
         targetType: FavoriteTargetType,
         targetId: Long,
         authorId: UserId?
-    ): FavoriteItem? {
-        return itemQueries.findByTarget(
-            targetType = targetType.name,
-            targetId = targetId,
-            authorId = authorId?.value?.toLong() ?: 0L
-        ).executeAsOneOrNull()?.toModel()
+    ): FavoriteItem? = findFavoriteItem(targetType, targetId, authorId)?.toModel()
+
+    private fun findFavoriteItem(
+        targetType: FavoriteTargetType,
+        targetId: Long,
+        authorId: UserId?,
+    ): LocalFavoriteItem? {
+        // Prefer an exact legacy entry. An imported thread may reopen in another mode or without its author.
+        val exact = itemQueries.findByTarget(targetType.name, targetId, authorId?.value?.toLong() ?: 0L)
+            .executeAsOneOrNull()
+        if (exact != null) return exact
+        return when (targetType) {
+            FavoriteTargetType.ThreadNormal, FavoriteTargetType.ThreadNovel ->
+                itemQueries.findAnyThreadByTargetId(targetId).executeAsOneOrNull()
+            FavoriteTargetType.TagManga, FavoriteTargetType.RssSearch -> null
+        }
     }
 
     override suspend fun setItemLocations(
@@ -667,15 +673,13 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val now = currentTimeMillis()
         val normalizedCollections = collectionIds.distinct()
         val normalizedCategories = normalizeCategoryIds(categoryIds, normalizedCollections)
-        val storedAuthorId = authorId?.value?.toLong() ?: 0L
-        val existing = itemQueries.findByTarget(
-            targetType = targetType.name,
-            targetId = tid.value.toLong(),
-            authorId = storedAuthorId
-        ).executeAsOneOrNull()
+        val targetId = tid.value.toLong()
+        val existing = findFavoriteItem(targetType, targetId, authorId)
+        // Type and author are part of the stored sync key, even when the reader uses another view.
+        val storedType = existing?.let { favoriteTargetTypeFromStorage(it.targetType) } ?: targetType
         val effectiveLastUpdatedTime = lastUpdatedTime ?: existing?.lastUpdatedTime
         val effectiveCoverUrl = coverUrl ?: existing?.coverUrl
-        upsertCanonicalCover(targetType, tid.value.toLong(), effectiveCoverUrl, now)
+        upsertCanonicalCover(storedType, targetId, effectiveCoverUrl, now)
 
         val itemId = if (existing != null) {
             if (
@@ -683,8 +687,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 existing.coverUrl != effectiveCoverUrl ||
                 existing.lastUpdatedTime != effectiveLastUpdatedTime ||
                 existing.forumId != forumId?.value?.toLong() ||
-                existing.forumName != forumName ||
-                existing.authorId != storedAuthorId
+                existing.forumName != forumName
             ) {
                 itemQueries.updateFavoriteItem(
                     title = title,
@@ -692,16 +695,17 @@ class FavoriteStoreRepositoryImpl internal constructor(
                     lastUpdatedTime = effectiveLastUpdatedTime,
                     forumId = forumId?.value?.toLong(),
                     forumName = forumName,
-                    authorId = storedAuthorId,
+                    authorId = existing.authorId,
                     lastFavoriteStatusUpdateAt = now,
                     id = existing.id
                 )
             }
             existing.id
         } else {
+            val storedAuthorId = authorId?.value?.toLong() ?: 0L
             itemQueries.insertFavoriteItem(
                 targetType = targetType.name,
-                targetId = tid.value.toLong(),
+                targetId = targetId,
                 title = title,
                 coverUrl = effectiveCoverUrl,
                 lastUpdatedTime = effectiveLastUpdatedTime,
@@ -713,7 +717,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
             )
             itemQueries.findByTarget(
                 targetType = targetType.name,
-                targetId = tid.value.toLong(),
+                targetId = targetId,
                 authorId = storedAuthorId
             ).executeAsOne().id
         }

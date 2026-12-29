@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
+import io.github.littlesurvival.dto.model.BlogClassSelection
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.repository.appsync.model.AppSyncCloudResult
@@ -28,7 +29,7 @@ internal class AppSyncSegmentIndexCommitter(
 ) {
     suspend fun commitJournalRoot(
         sessionId: String,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentIndexCommitResult = commitRoot(
         sessionId = sessionId,
@@ -40,7 +41,7 @@ internal class AppSyncSegmentIndexCommitter(
     suspend fun commitCheckpointRoot(
         sessionId: String,
         checkpointId: String,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentIndexCommitResult = commitRoot(
         sessionId = sessionId,
@@ -52,7 +53,7 @@ internal class AppSyncSegmentIndexCommitter(
     private suspend fun commitRoot(
         sessionId: String,
         checkpointId: String?,
-        classSelection: AppSyncBlogClassSelection,
+        classSelection: BlogClassSelection,
         formHash: FormHash,
     ): AppSyncSegmentIndexCommitResult {
         val session = recoveryStore.session(sessionId)
@@ -104,17 +105,15 @@ internal class AppSyncSegmentIndexCommitter(
         val encoded = indexCodec.encode(desiredPayload)
         val expected = (indexCodec.validate(encoded) as AppSyncIndexValidation.Valid).envelope
         val submitted = provider.submitBlog(
-            AppSyncBlogWriteRequest(
-                blogId = existing?.blogId,
-                title = APP_SYNC_INDEX_TITLE,
-                message = encoded,
-                classSelection = classSelection,
-                formHash = formHash,
-            ),
+            blogId = existing?.blogId,
+            title = APP_SYNC_INDEX_TITLE,
+            message = encoded,
+            classSelection = classSelection,
+            formHash = formHash,
         )
         val candidates = when (submitted) {
             is AppSyncCloudResult.VerifiedSuccess ->
-                (listOfNotNull(existing?.blogId) + submitted.value.candidateBlogIds).distinct()
+                listOfNotNull(existing?.blogId, submitted.value.blogId).distinct()
             is AppSyncCloudResult.AcknowledgedButUnverified ->
                 listOfNotNull(existing?.blogId, submitted.candidateBlogId).distinct()
             is AppSyncCloudResult.FormExpired, AppSyncCloudResult.NotLoggedIn ->
@@ -145,7 +144,7 @@ internal class AppSyncSegmentIndexCommitter(
                             remoteKey = INDEX_REMOTE_KEY,
                             kind = AppSyncRemoteBlogKind.Index,
                             blogId = candidateId,
-                            classId = (classSelection as? AppSyncBlogClassSelection.Existing)?.classId,
+                            classId = (classSelection as? BlogClassSelection.Existing)?.classId,
                             fingerprint = loaded.fingerprint,
                             validatedAtEpochMillis = nowMillis(),
                             contentUpdatedAtEpochMillis = loaded.payload.updatedAtEpochMillis,
@@ -166,9 +165,9 @@ internal class AppSyncSegmentIndexCommitter(
     private suspend fun loadIndex(blogId: BlogId): LoadedIndex = when (val loaded = provider.fetchBlog(blogId)) {
         is AppSyncCloudResult.VerifiedSuccess -> {
             val page = loaded.value
-            if (page.blogInfo.blogId != blogId || page.blogInfo.title != APP_SYNC_INDEX_TITLE) {
+            if (page.blog.blogId != blogId || page.blog.title != APP_SYNC_INDEX_TITLE) {
                 LoadedIndex.Terminal("Index reader identity does not match")
-            } else when (val validation = indexCodec.validateReaderHtml(page.rootBlog.contentHtml)) {
+            } else when (val validation = indexCodec.validateReaderHtml(page.blog.contentHtml)) {
                 is AppSyncIndexValidation.Valid -> LoadedIndex.Valid(
                     validation.envelope.payload,
                     validation.envelope.fingerprint,

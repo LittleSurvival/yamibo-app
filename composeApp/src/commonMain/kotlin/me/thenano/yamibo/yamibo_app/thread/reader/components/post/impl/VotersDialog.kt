@@ -1,6 +1,5 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 
-import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,29 +34,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.VotersPopoutScreen
+import io.github.littlesurvival.dto.page.VoterPollOption
+import io.github.littlesurvival.dto.page.VotersPage
 import io.github.littlesurvival.dto.value.PollOptionId
+import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.thread.readerText
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
+
+private fun VoterPollOption.displayName() = name.ifBlank { nameHtml.readerText() }
 
 @Composable
 internal fun VotersDialog(
-    onLoad: suspend (PollOptionId?, Int) -> YamiboResult<VotersPopoutScreen>,
+    onLoad: suspend (PollOptionId?, Int) -> YamiboResult<VotersPage>,
     onDismiss: () -> Unit,
 ) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
     var request by remember { mutableStateOf<Pair<PollOptionId?, Int>>(null to 1) }
-    var screen by remember { mutableStateOf<VotersPopoutScreen?>(null) }
+    var screen by remember { mutableStateOf<VotersPage?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectorExpanded by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
 
-    LaunchedEffect(request) {
+    LaunchedEffect(request, retry) {
         loading = true
         error = null
         when (val result = onLoad(request.first, request.second)) {
@@ -82,6 +86,7 @@ internal fun VotersDialog(
             Column(modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 520.dp)) {
                 val current = screen
                 if (current != null) {
+                    val selected = current.pollOptions.firstOrNull { it.id == current.selectedPollOptionId }
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Surface(
                             onClick = { selectorExpanded = true },
@@ -94,7 +99,7 @@ internal fun VotersDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = current.pollOptions.firstOrNull { it.id == current.selectedPollOptionId }?.name.orEmpty(),
+                                    text = selected?.displayName().orEmpty(),
                                     modifier = Modifier.weight(1f),
                                     color = colors.textDark,
                                     maxLines = 1,
@@ -113,9 +118,9 @@ internal fun VotersDialog(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            option.name,
-                                            color = if (option.id == current.selectedPollOptionId) colors.textStrong else colors.textDark,
-                                            fontWeight = if (option.id == current.selectedPollOptionId) FontWeight.Bold else FontWeight.Normal,
+                                            option.displayName(),
+                                            color = if (option == selected) colors.textStrong else colors.textDark,
+                                            fontWeight = if (option == selected) FontWeight.Bold else FontWeight.Normal,
                                         )
                                     },
                                     onClick = {
@@ -134,11 +139,10 @@ internal fun VotersDialog(
                         CircularProgressIndicator(color = colors.brownPrimary)
                     }
 
-                    error != null -> Text(
-                        text = error.orEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    error != null -> {
+                        Text(error.orEmpty(), color = colors.redAccent)
+                        TextButton(onClick = { retry++ }) { Text(i18n("重試"), color = colors.brownPrimary) }
+                    }
 
                     current != null -> {
                         val voters = current.voters
@@ -176,13 +180,10 @@ internal fun VotersDialog(
                             }
                         }
 
-                        current.pageNav?.let { nav ->
-                            YamiboPageNavigation(
-                                pageNav = nav,
-                                currentPage = nav.currentPage ?: request.second,
-                                onPageChange = { page -> request = current.selectedPollOptionId to page },
-                            )
-                        }
+                        YamiboPageNavigation(
+                            pageNav = current.pagination,
+                            onPageChange = { page -> request = current.selectedPollOptionId to page },
+                        )
                     }
                 }
             }

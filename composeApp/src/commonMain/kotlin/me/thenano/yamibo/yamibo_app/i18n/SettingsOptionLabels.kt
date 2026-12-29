@@ -38,10 +38,6 @@ fun FavoriteUpdateInterval.localizedLabel(): String = when (this) {
     else -> requireNotNull(fixedInterval).localizedLabel()
 }
 
-fun SignInMode.localizedLabel(): String = when (this) {
-    SignInMode.SEMI_AUTOMATIC -> i18n("半自動簽到")
-    SignInMode.FULL_MANUAL -> i18n("全手動簽到")
-}
 
 fun ReadingMode.localizedLabel(): String = when (this) {
     ReadingMode.SINGLE_LTR -> i18n("單頁(左至右)")

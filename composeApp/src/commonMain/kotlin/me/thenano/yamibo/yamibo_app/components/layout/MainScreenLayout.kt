@@ -164,7 +164,7 @@ private fun Sidebar(
 private fun AccountShortcut(onClick: () -> Unit) {
     val auth = LocalAuthRepository.current
     val revision by UserStore.accountRevisions.collectAsState()
-    val user = remember(auth, revision) { auth.currentUser() }
+    val user = remember(auth, revision) { auth.currentUser()?.user }
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
@@ -175,7 +175,7 @@ private fun AccountShortcut(onClick: () -> Unit) {
     ) {
         UserAvatar(url = user?.avatarUrl, size = 56)
         Text(
-            text = user?.username ?: i18n("未登入"),
+            text = user?.name ?: i18n("未登入"),
             color = YamiboTheme.colors.textDark,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,

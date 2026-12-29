@@ -30,7 +30,7 @@ internal fun ReaderOverlayMenu(
     onFavorite: () -> Unit,
     onFavoriteLongPress: (() -> Unit)? = null,
     onShare: () -> Unit,
-    onReply: () -> Unit,
+    onReply: (() -> Unit)?,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
     onReaderMode: (() -> Unit)? = null,

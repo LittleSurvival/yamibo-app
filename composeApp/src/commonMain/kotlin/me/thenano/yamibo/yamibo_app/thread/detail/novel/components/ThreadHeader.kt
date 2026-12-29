@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.thread.detail.novel.components
+package me.thenano.yamibo.yamibo_app.thread.detail.novel.components
 
 import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.FavoriteActionButton
@@ -61,11 +63,11 @@ internal fun ThreadHeader(
     val navigator = LocalNavigator.current
     val colors = YamiboTheme.colors
     val thread = threadPage.thread
-    val firstPost = threadPage.posts.firstOrNull { it.floor == 1 } ?: threadPage.posts.firstOrNull()
+    val firstPost = threadPage.posts.firstOrNull { it.isFirst }
     val convertedThreadTitle = rememberConvertedText(thread.title)
 
     val postCover = remember(firstPost) {
-        val attachedImage = firstPost?.images?.firstOrNull()?.url ?: return@remember null
+        val attachedImage = firstPost?.readerImageUrls()?.firstOrNull() ?: return@remember null
         if (
             attachedImage.contains("none.gif") ||
             attachedImage.contains("smiley/") ||
@@ -180,7 +182,9 @@ internal fun ThreadHeader(
                                 fontWeight = FontWeight.Normal,
                                 color = colors.brownPrimary.copy(alpha = 0.8f),
                                 onClick = {
-                                    navigator.navigate(IUserSpaceScreen(firstPost.author.uid, firstPost.author.name))
+                                    if (firstPost.author.uid.value > 0 && firstPost.author.anonymous != true) {
+                                        navigator.navigate(IUserSpaceScreen(firstPost.author.uid, firstPost.author.name))
+                                    }
                                 },
                                 onCopy = {
                                     clipboardManager.setText(AnnotatedString(firstPost.author.name))
@@ -198,7 +202,7 @@ internal fun ThreadHeader(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = i18n("最後更新於 {}", (firstPost.lastEditedTime ?: firstPost.timeCreate).text),
+                            text = i18n("最後更新於 {}", (firstPost.lastEditedTime() ?: firstPost.timeCreate).text),
                             fontSize = 12.sp,
                             color = colors.brownPrimary.copy(alpha = 0.5f)
                         )
@@ -206,7 +210,7 @@ internal fun ThreadHeader(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        thread.totalViews?.let { totalViews ->
+                        thread.viewCount.let { totalViews ->
                             Icon(
                                 imageVector = YamiboIcons.Views,
                                 contentDescription = null,
@@ -221,7 +225,7 @@ internal fun ThreadHeader(
                             )
                             Spacer(Modifier.width(10.dp))
                         }
-                        thread.totalReplies?.let { totalReplies ->
+                        thread.replyCount.let { totalReplies ->
                             Icon(
                                 imageVector = YamiboIcons.Comment,
                                 contentDescription = null,
@@ -244,7 +248,7 @@ internal fun ThreadHeader(
                         color = colors.brownDeep.copy(alpha = 0.12f)
                     ) {
                         Text(
-                            text = "#${rememberConvertedText(thread.forum.name)}",
+                            text = "#${rememberConvertedText(threadPage.forum.name)}",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             fontSize = 11.sp,
                             color = colors.textOnTint

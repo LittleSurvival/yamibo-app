@@ -1,9 +1,7 @@
 ﻿package me.thenano.yamibo.yamibo_app.userspace.blog.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,16 +16,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.model.BlogSummary
 import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.ManageButton
-import me.thenano.yamibo.yamibo_app.components.controls.YamiboSmallActionButton
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.components.user.UserIdentityRow
 
 @Composable
 internal fun BlogCard(
     blog: BlogSummary,
     onClick: () -> Unit,
     onUserClick: (User) -> Unit,
-    onActionClick: (ManageButton) -> Unit,
 ) {
     val colors = YamiboTheme.colors
     Surface(
@@ -38,7 +34,7 @@ internal fun BlogCard(
         onClick = onClick,
     ) {
         Column(Modifier.padding(14.dp)) {
-            UserLine(blog.author, blog.timeInfo.text, onUserClick)
+            UserIdentityRow(user = blog.author, time = blog.timeCreate.text, onUserClick = onUserClick)
             Spacer(Modifier.height(10.dp))
             Text(blog.title, color = colors.textStrong, fontSize = 18.sp)
             Spacer(Modifier.height(6.dp))
@@ -50,20 +46,6 @@ internal fun BlogCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (blog.manageButtons.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    blog.manageButtons.forEach { action ->
-                        YamiboSmallActionButton(
-                            text = action.name,
-                            onClick = { onActionClick(action) },
-                        )
-                    }
-                }
-            }
         }
     }
 }

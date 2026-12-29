@@ -1,13 +1,13 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
 import com.fleeksoft.ksoup.Ksoup
-import io.github.littlesurvival.YamiboRoute
-import io.github.littlesurvival.dto.page.Post
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import io.ktor.http.Url
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 
 /** Incremental, screen-owned index. Each explicit load adds one full-thread page. */
 class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserId) {
@@ -18,8 +18,8 @@ class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserI
 
     fun addPage(page: ThreadPage): Boolean {
         if (!page.isValidThreadPage(tid)) return false
-        val number = page.pageNav?.currentPage ?: 1
-        totalPages = maxOf(totalPages, number, page.pageNav?.totalPages ?: number)
+        val number = page.pagination.page
+        totalPages = maxOf(totalPages, page.pagination.totalPages)
         pages[number] = page.posts.map { post ->
             // Author posts are reference targets. Their outgoing links are never followed.
             if (post.author.uid == authorId || '<' !in post.contentHtml) {
@@ -90,7 +90,7 @@ internal data class ChapterReferences(val posts: Set<PostId>, val ambiguous: Boo
 internal fun explicitChapterReferences(
     html: String,
     tid: ThreadId,
-    forumUrl: String = YamiboRoute.Domain.build(),
+    forumUrl: String = YAMIBO_SITE,
 ): ChapterReferences {
     val document = Ksoup.parseBodyFragment(html)
     val forum = Url(forumUrl)

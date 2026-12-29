@@ -10,3 +10,5 @@ const val IMAGE_ACCEPT = "image/avif,image/webp,image/apng,image/svg+xml,image/*
 expect object HttpClientFactory {
     fun create(defaultHeaders: DefaultRequest.DefaultRequestBuilder.() -> Unit = {}): HttpClient
 }
+
+const val FORUM_MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36"
