@@ -28,7 +28,8 @@ import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 @Composable
 fun CommentRenderer(
     comments: List<PostComment>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMore: (() -> Unit)? = null,
 ) {
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
@@ -54,6 +55,15 @@ fun CommentRenderer(
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
+                if (onMore != null) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        i18n("查看全部"),
+                        color = colors.brownPrimary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clickable(onClick = onMore),
+                    )
+                }
             }
 
             comments.forEachIndexed { index, comment ->

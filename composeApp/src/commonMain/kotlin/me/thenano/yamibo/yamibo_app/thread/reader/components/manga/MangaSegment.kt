@@ -74,13 +74,13 @@ private suspend fun downloadedMangaSegment(
 internal suspend fun loadCatalogMangaSegment(
     tid: ThreadId, author: UserId?, key: DownloadTaskKey, catalogPage: Int, chapters: List<ComicChapter>,
     downloads: DownloadRepository, threads: ThreadRepository, offline: Boolean,
-    allowLegacy: Boolean = true, forceNetwork: Boolean = false,
+    allowLegacy: Boolean = true, forceNetwork: Boolean = false, fromEnd: Boolean = false,
 ): YamiboResult<MangaSegment?> {
     if (!forceNetwork || offline) {
         val local = downloadedMangaSegment(tid, author, key, catalogPage, chapters, downloads, threads, offline, allowLegacy)
         if (local != null || offline) return YamiboResult.Success(local)
     }
-    return threads.fetchChapterImages(tid, author).mapSuccess { images ->
+    return threads.fetchChapterImages(tid, author, reverse = fromEnd).mapSuccess { images ->
         MangaSegment(tid, 1, 1, null, images.map { it.url }, images, images.firstOrNull()?.pid,
             catalogPage, chapters, false)
     }
@@ -106,7 +106,8 @@ internal suspend fun loadMangaSegment(
             else -> null
         }
         val stored = key?.let {
-            val result = loadCatalogMangaSegment(tid, author, it, catalogPage, chapters, downloads, threads, offline)
+            val result = loadCatalogMangaSegment(tid, author, it, catalogPage, chapters, downloads, threads,
+                offline, fromEnd = fromEnd)
             if (result !is YamiboResult.Success) error(errorMessage(result))
             result.value
         }

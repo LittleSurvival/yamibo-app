@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -17,7 +18,11 @@ import io.github.littlesurvival.dto.model.Attachment
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
 @Composable
-fun AttachmentRenderer(attachments: List<Attachment>, modifier: Modifier = Modifier) {
+fun AttachmentRenderer(
+    attachments: List<Attachment>,
+    modifier: Modifier = Modifier,
+    onOpen: ((Attachment) -> Unit)? = null,
+) {
     val colors = YamiboTheme.colors
     if (attachments.isEmpty()) return
 
@@ -37,6 +42,9 @@ fun AttachmentRenderer(attachments: List<Attachment>, modifier: Modifier = Modif
                     .padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.creamSurface)
+                    .clickable(enabled = onOpen != null && attachment.canDownload && attachment.aid.value > 0) {
+                        onOpen?.invoke(attachment)
+                    }
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -67,7 +75,9 @@ fun AttachmentRenderer(attachments: List<Attachment>, modifier: Modifier = Modif
                     )
                 }
                 
-                // You can add a download icon button here later if needed
+                if (onOpen != null && attachment.canDownload && attachment.aid.value > 0) {
+                    Text(i18n("下載"), color = colors.brownPrimary, fontSize = 13.sp)
+                }
             }
         }
     }

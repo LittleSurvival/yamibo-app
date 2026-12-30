@@ -29,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.ProtectedPostImageFetcher
 import me.thenano.yamibo.yamibo_app.util.ArchivedImageFetcher
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -135,7 +136,8 @@ fun HomeScreenContent(
 @OptIn(coil3.annotation.ExperimentalCoilApi::class)
 fun App() {
     val downloads = LocalDownloadRepository.current
-    val imageLoaderFactory = remember(downloads) {
+    val threads = LocalThreadRepository.current
+    val imageLoaderFactory = remember(downloads, threads) {
         { context: PlatformContext ->
             ImageLoader.Builder(context)
                 .memoryCache {
@@ -151,6 +153,7 @@ fun App() {
                         concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() },
                     ))
                     add(ArchivedImageFetcher(downloads))
+                    add(ProtectedPostImageFetcher(threads))
                     add(SvgDecoder.Factory())
                 }
                 .build()

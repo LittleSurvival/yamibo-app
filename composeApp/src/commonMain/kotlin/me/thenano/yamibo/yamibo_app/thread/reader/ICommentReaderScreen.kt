@@ -1,6 +1,8 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -11,6 +13,7 @@ import me.thenano.yamibo.yamibo_app.navigation.RestorableScreenSnapshot
 import me.thenano.yamibo.yamibo_app.navigation.TypedRestorableNavigatableDecoder
 import me.thenano.yamibo.yamibo_app.navigation.decodeRestorePayload
 import me.thenano.yamibo.yamibo_app.navigation.restoreSnapshot
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 
 @Serializable
 private data class CommentReaderRestorePayload(
@@ -46,13 +49,15 @@ class ICommentReaderScreen(
 
     @Composable
     override fun Content() {
-        CommentReaderScreen(
-            tid = tid,
-            postTitle = postTitle,
-            oPostId = oPostId,
-            authorId = authorId,
-            targetCommentPid = targetCommentPid,
-        )
+        key(UserStore.accountRevisions.collectAsState().value) {
+            CommentReaderScreen(
+                tid = tid,
+                postTitle = postTitle,
+                oPostId = oPostId,
+                authorId = authorId,
+                targetCommentPid = targetCommentPid,
+            )
+        }
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<ICommentReaderScreen>(ICommentReaderScreen::class) {

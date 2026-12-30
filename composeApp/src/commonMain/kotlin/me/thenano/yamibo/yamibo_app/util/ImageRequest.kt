@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
+import me.thenano.yamibo.yamibo_app.repository.thread.PROTECTED_READER_IMAGE
 import coil3.SingletonImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.annotation.InternalCoilApi
@@ -67,6 +68,7 @@ internal fun buildImageNetworkHeaders(
 
 internal fun imageSourceForDiagnostics(url: String): String {
     val normalized = normalizeImageUrl(url)
+    if (normalized.startsWith(PROTECTED_READER_IMAGE)) return "protected image"
     if (!normalized.startsWith("data:", ignoreCase = true)) return normalized
 
     val commaIndex = normalized.indexOf(',')
@@ -79,6 +81,7 @@ internal fun imageSourceForDiagnostics(url: String): String {
 
 internal fun imageErrorForDiagnostics(errorMessage: String, url: String): String {
     val normalized = normalizeImageUrl(url)
+    if (normalized.startsWith(PROTECTED_READER_IMAGE)) return errorMessage.replace(normalized, "protected image")
     if (!normalized.startsWith("data:", ignoreCase = true)) return errorMessage
 
     val sourceSummary = imageSourceForDiagnostics(normalized)
@@ -98,6 +101,7 @@ internal fun readerDownloadImageFetcher(context: PlatformContext, cookieProvider
 @OptIn(ExperimentalCoilApi::class, InternalCoilApi::class)
 internal suspend fun readFreshReaderImage(context: PlatformContext, url: String, cookie: String): ByteArray? =
     withContext(Dispatchers.Default) {
+        if (url.startsWith(PROTECTED_READER_IMAGE)) return@withContext null
         val cache = SingletonImageLoader.get(context).diskCache ?: return@withContext null
         cache.openSnapshot(readerImageCacheKey(url, cookie))?.use { snapshot ->
             // A committed Coil snapshot holds the response headers and original body together.
@@ -134,7 +138,7 @@ fun buildImageRequest(
         .httpHeaders(buildImageNetworkHeaders(fullUrl, cookie, referer))
         .crossfade(enableCrossfade)
         .apply {
-            if (retryKey > 0) {
+            if (retryKey > 0 || fullUrl.startsWith(PROTECTED_READER_IMAGE)) {
                 memoryCachePolicy(CachePolicy.DISABLED)
                 diskCachePolicy(CachePolicy.DISABLED)
             }

@@ -65,6 +65,7 @@ import me.thenano.yamibo.yamibo_app.util.imageErrorForDiagnostics
 import me.thenano.yamibo.yamibo_app.util.imageSourceForDiagnostics
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
+import me.thenano.yamibo.yamibo_app.repository.thread.PROTECTED_READER_IMAGE
 import org.jetbrains.compose.resources.painterResource
 import yamibo_app.composeapp.generated.resources.Res
 import yamibo_app.composeapp.generated.resources.image_icon
@@ -226,6 +227,7 @@ fun ImageViewer(
         source
     } ?: return
     val fullUrl = repairedUri ?: localUrl
+    val protectedImage = fullUrl.startsWith(PROTECTED_READER_IMAGE)
 
     val diagnosticUrl = remember(fullUrl) { imageSourceForDiagnostics(fullUrl) }
     DebugRecomposeProbe("ImageViewer", diagnosticUrl)
@@ -280,7 +282,10 @@ fun ImageViewer(
                 size(CoilSize.ORIGINAL)
                 scale(Scale.FIT)
                 maxBitmapSize(CoilSize(3072, 3072))
-                if (retryKey == 0) {
+                if (protectedImage) {
+                    memoryCachePolicy(CachePolicy.DISABLED)
+                    diskCachePolicy(CachePolicy.DISABLED)
+                } else if (retryKey == 0) {
                     memoryCachePolicy(CachePolicy.READ_ONLY)
                 } else {
                     // Bypass the failed entry, but make the new original available when zooming.
@@ -300,7 +305,7 @@ fun ImageViewer(
     val painterState by key(painter) { painter.state.collectAsState() }
     val sharedPainterCache = LocalReaderImagePainterCache.current
     var lastSuccessfulPainter by remember(painterKey) {
-        mutableStateOf(sharedPainterCache?.get(painterKey) ?: ReaderImagePainterMemoryCache[painterKey])
+        mutableStateOf(if (protectedImage) null else sharedPainterCache?.get(painterKey) ?: ReaderImagePainterMemoryCache[painterKey])
     }
     val latestOverlayOpen by rememberUpdatedState(isOverlayOpen)
     val latestOnSingleTap by rememberUpdatedState(onSingleTap)
@@ -418,8 +423,8 @@ fun ImageViewer(
 
                     is AsyncImagePainter.State.Success -> {
                         SideEffect {
-                            lastSuccessfulPainter = state.painter
-                            if (!loadOriginal) {
+                            if (!protectedImage) lastSuccessfulPainter = state.painter
+                            if (!protectedImage && !loadOriginal) {
                                 sharedPainterCache?.put(painterKey, state.painter)
                                 ReaderImagePainterMemoryCache.put(painterKey, state.painter)
                             }
@@ -446,7 +451,7 @@ fun ImageViewer(
                                     } else Modifier
                                 )
                                 .then(
-                                    if (imageZoom != null && state.result.isSampled && state.result.image is BitmapImage) {
+                                    if (!protectedImage && imageZoom != null && state.result.isSampled && state.result.image is BitmapImage) {
                                         rememberOriginalRegion(state.result, fullUrl, contentScale, imageZoom)
                                     } else Modifier
                                 )
@@ -467,8 +472,8 @@ fun ImageViewer(
             ImageContextMenu(
                 visible = enableContextMenu && showMenu,
                 imageUrl = fullUrl,
-                onSetAsCover = onSetCover,
-                onSetAsCatalogCover = onSetCatalogCover,
+                onSetAsCover = onSetCover.takeUnless { protectedImage },
+                onSetAsCatalogCover = onSetCatalogCover.takeUnless { protectedImage },
                 catalogCoverLabel = catalogCoverLabel,
                 onMessage = onImageActionMessage,
                 onDismiss = { showMenu = false }

@@ -2,6 +2,13 @@
 
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import io.github.littlesurvival.dto.query.ContentPage
+import io.github.littlesurvival.dto.query.DebateStand
+import io.github.littlesurvival.dto.query.ThreadOrder
+import io.github.littlesurvival.dto.query.ThreadQuery
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
@@ -36,6 +43,12 @@ private data class ThreadReaderRestorePayload(
     val offlineOnly: Boolean = false,
     val offlinePage: ThreadPageDownloadKey? = null,
     val fromModeSwitch: Boolean = false,
+    val viewOrder: String? = null,
+    val viewPost: Int? = null,
+    val stand: String? = null,
+    val archiveId: Int? = null,
+    val checkRush: Boolean? = null,
+    val contentPart: Int? = null,
 )
 
 /** Navigatable screen for reading a novel thread in continuous mode. */
@@ -60,8 +73,14 @@ class IThreadReaderScreen(
     val offlineOnly: Boolean = false,
     val offlinePage: ThreadPageDownloadKey? = null,
     val fromModeSwitch: Boolean = false,
+    val viewQuery: ThreadQuery? = null,
 ) : RestorableNavigatable {
-    override val id = if (offlineOnly) buildId("download", tid.value, threadType.name, authorId?.value, offlinePage?.stableId) else buildId(
+    init {
+        require(viewQuery == null || !offlineOnly && viewQuery.threadId == tid)
+    }
+
+    override val id = if (viewQuery != null) buildId("view", viewQuery, targetPid?.value)
+    else if (offlineOnly) buildId("download", tid.value, threadType.name, authorId?.value, offlinePage?.stableId) else buildId(
         tid.value,
         threadType.name,
         authorId?.value ?: "all",
@@ -76,8 +95,8 @@ class IThreadReaderScreen(
             tid = tid.value,
             title = title,
             threadTypeName = threadType.name,
-            authorId = authorId?.value,
-            initialPage = initialPage,
+            authorId = (viewQuery?.authorId ?: authorId)?.value,
+            initialPage = viewQuery?.page ?: initialPage,
             targetPid = targetPid?.value,
             catalogCoverTargetTypeName = catalogCoverTargetType?.name,
             catalogCoverTargetId = catalogCoverTargetId,
@@ -91,32 +110,45 @@ class IThreadReaderScreen(
             offlineOnly = offlineOnly,
             offlinePage = offlinePage,
             fromModeSwitch = fromModeSwitch,
+            viewOrder = viewQuery?.let { it.orderType ?: if (it.reverse) ThreadOrder.Descending else ThreadOrder.Ascending }?.name,
+            viewPost = viewQuery?.postId?.value,
+            stand = viewQuery?.stand?.name,
+            archiveId = viewQuery?.archiveId,
+            checkRush = viewQuery?.checkRush,
+            contentPart = when (val part = viewQuery?.contentPage) {
+                is ContentPage.Part -> part.number
+                ContentPage.All -> -1
+                null -> null
+            },
         ),
     )
 
     @Composable
     override fun Content() {
-        ThreadReaderScreen(
-            tid = tid,
-            title = title,
-            threadType = threadType,
-            authorId = authorId,
-            initialPage = initialPage,
-            targetPid = targetPid,
-            catalogCoverTargetType = catalogCoverTargetType,
-            catalogCoverTargetId = catalogCoverTargetId,
-            catalogTagId = catalogTagId,
-            catalogTagName = catalogTagName,
-            catalogTagPage = catalogTagPage,
-            catalogRssSubscriptionId = catalogRssSubscriptionId,
-            catalogRssTitle = catalogRssTitle,
-            catalogRssQuery = catalogRssQuery,
-            catalogRssPage = catalogRssPage,
-            openingImage = openingImage,
-            offlineOnly = offlineOnly,
-            offlinePage = offlinePage,
-            modeSwitchRequest = this.takeIf { fromModeSwitch },
-        )
+        key(UserStore.accountRevisions.collectAsState().value) {
+            ThreadReaderScreen(
+                tid = tid,
+                title = title,
+                threadType = threadType,
+                authorId = viewQuery?.authorId ?: authorId,
+                initialPage = viewQuery?.page ?: initialPage,
+                targetPid = targetPid,
+                catalogCoverTargetType = catalogCoverTargetType,
+                catalogCoverTargetId = catalogCoverTargetId,
+                catalogTagId = catalogTagId,
+                catalogTagName = catalogTagName,
+                catalogTagPage = catalogTagPage,
+                catalogRssSubscriptionId = catalogRssSubscriptionId,
+                catalogRssTitle = catalogRssTitle,
+                catalogRssQuery = catalogRssQuery,
+                catalogRssPage = catalogRssPage,
+                openingImage = openingImage,
+                offlineOnly = offlineOnly,
+                offlinePage = offlinePage,
+                modeSwitchRequest = this.takeIf { fromModeSwitch },
+                viewQuery = viewQuery,
+            )
+        }
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IThreadReaderScreen>(IThreadReaderScreen::class) {
@@ -142,6 +174,17 @@ class IThreadReaderScreen(
                 offlineOnly = data.offlineOnly,
                 offlinePage = data.offlinePage,
                 fromModeSwitch = data.fromModeSwitch,
+                viewQuery = data.viewOrder?.let { order ->
+                    ThreadQuery(
+                        ThreadId(data.tid), data.initialPage, data.authorId?.let(::UserId),
+                        postId = data.viewPost?.let(::PostId),
+                        stand = data.stand?.let(DebateStand::valueOf),
+                        archiveId = data.archiveId,
+                        checkRush = data.checkRush,
+                        contentPage = data.contentPart?.let { if (it == -1) ContentPage.All else ContentPage.Part(it) },
+                        orderType = ThreadOrder.valueOf(order),
+                    )
+                },
             )
         }
     }
