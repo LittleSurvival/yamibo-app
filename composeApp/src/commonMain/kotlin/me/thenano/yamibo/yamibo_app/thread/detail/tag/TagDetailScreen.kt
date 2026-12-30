@@ -19,7 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
+import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.*
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
@@ -408,10 +410,9 @@ internal fun TagDetailScreen(
     Scaffold(
         containerColor = colors.creamBackground,
         topBar = {
-            CatalogDetailTopBar(
-                title = currentTagName,
-                onBack = { navigator.pop() }
-            )
+            YamiboTopBar(title = currentTagName, titleFontSize = 18, onBack = { navigator.pop() }) {
+                YamiboActionChip(i18n("標籤總覽"), { navigator.navigate(ITagBrowseScreen(tagId)) }, selected = true)
+            }
         }
     ) { paddingValues ->
         Box(

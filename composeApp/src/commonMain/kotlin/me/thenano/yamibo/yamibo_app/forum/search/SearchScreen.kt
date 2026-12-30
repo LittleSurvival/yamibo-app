@@ -47,6 +47,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.*
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
@@ -61,6 +62,7 @@ import me.thenano.yamibo.yamibo_app.navigation.ScreenId
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
+import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagBrowseScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.util.state
@@ -89,7 +91,7 @@ private data class SavedRssFavorite(
 )
 
 @Composable
-fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
+fun SearchScreen(fid: ForumId?, screenId: ScreenId, initialQuery: String = "") {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val forumRepository = LocalForumRepository.current
@@ -115,7 +117,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
         }
     }
 
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var state by remember { mutableStateOf<SearchState>(SearchState.Idle) }
     var currentPage by remember { mutableIntStateOf(1) }
     var currentSearchId by remember { mutableStateOf<SearchId?>(null) }
@@ -374,7 +376,10 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
                 label = "search_screen_content",
             ) { currentState ->
                 when (currentState) {
-                    is SearchState.Idle -> SearchIdleContent()
+                    is SearchState.Idle -> SearchIdleContent {
+                        dismissKeyboard()
+                        navigator.navigate(ITagBrowseScreen(searchHint = query.trim()))
+                    }
                     is SearchState.Loading -> SearchLoadingContent()
                     is SearchState.Error -> SearchErrorContent(currentState.message)
                     is SearchState.Success -> SearchResultContent(
@@ -452,7 +457,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId) {
 }
 
 @Composable
-private fun SearchIdleContent() {
+private fun SearchIdleContent(onTags: () -> Unit) {
     val colors = YamiboTheme.colors
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -464,6 +469,8 @@ private fun SearchIdleContent() {
             )
             Spacer(Modifier.size(12.dp))
             Text(i18n("輸入關鍵字或帖子連結"), color = colors.brownPrimary.copy(alpha = 0.6f), fontSize = 15.sp)
+            Spacer(Modifier.size(16.dp))
+            YamiboActionChip(i18n("瀏覽與搜尋標籤"), onTags)
         }
     }
 }

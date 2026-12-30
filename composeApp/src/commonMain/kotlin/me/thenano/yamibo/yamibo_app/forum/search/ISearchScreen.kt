@@ -9,7 +9,7 @@ import me.thenano.yamibo.yamibo_app.navigation.*
 private data class SearchScreenRestorePayload(val fid: Int?)
 
 @RestorableScreenEntry
-class ISearchScreen(private val fid: ForumId? = null) : RestorableNavigatable {
+class ISearchScreen(private val fid: ForumId? = null, private val initialQuery: String = "") : RestorableNavigatable {
     override val id = buildId(fid?.value ?: "all")
     override val restoreDecoder = Decoder
 
@@ -20,7 +20,7 @@ class ISearchScreen(private val fid: ForumId? = null) : RestorableNavigatable {
 
     @Composable
     override fun Content() {
-        SearchScreen(fid = fid, screenId = id)
+        SearchScreen(fid = fid, screenId = id, initialQuery = initialQuery)
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<ISearchScreen>(ISearchScreen::class) {
