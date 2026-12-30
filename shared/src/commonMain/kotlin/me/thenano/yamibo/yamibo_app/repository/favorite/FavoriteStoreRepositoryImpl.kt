@@ -1,16 +1,16 @@
-﻿package me.thenano.yamibo.yamibo_app.repository.favorite
+package me.thenano.yamibo.yamibo_app.repository.favorite
 
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.Companion.DEFAULT_CATEGORY_NAME
+import me.thenano.yamibo.yamibo_app.repository.shelf.DEFAULT_SHELF_ID
+import me.thenano.yamibo.yamibo_app.repository.shelf.ShelfAccounts
+import me.thenano.yamibo.yamibo_app.repository.shelf.ensureShelfDefault
+import me.thenano.yamibo.yamibo_app.repository.shelf.newShelfId
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategory
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategoryContent
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategoryDeletePreview
@@ -23,22 +23,14 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.repository.contentcover.normalizeCoverUrl
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncIdentityGenerator
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncMutationRecorder
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncEntityId
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
-import me.thenano.yamibo.yamibo_app.store.appsync.LocalSyncOperationDraft
 import me.thenano.yamibo.yamibo_app.LocalFavoriteCategory
 import me.thenano.yamibo.yamibo_app.LocalFavoriteCollection
 import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
 
-class FavoriteStoreRepositoryImpl internal constructor(
+class FavoriteStoreRepositoryImpl(
     private val db: Database,
-    private val mutationRecorder: AppSyncMutationRecorder? = null,
 ) : FavoriteStoreRepository {
-    private val favoriteItemRevisionState = MutableStateFlow(0L)
-    override val favoriteItemRevision: StateFlow<Long> = favoriteItemRevisionState.asStateFlow()
+    override val favoriteItemRevision: StateFlow<Long> = ShelfAccounts.changes
     private val categoryQueries = db.localFavoriteCategoryQueries
     private val collectionQueries = db.localFavoriteCollectionQueries
     private val itemQueries = db.localFavoriteItemQueries
@@ -49,14 +41,12 @@ class FavoriteStoreRepositoryImpl internal constructor(
     private val rssResultQueries = db.rssSearchSubscriptionResultQueries
 
     override suspend fun ensureDefaults() {
-        if (categoryQueries.getDefaultByName(DEFAULT_CATEGORY_NAME).executeAsOneOrNull() == null) {
-            createCategory(DEFAULT_CATEGORY_NAME)
-        }
+        db.transaction { db.ensureShelfDefault() }
     }
 
     override suspend fun getDefaultCategory(): FavoriteCategory {
         ensureDefaults()
-        return categoryQueries.getDefaultByName(DEFAULT_CATEGORY_NAME).executeAsOne().toModel()
+        return categoryQueries.getBySyncId(DEFAULT_SHELF_ID).executeAsOne().toModel()
     }
 
     override suspend fun getCategories(): List<FavoriteCategory> {
@@ -107,6 +97,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 createdAt,
                 lastFavoriteStatusUpdateAt,
                 lastUpdatedTime,
+                _,
+                shelfId,
             ->
             collectionId to FavoriteItem(
                 id = id,
@@ -120,6 +112,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 authorId = authorId.takeIf { it != 0L }?.toInt()?.let(::UserId),
                 createdAt = createdAt,
                 lastFavoriteStatusUpdateAt = lastFavoriteStatusUpdateAt,
+                hasShelfCover = shelfId != null && (targetType == "ThreadNormal" || targetType == "ThreadNovel"),
             )
         }.executeAsList().groupBy({ it.first }, { it.second })
         return collections.map { collection ->
@@ -182,10 +175,10 @@ class FavoriteStoreRepositoryImpl internal constructor(
     }
 
     override suspend fun createCategory(name: String): FavoriteCategory {
-        val normalizedName = validateFavoriteName(name = name)
+        val normalizedName = validateCategoryName(name)
         val now = currentTimeMillis()
         val nextOrder = (categoryQueries.getMaxSortOrder().executeAsOneOrNull()?.MAX ?: -1L) + 1L
-        return mutateSyncable {
+        return mutateShelf {
             categoryQueries.insertCategory(
                 name = normalizedName,
                 sortOrder = nextOrder,
@@ -193,7 +186,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 updatedAt = now
             )
             categoryQueries.getFirstByName(normalizedName).executeAsOne().also {
-                categoryQueries.setSyncId(SyncIdentityGenerator.stableEntityId().value, it.id)
+                categoryQueries.setSyncId(newShelfId(), it.id)
             }.let {
                 categoryQueries.getById(it.id).executeAsOne().toModel()
             }
@@ -202,8 +195,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
 
     override suspend fun updateCategory(categoryId: Long, name: String) {
         if (isDefaultCategory(categoryId)) return
-        val normalizedName = validateFavoriteName(name = name, excludeCategoryId = categoryId)
-        mutateSyncable {
+        val normalizedName = validateCategoryName(name, categoryId)
+        mutateShelf {
             categoryQueries.updateCategoryName(normalizedName, currentTimeMillis(), categoryId)
         }
     }
@@ -222,7 +215,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
             collectionCount = collections.size,
             collectionItemCount = collectionItemIds.distinct().size,
             totalDistinctItemCount = (directItemIds + collectionItemIds).distinct().size,
-            isDefaultCategory = category.name == DEFAULT_CATEGORY_NAME,
+            isDefaultCategory = category.syncId == DEFAULT_SHELF_ID,
         )
     }
 
@@ -243,7 +236,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
                     }
             ).distinct()
 
-        mutateSyncable {
+        mutateShelf {
             itemCategoryCrossRefQueries.deleteByCategoryId(categoryId)
             collectionIds.forEach { collectionId ->
                 crossRefQueries.deleteByCollectionId(collectionId)
@@ -270,7 +263,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val targetIndex = if (moveUp) index - 1 else index + 1
         if (targetIndex !in categories.indices) return
 
-        mutateSyncable {
+        mutateShelf {
             swapCategoryOrder(categories[index], categories[targetIndex])
         }
     }
@@ -286,7 +279,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val moved = categories.removeAt(currentIndex)
         categories.add(clampedTargetIndex, moved)
         val now = currentTimeMillis()
-        mutateSyncable {
+        mutateShelf {
             categories.forEachIndexed { index, category ->
                 categoryQueries.updateCategoryOrder(index.toLong(), now, category.id)
             }
@@ -301,7 +294,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val normalizedName = validateFavoriteName(name = name)
         val now = currentTimeMillis()
         val nextOrder = (collectionQueries.getMaxSortOrderByCategoryId(categoryId).executeAsOneOrNull()?.MAX ?: -1L) + 1L
-        return mutateSyncable {
+        return mutateShelf {
+            checkNotNull(categoryQueries.getById(categoryId).executeAsOneOrNull())
             collectionQueries.insertCollection(
                 categoryId = categoryId,
                 name = normalizedName,
@@ -311,7 +305,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 updatedAt = now
             )
             collectionQueries.getLatestByCategoryId(categoryId).executeAsOne().also {
-                collectionQueries.setSyncId(SyncIdentityGenerator.stableEntityId().value, it.id)
+                collectionQueries.setSyncId(newShelfId(), it.id)
             }.let {
                 collectionQueries.getById(it.id).executeAsOne().toModel()
             }
@@ -320,7 +314,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
 
     override suspend fun updateCollection(collectionId: Long, name: String, colorKey: String) {
         val normalizedName = validateFavoriteName(name = name, excludeCollectionId = collectionId)
-        mutateSyncable {
+        mutateShelf {
             collectionQueries.updateCollection(
                 name = normalizedName,
                 colorKey = colorKey,
@@ -332,7 +326,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
 
     override suspend fun deleteCollection(collectionId: Long) {
         val impactedItemIds = crossRefQueries.getItemIdsByCollectionId(collectionId).executeAsList()
-        mutateSyncable {
+        mutateShelf {
             crossRefQueries.deleteByCollectionId(collectionId)
             collectionQueries.deleteById(collectionId)
             cleanupOrphanItems(impactedItemIds)
@@ -348,7 +342,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val targetIndex = if (moveUp) index - 1 else index + 1
         if (targetIndex !in collections.indices) return
 
-        mutateSyncable {
+        mutateShelf {
             swapCollectionOrder(collections[index], collections[targetIndex])
         }
     }
@@ -365,7 +359,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val moved = collections.removeAt(currentIndex)
         collections.add(clampedTargetIndex, moved)
         val now = currentTimeMillis()
-        mutateSyncable {
+        mutateShelf {
             collections.forEachIndexed { index, item ->
                 collectionQueries.updateCollectionOrder(index.toLong(), now, item.id)
             }
@@ -383,7 +377,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         collectionIds: List<Long>
     ) {
         ensureDefaults()
-        mutateSyncable {
+        mutateShelf {
             addThreadFavorite(
                 targetType = FavoriteTargetType.ThreadNormal,
                 tid = tid,
@@ -397,7 +391,6 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 collectionIds = collectionIds
             )
         }
-        notifyFavoriteItemsChanged()
     }
 
     override suspend fun addNovelThreadFavorite(
@@ -412,7 +405,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         collectionIds: List<Long>
     ) {
         ensureDefaults()
-        mutateSyncable {
+        mutateShelf {
             addThreadFavorite(
                 targetType = FavoriteTargetType.ThreadNovel,
                 tid = tid,
@@ -426,7 +419,6 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 collectionIds = collectionIds
             )
         }
-        notifyFavoriteItemsChanged()
     }
 
     override suspend fun addTagMangaFavorite(
@@ -437,7 +429,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         collectionIds: List<Long>
     ) {
         ensureDefaults()
-        mutateSyncable {
+        mutateShelf {
             val now = currentTimeMillis()
             val normalizedCollections = collectionIds.distinct()
             val normalizedCategories = normalizeCategoryIds(categoryIds, normalizedCollections)
@@ -485,7 +477,6 @@ class FavoriteStoreRepositoryImpl internal constructor(
             mergeCategories(itemId, normalizedCategories)
             mergeCollections(itemId, normalizedCollections)
         }
-        notifyFavoriteItemsChanged()
     }
 
     override suspend fun addRssSearchFavorite(
@@ -497,7 +488,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         collectionIds: List<Long>,
     ) {
         ensureDefaults()
-        mutateSyncable {
+        mutateShelf {
             addCatalogLikeFavorite(
                 targetType = FavoriteTargetType.RssSearch,
                 targetId = subscriptionId,
@@ -508,7 +499,6 @@ class FavoriteStoreRepositoryImpl internal constructor(
                 collectionIds = collectionIds,
             )
         }
-        notifyFavoriteItemsChanged()
     }
 
     override suspend fun isThreadFavorited(
@@ -557,7 +547,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val normalizedCollections = collectionIds.distinct().toSet()
         val now = currentTimeMillis()
 
-        mutateSyncable {
+        mutateShelf {
             replaceItemLocations(itemId, normalizedCategories, normalizedCollections, now)
             cleanupOrphanItems(listOf(itemId))
         }
@@ -573,7 +563,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val normalizedCollections = collectionIds.distinct().toSet()
         val now = currentTimeMillis()
 
-        mutateSyncable {
+        mutateShelf {
             itemIds.forEach { itemId ->
                 replaceItemLocations(itemId, normalizedCategories, normalizedCollections, now)
             }
@@ -591,7 +581,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val normalizedCollections = collectionIds.distinct().toSet()
         val now = currentTimeMillis()
 
-        mutateSyncable {
+        mutateShelf {
             itemIds.forEach { itemId ->
                 appendItemLocations(itemId, normalizedCategories, normalizedCollections, now)
             }
@@ -609,7 +599,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
     override suspend fun removeItemsFromCategory(itemIds: Set<Long>, categoryId: Long) {
         if (itemIds.isEmpty()) return
         val now = currentTimeMillis()
-        mutateSyncable {
+        mutateShelf {
             itemIds.forEach { itemId ->
                 itemCategoryCrossRefQueries.deleteByItemIdAndCategoryId(itemId, categoryId)
                 itemQueries.markFavoriteStatusUpdated(now, itemId)
@@ -621,7 +611,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
     override suspend fun removeItemsFromCollections(itemIds: Set<Long>, collectionIds: Set<Long>) {
         if (itemIds.isEmpty() || collectionIds.isEmpty()) return
         val now = currentTimeMillis()
-        mutateSyncable {
+        mutateShelf {
             itemIds.forEach { itemId ->
                 collectionIds.forEach { collectionId ->
                     crossRefQueries.deleteByItemIdAndCollectionId(itemId, collectionId)
@@ -635,18 +625,13 @@ class FavoriteStoreRepositoryImpl internal constructor(
     override suspend fun deleteFavoriteItems(itemIds: Set<Long>) {
         if (itemIds.isEmpty()) return
 
-        mutateSyncable {
+        mutateShelf {
             itemIds.forEach { itemId ->
                 itemCategoryCrossRefQueries.deleteByItemId(itemId)
                 crossRefQueries.deleteByItemId(itemId)
                 deleteFavoriteItemById(itemId)
             }
         }
-        notifyFavoriteItemsChanged()
-    }
-
-    private fun notifyFavoriteItemsChanged() {
-        favoriteItemRevisionState.update { it + 1L }
     }
 
     private fun addThreadFavorite(
@@ -664,6 +649,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
         val now = currentTimeMillis()
         val normalizedCollections = collectionIds.distinct()
         val normalizedCategories = normalizeCategoryIds(categoryIds, normalizedCollections)
+        check(normalizedCategories.all { categoryQueries.getById(it).executeAsOneOrNull() != null })
+        check(normalizedCollections.all { collectionQueries.getById(it).executeAsOneOrNull() != null })
         val storedAuthorId = authorId?.value?.toLong() ?: 0L
         val existing = itemQueries.findByTarget(
             targetType = targetType.name,
@@ -788,7 +775,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
     ): List<Long> {
         if (categoryIds.isNotEmpty()) return categoryIds.distinct()
         if (collectionIds.isNotEmpty()) return emptyList()
-        return listOf(categoryQueries.getFirstCategory().executeAsOne().id)
+        return listOf(categoryQueries.getBySyncId(DEFAULT_SHELF_ID).executeAsOne().id)
     }
 
     private fun mergeCategories(itemId: Long, targetCategoryIds: List<Long>) {
@@ -892,11 +879,19 @@ class FavoriteStoreRepositoryImpl internal constructor(
 
     private fun deleteFavoriteItemById(itemId: Long) {
         val item = itemQueries.getById(itemId).executeAsOneOrNull()
-        if (item?.targetType == FavoriteTargetType.RssSearch.name) {
+        if (item?.targetType == FavoriteTargetType.RssSearch.name &&
+            !db.shelfQueries.hasOtherSubscriptionOwner(item.targetId).executeAsOne()
+        ) {
             rssResultQueries.deleteBySubscription(item.targetId)
             rssSubscriptionQueries.deleteById(item.targetId)
         }
         itemQueries.deleteById(itemId)
+    }
+
+    private suspend fun validateCategoryName(name: String, categoryId: Long? = null): String {
+        val normalized = validateFavoriteName(name, excludeCategoryId = categoryId)
+        require(normalized.count { !it.isLowSurrogate() } <= 25) { i18n("類別名稱最多 25 個字") }
+        return normalized
     }
 
     private suspend fun validateFavoriteName(
@@ -906,6 +901,9 @@ class FavoriteStoreRepositoryImpl internal constructor(
     ): String {
         val normalizedName = name.trim()
         require(normalizedName.isNotBlank()) { i18n("名稱不能為空白") }
+
+        if (excludeCategoryId != null && categoryQueries.getById(excludeCategoryId).executeAsOneOrNull()?.name == normalizedName) return normalizedName
+        if (excludeCollectionId != null && collectionQueries.getById(excludeCollectionId).executeAsOneOrNull()?.name == normalizedName) return normalizedName
 
         val targetKey = normalizedName.lowercase()
         val categoryConflict = getCategories().firstOrNull {
@@ -926,7 +924,7 @@ class FavoriteStoreRepositoryImpl internal constructor(
     }
 
     private fun isDefaultCategory(categoryId: Long): Boolean {
-        return categoryQueries.getById(categoryId).executeAsOneOrNull()?.name == DEFAULT_CATEGORY_NAME
+        return categoryQueries.getById(categoryId).executeAsOneOrNull()?.syncId == DEFAULT_SHELF_ID
     }
 
     private fun upsertCanonicalCover(
@@ -965,169 +963,11 @@ class FavoriteStoreRepositoryImpl internal constructor(
         collectionQueries.updateCollectionOrder(first.sortOrder, now, second.id)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun <T> mutateSyncable(mutation: () -> T): T {
-        val recorder = mutationRecorder ?: return db.transactionWithResult { mutation() }
-        var completed = false
-        var result: Any? = null
-        recorder.recordCommand {
-            val before = captureSyncProjection()
-            result = mutation()
-            completed = true
-            val after = captureSyncProjection()
-            projectionDiff(before, after)
-        }
-        check(completed) { "Favorite mutation did not complete" }
-        return result as T
-    }
-
-    private fun captureSyncProjection(): Map<ProjectedEntityKey, ProjectedEntity> {
-        val categories = categoryQueries.getAll().executeAsList()
-        val categorySyncIds = categories.mapNotNull { category ->
-            category.syncId?.let { category.id to it }
-        }.toMap()
-        val collections = collectionQueries.getAll().executeAsList()
-        val collectionSyncIds = collections.mapNotNull { collection ->
-            collection.syncId?.let { collection.id to it }
-        }.toMap()
-        val items = itemQueries.getAll().executeAsList()
-        val itemKeys = items.associate { item ->
-            item.id to favoriteItemEntityId(item.targetType, item.targetId, item.authorId)
-        }
-        val result = linkedMapOf<ProjectedEntityKey, ProjectedEntity>()
-
-        categories.forEach { category ->
-            val syncId = category.syncId ?: return@forEach
-            result.putEntity(
-                domain = "favorite.category",
-                entityId = syncId,
-                fields = mapOf(
-                    "name" to category.name,
-                    "sortOrder" to category.sortOrder.toString(),
-                    "createdAt" to category.createdAt.toString(),
-                    "updatedAt" to category.updatedAt.toString(),
-                ),
-            )
-        }
-        collections.forEach { collection ->
-            val syncId = collection.syncId ?: return@forEach
-            val categorySyncId = categorySyncIds[collection.categoryId] ?: return@forEach
-            result.putEntity(
-                domain = "favorite.collection",
-                entityId = syncId,
-                fields = mapOf(
-                    "categorySyncId" to categorySyncId,
-                    "name" to collection.name,
-                    "colorKey" to collection.colorKey,
-                    "sortOrder" to collection.sortOrder.toString(),
-                    "createdAt" to collection.createdAt.toString(),
-                    "updatedAt" to collection.updatedAt.toString(),
-                ),
-            )
-        }
-        items.forEach { item ->
-            result.putEntity(
-                domain = "favorite.item",
-                entityId = favoriteItemEntityId(item.targetType, item.targetId, item.authorId),
-                fields = mapOf(
-                    "targetType" to item.targetType,
-                    "targetId" to item.targetId.toString(),
-                    "authorId" to item.authorId.toString(),
-                    "title" to item.title,
-                    "coverUrl" to item.coverUrl,
-                    "lastUpdatedTime" to item.lastUpdatedTime?.toString(),
-                    "forumId" to item.forumId?.toString(),
-                    "forumName" to item.forumName,
-                    "createdAt" to item.createdAt.toString(),
-                    "lastFavoriteStatusUpdateAt" to item.lastFavoriteStatusUpdateAt.toString(),
-                ),
-            )
-        }
-        itemCategoryCrossRefQueries.getAll().executeAsList().forEach { relation ->
-            val itemKey = itemKeys[relation.itemId] ?: return@forEach
-            val categorySyncId = categorySyncIds[relation.categoryId] ?: return@forEach
-            result.putEntity(
-                domain = "favorite.item-category",
-                entityId = "$itemKey|$categorySyncId",
-                fields = itemIdentityFields(itemKey) + mapOf(
-                    "categorySyncId" to categorySyncId,
-                    "createdAt" to relation.createdAt.toString(),
-                ),
-                relation = true,
-            )
-        }
-        crossRefQueries.getAll().executeAsList().forEach { relation ->
-            val itemKey = itemKeys[relation.itemId] ?: return@forEach
-            val collectionSyncId = collectionSyncIds[relation.collectionId] ?: return@forEach
-            result.putEntity(
-                domain = "favorite.item-collection",
-                entityId = "$itemKey|$collectionSyncId",
-                fields = itemIdentityFields(itemKey) + mapOf(
-                    "collectionSyncId" to collectionSyncId,
-                    "createdAt" to relation.createdAt.toString(),
-                ),
-                relation = true,
-            )
-        }
-        return result
-    }
-
-    private fun projectionDiff(
-        before: Map<ProjectedEntityKey, ProjectedEntity>,
-        after: Map<ProjectedEntityKey, ProjectedEntity>,
-    ): List<LocalSyncOperationDraft> {
-        val keys = (before.keys + after.keys).sortedWith(
-            compareBy<ProjectedEntityKey>({ FAVORITE_DOMAIN_ORDER[it.domain] ?: Int.MAX_VALUE }, { it.entityId }),
-        )
-        return keys.mapNotNull { key ->
-            val old = before[key]
-            val new = after[key]
-            when {
-                old == null && new != null -> new.toDraft(
-                    if (new.relation) SyncOperationKind.RelationAdd else SyncOperationKind.Put,
-                )
-                old != null && new == null -> old.toDraft(
-                    if (old.relation) SyncOperationKind.RelationRemove else SyncOperationKind.Delete,
-                )
-                old != null && new != null && old.fields != new.fields -> {
-                    if (new.relation) null else {
-                        val changedFields = new.fields.filter { (field, value) -> old.fields[field] != value }
-                        new.copy(fields = changedFields).toDraft(SyncOperationKind.Patch)
-                    }
-                }
-                else -> null
-            }
-        }
-    }
-
-    private fun MutableMap<ProjectedEntityKey, ProjectedEntity>.putEntity(
-        domain: String,
-        entityId: String,
-        fields: Map<String, String?>,
-        relation: Boolean = false,
-    ) {
-        val key = ProjectedEntityKey(domain, entityId)
-        put(key, ProjectedEntity(key, fields, relation))
-    }
-
-    private fun ProjectedEntity.toDraft(kind: SyncOperationKind) = LocalSyncOperationDraft(
-        domainId = SyncDomainId(key.domain),
-        entityId = SyncEntityId(key.entityId),
-        kind = kind,
-        fields = fields,
-    )
-
-    private fun favoriteItemEntityId(targetType: String, targetId: Long, authorId: Long): String =
-        "$targetType|$targetId|$authorId"
-
-    private fun itemIdentityFields(itemKey: String): Map<String, String?> {
-        val parts = itemKey.split('|')
-        require(parts.size == 3) { "Invalid favorite item key" }
-        return mapOf(
-            "targetType" to parts[0],
-            "targetId" to parts[1],
-            "authorId" to parts[2],
-        )
+    private fun <T> mutateShelf(mutation: () -> T): T = db.transactionWithResult {
+        val result = mutation()
+        db.shelfQueries.markDirty()
+        afterCommit { ShelfAccounts.edited() }
+        result
     }
 
     private fun LocalFavoriteCategory.toModel(): FavoriteCategory {
@@ -1136,7 +976,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
             name = name,
             sortOrder = sortOrder,
             createdAt = createdAt,
-            updatedAt = updatedAt
+            updatedAt = updatedAt,
+            isDefault = syncId == DEFAULT_SHELF_ID,
         )
     }
 
@@ -1164,28 +1005,8 @@ class FavoriteStoreRepositoryImpl internal constructor(
             forumName = forumName,
             authorId = authorId.takeIf { it != 0L }?.toInt()?.let(::UserId),
             createdAt = createdAt,
-            lastFavoriteStatusUpdateAt = lastFavoriteStatusUpdateAt
-        )
-    }
-
-    private data class ProjectedEntityKey(
-        val domain: String,
-        val entityId: String,
-    )
-
-    private data class ProjectedEntity(
-        val key: ProjectedEntityKey,
-        val fields: Map<String, String?>,
-        val relation: Boolean,
-    )
-
-    private companion object {
-        val FAVORITE_DOMAIN_ORDER = mapOf(
-            "favorite.category" to 10,
-            "favorite.collection" to 20,
-            "favorite.item" to 30,
-            "favorite.item-category" to 40,
-            "favorite.item-collection" to 50,
+            lastFavoriteStatusUpdateAt = lastFavoriteStatusUpdateAt,
+            hasShelfCover = shelfId != null && (targetType == "ThreadNormal" || targetType == "ThreadNovel"),
         )
     }
 }

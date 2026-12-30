@@ -1,0 +1,47 @@
+-- Retire the forum journal and the old website importer. Keep local data and shelf checkpoints.
+DROP TABLE AppSyncCleanupObservation;
+DROP TABLE AppSyncRecoverySegmentWrite;
+DROP TABLE AppSyncRecoveryShadowOperation;
+DROP TABLE AppSyncRecoverySession;
+DROP TABLE AppSyncBootstrapRollback;
+DROP TABLE AppSyncJournalRetirementIntent;
+DROP TABLE AppSyncReplicaObservation;
+DROP TABLE AppSyncRemoteClassLink;
+DROP TABLE AppSyncKnownSettingKey;
+DROP TABLE AppSyncSettingValue;
+DROP TABLE AppSyncResolvedEntity;
+DROP TABLE AppSyncRemoteBlog;
+DROP TABLE AppSyncReliabilityRun;
+DROP TABLE AppSyncBulkDeleteAuthorization;
+DROP TABLE AppSyncCheckpointAcknowledgement;
+DROP TABLE AppSyncCheckpoint;
+DROP TABLE AppSyncRunLease;
+DROP TABLE AppSyncQuarantine;
+DROP TABLE AppSyncConflictHistory;
+DROP TABLE AppSyncCausalWatermark;
+DROP TABLE AppSyncAppliedOperation;
+DROP TABLE AppSyncOutbox;
+DROP TABLE AppSyncInstallation;
+DROP TABLE FavoriteSyncRemoteThread;
+DROP TABLE FavoriteSyncTask;
+
+-- Keep local filter choices without references to retired journal operations.
+CREATE TABLE LocalFavoriteUpdateFidChoice (
+    fid INTEGER NOT NULL PRIMARY KEY,
+    enabled INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+INSERT INTO LocalFavoriteUpdateFidChoice(fid, enabled, updatedAt)
+SELECT fid, enabled, updatedAt FROM FavoriteUpdateFidChoice;
+DROP TABLE FavoriteUpdateFidChoice;
+ALTER TABLE LocalFavoriteUpdateFidChoice RENAME TO FavoriteUpdateFidChoice;
+
+CREATE TABLE LocalFavoriteUpdateCategoryChoice (
+    categorySyncId TEXT NOT NULL PRIMARY KEY,
+    enabled INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+INSERT INTO LocalFavoriteUpdateCategoryChoice(categorySyncId, enabled, updatedAt)
+SELECT categorySyncId, enabled, updatedAt FROM FavoriteUpdateCategoryChoice;
+DROP TABLE FavoriteUpdateCategoryChoice;
+ALTER TABLE LocalFavoriteUpdateCategoryChoice RENAME TO FavoriteUpdateCategoryChoice;

@@ -17,6 +17,13 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        // Only this pre-release SDK and its platform artifacts come from Maven Local.
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter {
+                includeVersionByRegex("io[.]github[.]littlesurvival", "yamibo-api(-.*)?", "1[.]1[.]27-app-favorites-local")
+            }
+        }
         google {
             mavenContent {
                 includeGroupAndSubgroups("androidx")

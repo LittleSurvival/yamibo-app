@@ -54,7 +54,6 @@ internal fun TagDetailScreen(
     val threadOpener = rememberForumThreadOpener()
     val tagRepository = LocalTagRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val detailNoteRepository = LocalDetailNoteRepository.current
     val bookMarkRepository = LocalBookMarkRepository.current
     val chapterStateRepository = LocalChapterStateRepository.current
@@ -253,7 +252,7 @@ internal fun TagDetailScreen(
                 if (selection.paths.size > 1) {
                     showFavoriteMultiPathDialog = true
                 } else {
-                    withContext(Dispatchers.Default) { removeFavoriteWithSync(favoriteRepository, favoriteSyncRepository, target) }
+                    withContext(Dispatchers.Default) { favoriteRepository.removeFavorite(target) }
                     favoriteRefreshToken += 1
                     feedbackController.post(i18n("已移除收藏"))
                     pendingFavoriteRemovalSelection = null
@@ -672,7 +671,7 @@ internal fun TagDetailScreen(
                             if ((pendingFavoriteRemovalSelection?.paths?.size ?: 0) > 1) {
                                 showFavoriteMultiPathDialog = true
                             } else {
-                                withContext(Dispatchers.Default) { removeFavoriteWithSync(favoriteRepository, favoriteSyncRepository, target) }
+                                withContext(Dispatchers.Default) { favoriteRepository.removeFavorite(target) }
                                 favoriteRefreshToken += 1
                                 feedbackController.post(i18n("已從所有位置移除收藏"))
                                 pendingFavoriteRemovalSelection = null
@@ -700,7 +699,7 @@ internal fun TagDetailScreen(
         setShowMultiPathDialog = { showFavoriteMultiPathDialog = it },
         clearPendingSelection = { pendingFavoriteRemovalSelection = null },
         setSkipNextTime = { appSettingsRepo.skipFavoriteRemovalConfirm.setValue(it) },
-        removeFavorite = { removeFavoriteWithSync(favoriteRepository, favoriteSyncRepository, favoriteTarget()) },
+        removeFavorite = { favoriteRepository.removeFavorite(favoriteTarget()) },
         onRemoved = { favoriteRefreshToken += 1 },
     )
 

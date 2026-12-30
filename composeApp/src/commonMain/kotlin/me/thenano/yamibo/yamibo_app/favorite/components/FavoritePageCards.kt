@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.favorite.components
+package me.thenano.yamibo.yamibo_app.favorite.components
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
@@ -21,13 +21,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import me.thenano.yamibo.yamibo_app.components.feedback.resolvedContentCoverUrl
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.FavoriteGridEntry
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCollectionWithItems
+import me.thenano.yamibo.yamibo_app.favorite.sync.LocalShelfSync
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteItem
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteTargetType
 import me.thenano.yamibo.yamibo_app.repository.settings.FavoriteGridMode
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.time.formatRelativeTime
@@ -101,14 +103,7 @@ internal fun PreviewGrid(items: List<FavoriteItem>, colorKey: String) {
                 repeat(2) { columnIndex ->
                     val item = previewItems.getOrNull(rowIndex * 2 + columnIndex)
                     Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(collectionColor(colorKey).copy(alpha = 0.18f))) {
-                        val coverUrl = item?.let {
-                            resolvedContentCoverUrl(it.targetType, it.targetId, it.coverUrl)
-                        }
-                        if (coverUrl != null) {
-                            AsyncImage(model = rememberImageRequest(coverUrl), contentDescription = item.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        } else if (item != null) {
-                            CoverTextFallback(title = item.title, color = collectionColor(colorKey))
-                        }
+                        if (item != null) FavoriteItemCover(item)
                     }
                 }
             }
@@ -132,6 +127,7 @@ internal fun ItemCardUi(item: FavoriteItem, selected: Boolean, selecting: Boolea
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(12.dp)).background(colors.brownPrimary.copy(alpha = 0.12f))) {
                 FavoriteItemCover(item)
+                SerialStatus(item, Modifier.align(Alignment.BottomEnd).padding(6.dp))
                 androidx.compose.animation.AnimatedVisibility(
                     visible = selected,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
@@ -213,6 +209,7 @@ internal fun ItemRowCardUi(item: FavoriteItem, showCover: Boolean, selected: Boo
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(item.title, color = colors.textDark, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                SerialStatus(item)
                 if (!showCover && (!item.forumName.isNullOrBlank() || effectiveLastReadAt != null || effectiveLastUpdatedAt != null)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val forumModifier = if (timingSummary != null) Modifier.weight(1f) else Modifier
@@ -267,18 +264,33 @@ internal fun ItemRowCardUi(item: FavoriteItem, showCover: Boolean, selected: Boo
 }
 
 @Composable
+private fun SerialStatus(item: FavoriteItem, modifier: Modifier = Modifier) {
+    if (item.targetType != FavoriteTargetType.ThreadNormal && item.targetType != FavoriteTargetType.ThreadNovel) return
+    val label = when (LocalShelfSync.current.serials[item.targetId]) {
+        "completed" -> i18n("已完結")
+        "ongoing" -> i18n("連載中")
+        else -> return
+    }
+    val colors = YamiboTheme.colors
+    Surface(modifier, color = colors.brownDeep, contentColor = colors.textOnDeep, shape = RoundedCornerShape(8.dp)) {
+        Text(label, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+    }
+}
+
+@Composable
 private fun FavoriteItemCover(item: FavoriteItem) {
     val colors = YamiboTheme.colors
-    val coverUrl = resolvedContentCoverUrl(item.targetType, item.targetId, item.coverUrl)
+    val coverUrl = resolvedContentCoverUrl(item.targetType, item.targetId, item.coverUrl, item.hasShelfCover)
     if (coverUrl != null) {
-        AsyncImage(
+        SubcomposeAsyncImage(
             model = rememberImageRequest(coverUrl),
             contentDescription = item.title,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
+            error = { CoverTextFallback(title = item.title, color = colors.textOnTint) },
         )
     } else {
-        CoverTextFallback(title = item.title, color = colors.brownDeep.copy(alpha = 0.75f))
+        CoverTextFallback(title = item.title, color = colors.textOnTint)
     }
 }
 

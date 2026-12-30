@@ -33,6 +33,7 @@ class MessageNotificationChecker(
         val userId = currentUserId() ?: return@withLock Result.MissingAccount
         val homePage = when (val result = fetchHomePage()) {
             is YamiboResult.Success -> result.value
+            is YamiboResult.ApiFailure,
             is YamiboResult.Failure -> return@withLock Result.FetchFailed(retryable = true)
             is YamiboResult.WafChallenge,
             YamiboResult.Maintenance,

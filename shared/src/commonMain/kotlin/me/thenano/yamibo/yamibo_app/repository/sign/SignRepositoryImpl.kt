@@ -47,6 +47,7 @@ class SignRepositoryImpl(
             is YamiboResult.NoPermission -> return result
             is YamiboResult.Maintenance -> return result
             is YamiboResult.WafChallenge -> return result
+            is YamiboResult.ApiFailure,
             is YamiboResult.Failure -> return result
         }
 
@@ -68,6 +69,7 @@ class SignRepositoryImpl(
                 is YamiboResult.NoPermission -> return action
                 is YamiboResult.Maintenance -> return action
                 is YamiboResult.WafChallenge -> return action
+                is YamiboResult.ApiFailure,
                 is YamiboResult.Failure -> return action
             }
             lastMessage = signAction.message
@@ -85,6 +87,7 @@ class SignRepositoryImpl(
                 is YamiboResult.NoPermission,
                 is YamiboResult.Maintenance,
                 is YamiboResult.WafChallenge,
+                is YamiboResult.ApiFailure,
                 is YamiboResult.Failure -> optimisticSignedPageInfo(pageInfo)
             }
         } else {
@@ -105,6 +108,7 @@ class SignRepositoryImpl(
                     is YamiboResult.NoPermission -> return action
                     is YamiboResult.Maintenance -> return action
                     is YamiboResult.WafChallenge -> return action
+                    is YamiboResult.ApiFailure,
                     is YamiboResult.Failure -> return action
                 }
                 repairCount += 1
@@ -117,6 +121,7 @@ class SignRepositoryImpl(
                     is YamiboResult.NoPermission,
                     is YamiboResult.Maintenance,
                     is YamiboResult.WafChallenge,
+                    is YamiboResult.ApiFailure,
                     is YamiboResult.Failure -> optimisticRepairedPageInfo(pageInfo, repairOption.value)
                 }
                 seenRepairValues = mutableSetOf()

@@ -16,9 +16,6 @@ WHERE threadId = ? AND threadType = ? AND authorId = ?
 ORDER BY lastVisitTime DESC
 LIMIT 1;
 
-getAllByThreadKey:
-SELECT * FROM ReadingHistory WHERE threadId = ? AND threadType = ? AND authorId = ?;
-
 getByThreadIds:
 SELECT * FROM ReadingHistory
 WHERE threadId IN ? AND historyOrigin = 'Direct'
@@ -40,10 +37,6 @@ SELECT h.*, a.floorAuthor, a.imageSource, a.occurrence FROM ReadingHistory AS h
 LEFT JOIN ReaderTextAnchor AS a ON a.threadId = h.threadId AND a.threadType = h.threadType
  AND a.authorId = h.authorId AND a.origin = h.historyOrigin AND a.observedAt = h.lastVisitTime
 ORDER BY h.lastVisitTime DESC;
-
-getAllForBackup:
-SELECT * FROM ReadingHistory
-ORDER BY lastVisitTime DESC;
 
 countAll:
 SELECT COUNT(*) FROM ReadingHistory

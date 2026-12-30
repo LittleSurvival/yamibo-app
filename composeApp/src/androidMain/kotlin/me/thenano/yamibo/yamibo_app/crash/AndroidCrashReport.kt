@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import me.thenano.yamibo.yamibo_app.AppVersion
-import me.thenano.yamibo.yamibo_app.favorite.sync.AndroidAppForegroundTracker
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Date
@@ -35,7 +34,7 @@ class AndroidCrashApplication : Application() {
             synchronized(crashLock) {
                 try {
                     AndroidCrashReport.record(this, thread, error)
-                    if (AndroidAppForegroundTracker.isForeground()) {
+                    if (AndroidCrashReport.isForeground) {
                         startActivity(Intent(this, CrashReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 } catch (_: Throwable) {
@@ -53,6 +52,9 @@ class AndroidCrashApplication : Application() {
 }
 
 internal object AndroidCrashReport {
+    @Volatile
+    var isForeground = false
+
     private const val REPORT = "latest-crash.txt"
     private const val VIEWED = "viewed-crash.txt"
     private const val LOG_TAG = "YamiboCrash"

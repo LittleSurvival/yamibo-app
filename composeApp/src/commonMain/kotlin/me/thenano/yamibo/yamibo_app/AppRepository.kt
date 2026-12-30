@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app
+package me.thenano.yamibo.yamibo_app
 
 import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.CoroutineScope
@@ -7,8 +7,6 @@ import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
 import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
-import me.thenano.yamibo.yamibo_app.appsync.AppSyncBackgroundScheduler
 import me.thenano.yamibo.yamibo_app.repository.AppUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.repository.BlogRepository
@@ -17,9 +15,7 @@ import me.thenano.yamibo.yamibo_app.repository.ChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.DetailNoteRepository
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
-import me.thenano.yamibo.yamibo_app.repository.FavoriteRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteShareRepository
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.FontRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
@@ -40,7 +36,6 @@ import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.ImageReaderModeOverrideRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.MangaReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
-import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
 import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.BackupScheduler
 import me.thenano.yamibo.yamibo_app.profile.settings.sign.SignReminderScheduler
@@ -59,12 +54,6 @@ val LocalAppTaskManager =
 
 val LocalAuthRepository =
     compositionLocalOf<AuthRepository> { error("LocalAuthRepository not provided") }
-
-val LocalAppSyncService =
-    compositionLocalOf<AppSyncService?> { null }
-
-val LocalAppSyncBackgroundScheduler =
-    compositionLocalOf<AppSyncBackgroundScheduler?> { null }
 
 val LocalAppUpdateRepository =
     compositionLocalOf<AppUpdateRepository> { error("LocalAppUpdateRepository not provided") }
@@ -119,15 +108,6 @@ val LocalFavoriteRepository =
 
 val LocalFavoriteShareRepository =
     compositionLocalOf<FavoriteShareRepository> { error("LocalFavoriteShareRepository not provided") }
-
-val LocalRemoteFavoriteRepository =
-    compositionLocalOf<FavoriteRepository> { error("LocalRemoteFavoriteRepository not provided") }
-
-val LocalFavoriteSyncRepository =
-    compositionLocalOf<FavoriteSyncRepository> { error("LocalFavoriteSyncRepository not provided") }
-
-val LocalFavoriteSyncRunner =
-    compositionLocalOf<FavoriteSyncRunner> { error("LocalFavoriteSyncRunner not provided") }
 
 val LocalFavoriteUpdateRepository =
     compositionLocalOf<FavoriteUpdateRepository> { error("LocalFavoriteUpdateRepository not provided") }

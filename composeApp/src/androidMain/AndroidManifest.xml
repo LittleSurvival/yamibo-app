@@ -31,10 +31,6 @@
                 android:exported="false"
                 android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
         <service
-                android:name=".favorite.sync.FavoriteSyncForegroundService"
-                android:exported="false"
-                android:foregroundServiceType="dataSync" />
-        <service
                 android:name=".download.DownloadForegroundService"
                 android:exported="false"
                 android:foregroundServiceType="dataSync" />
@@ -43,9 +39,6 @@
                 android:exported="false"
                 android:foregroundServiceType="dataSync"
                 tools:node="merge" />
-        <receiver
-                android:name=".favorite.sync.FavoriteSyncCancelReceiver"
-                android:exported="false" />
         <receiver
                 android:name=".favorite.updates.FavoriteUpdateCancelReceiver"
                 android:exported="false" />

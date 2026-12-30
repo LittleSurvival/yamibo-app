@@ -74,6 +74,7 @@ class ForumFavoriteSynchronizer(
                 is YamiboResult.NoPermission,
                 is YamiboResult.Maintenance,
                 is YamiboResult.WafChallenge,
+                is YamiboResult.ApiFailure,
                 is YamiboResult.Failure -> return result
             }
         }

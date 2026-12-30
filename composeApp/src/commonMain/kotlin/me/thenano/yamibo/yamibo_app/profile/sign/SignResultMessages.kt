@@ -22,6 +22,7 @@ internal fun YamiboResult<SignRepository.ActionResult>.signActionFeedbackMessage
     is YamiboResult.NotLoggedIn,
     is YamiboResult.Maintenance,
     is YamiboResult.WafChallenge,
+    is YamiboResult.ApiFailure,
     is YamiboResult.Failure -> text.localize(message())
 }
 
@@ -33,5 +34,6 @@ internal fun YamiboResult<SignRepository.SignPageInfo>.signInfoErrorMessage(
     is YamiboResult.Maintenance,
     is YamiboResult.WafChallenge -> text.localize(message())
     is YamiboResult.NoPermission,
+    is YamiboResult.ApiFailure,
     is YamiboResult.Failure -> message()
 }

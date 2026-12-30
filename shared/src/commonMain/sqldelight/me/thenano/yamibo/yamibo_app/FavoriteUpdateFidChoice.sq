@@ -1,6 +1,6 @@
 upsertChoice:
-INSERT OR REPLACE INTO FavoriteUpdateFidChoice(fid, enabled, winnerOperationId, updatedAt)
-VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO FavoriteUpdateFidChoice(fid, enabled, updatedAt)
+VALUES (?, ?, ?);
 
 getByFid:
 SELECT * FROM FavoriteUpdateFidChoice

@@ -89,7 +89,7 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
             }
             workingCategoryId = category.id
             categoryName = category.name
-            isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+            isDefaultCategory = category.isDefault
             reloadCollections()
             true
         } catch (error: IllegalArgumentException) {
@@ -132,15 +132,9 @@ internal fun FavoriteCategoryEditorScreen(categoryId: Long?) {
             if (category != null) {
                 workingCategoryId = category.id
                 categoryName = category.name
-                isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+                isDefaultCategory = category.isDefault
                 reloadCollections()
             }
-        }
-    }
-
-    LaunchedEffect(categoryName, workingCategoryId) {
-        if (workingCategoryId != 0L) {
-            isDefaultCategory = categoryName == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
         }
     }
 

@@ -5,6 +5,7 @@ import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
@@ -115,4 +116,20 @@ private suspend fun DownloadRepository.floorOnPage(key: ThreadPageDownloadKey, t
     val page = getDownloadedReaderPage(tid, key.authorId?.let(::UserId), key.page)?.page ?: return null
     if (page.posts.none { it.pid == pid && (author == null || it.author.uid == author) }) return null
     return if (author == null || key.authorId == author.value) page else page.copy(posts = page.posts.filter { it.author.uid == author })
+}
+
+// Legacy writes may reuse the same millisecond as a precise position. Never attach that older detail to the new row.
+internal fun Database.storeTextPositionDetail(tid: Long, type: String, scope: Long, origin: String,
+    at: Long, author: Long?, source: String?, occurrence: Long?) {
+    if (author == null) readingHistoryQueries.clearTextAnchorAt(tid, type, scope, origin, at)
+    else readingHistoryQueries.saveTextAnchor(tid, type, scope, origin, at, author, source, occurrence)
+}
+
+internal fun Database.storeImagePositionDetail(pid: Long, at: Long, floor: Long?, source: String?,
+    occurrence: Long?, page: Long?, author: Long?) {
+    if (floor != null && source != null && occurrence != null && page != null) {
+        imageReadingHistoryQueries.saveAnchor(pid, at, floor, source, occurrence, page, author)
+    } else {
+        imageReadingHistoryQueries.clearAnchorAt(pid, at)
+    }
 }

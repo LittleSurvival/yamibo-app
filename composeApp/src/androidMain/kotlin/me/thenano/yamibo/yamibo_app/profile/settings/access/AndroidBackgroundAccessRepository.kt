@@ -79,7 +79,7 @@ class AndroidBackgroundAccessRepository(
             !notificationPermissionGranted -> {
                 BackgroundAccessRepository.SetupItem(
                     title = text("通知權限"),
-                    subtitle = text("背景同步必須能在通知欄顯示進度。這項可直接在 App 內授予。"),
+                    subtitle = text("背景更新必須能在通知欄顯示進度。這項可直接在 App 內授予。"),
                     status = BackgroundAccessRepository.SetupStatus.Required,
                     actionLabel = text("授予"),
                     action = BackgroundAccessRepository.SetupAction.RequestNotificationPermission,
@@ -88,7 +88,7 @@ class AndroidBackgroundAccessRepository(
             !notificationsEnabled -> {
                 BackgroundAccessRepository.SetupItem(
                     title = text("App 通知開關"),
-                    subtitle = text("系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。"),
+                    subtitle = text("系統目前已關閉這個 App 的通知。請重新打開，才能顯示更新通知。"),
                     status = BackgroundAccessRepository.SetupStatus.Required,
                     actionLabel = text("前往"),
                     action = BackgroundAccessRepository.SetupAction.OpenNotificationSettings,
@@ -97,7 +97,7 @@ class AndroidBackgroundAccessRepository(
             else -> {
                 BackgroundAccessRepository.SetupItem(
                     title = text("通知權限"),
-                    subtitle = text("通知欄可正常顯示背景同步進度與完成結果。"),
+                    subtitle = text("通知欄可正常顯示背景更新進度與完成結果。"),
                     status = BackgroundAccessRepository.SetupStatus.Granted,
                 )
             }
@@ -114,7 +114,7 @@ class AndroidBackgroundAccessRepository(
         } else {
             BackgroundAccessRepository.SetupItem(
                 title = text("電池最佳化"),
-                subtitle = text("系統目前不會因電池最佳化優先中止這個 App 的背景同步。"),
+                subtitle = text("系統目前不會因電池最佳化優先中止這個 App 的背景更新。"),
                 status = BackgroundAccessRepository.SetupStatus.Granted,
             )
         }
@@ -128,7 +128,7 @@ class AndroidBackgroundAccessRepository(
         )
         val dontKillMyAppItem = BackgroundAccessRepository.SetupItem(
             title = text("廠商背景限制說明"),
-            subtitle = text("部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。"),
+            subtitle = text("部分品牌會額外限制背景更新。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。"),
             status = BackgroundAccessRepository.SetupStatus.Info,
             actionLabel = text("查看"),
             action = BackgroundAccessRepository.SetupAction.OpenDontKillMyApp,
@@ -141,15 +141,15 @@ class AndroidBackgroundAccessRepository(
             it.status == BackgroundAccessRepository.SetupStatus.Recommended
         }
         val summary = when {
-            requiredMissingCount > 0 -> text("目前缺少 {} 項必要權限。處理完後，背景同步通知才能正常顯示。", requiredMissingCount)
-            recommendedCount > 0 -> text("必要權限已具備，但還有 {} 項建議設定，可降低背景同步被系統中止的機率。", recommendedCount)
-            else -> text("目前背景同步所需的主要存取都已就緒。")
+            requiredMissingCount > 0 -> text("目前缺少 {} 項必要權限。處理完後，背景更新通知才能正常顯示。", requiredMissingCount)
+            recommendedCount > 0 -> text("必要權限已具備，但還有 {} 項建議設定，可降低背景更新被系統中止的機率。", recommendedCount)
+            else -> text("目前背景更新所需的主要存取都已就緒。")
         }
 
         return BackgroundAccessRepository.SetupState(
             summary = summary,
             items = listOf(notificationItem, batteryItem, appSettingsItem, dontKillMyAppItem),
-            platformNote = text("Android 的背景同步依賴前景通知。開始同步後，只要通知已成功出現，再縮小 App 也能持續執行。"),
+            platformNote = text("Android 會顯示收藏更新檢查的進度。書櫃在 App 回到前景時自動同步，無須開啟通知。"),
         )
     }
 

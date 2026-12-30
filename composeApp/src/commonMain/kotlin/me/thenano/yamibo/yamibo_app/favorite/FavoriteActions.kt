@@ -31,22 +31,11 @@ import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
-import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationEvent
-import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationResult
-import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.favorite.components.collectionColor
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncActionResult
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncDeleteResult
+import me.thenano.yamibo.yamibo_app.favorite.sync.LocalShelfSync
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
-import me.thenano.yamibo.yamibo_app.task.AppTaskKey
-import me.thenano.yamibo.yamibo_app.task.AppTaskManager
-import me.thenano.yamibo.yamibo_app.task.AppTaskResult
 
 sealed interface FavoriteTargetPayload {
     data class Thread(
@@ -87,8 +76,6 @@ data class FavoriteLocationSelection(
     val paths: List<String>,
 )
 
-internal fun FavoriteTargetPayload.supportsRemoteWebsiteSync(): Boolean = this is FavoriteTargetPayload.Thread
-
 internal fun FavoriteTargetPayload.taskIdentity(): String = when (this) {
     is FavoriteTargetPayload.Thread -> "thread:${tid.value}"
     is FavoriteTargetPayload.TagManga -> "tag:${tagId.value}"
@@ -100,11 +87,6 @@ internal enum class FavoriteCreationOutcome {
     AlreadyExisted,
 }
 
-internal data class FavoriteAddResult(
-    val creationOutcome: FavoriteCreationOutcome,
-    val syncResult: FavoriteSyncActionResult?,
-)
-
 internal suspend fun FavoriteStoreRepository.saveFavoriteWithOutcome(
     target: FavoriteTargetPayload,
     categoryIds: List<Long> = emptyList(),
@@ -113,195 +95,6 @@ internal suspend fun FavoriteStoreRepository.saveFavoriteWithOutcome(
     val existed = findFavoriteItem(target) != null
     saveFavorite(target, categoryIds, collectionIds)
     return if (existed) FavoriteCreationOutcome.AlreadyExisted else FavoriteCreationOutcome.Created
-}
-
-internal suspend fun addFavoriteAndMaybeSync(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    syncToRemote: Boolean,
-): FavoriteAddResult {
-    val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(target)
-    val syncResult = syncExistingFavoriteIfRequested(
-        favoriteRepository = favoriteRepository,
-        favoriteSyncRepository = favoriteSyncRepository,
-        target = target,
-        syncToRemote = syncToRemote,
-    )
-    return FavoriteAddResult(creationOutcome, syncResult)
-}
-
-internal suspend fun syncExistingFavoriteIfRequested(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    syncToRemote: Boolean,
-): FavoriteSyncActionResult? {
-    if (!syncToRemote || !target.supportsRemoteWebsiteSync()) return null
-    val item = favoriteRepository.findFavoriteItem(target)
-        ?: return FavoriteSyncActionResult(false, i18n("已加入本地收藏，但找不到同步目標。"))
-    return favoriteSyncRepository.syncLocalFavoriteItem(item.id)
-}
-
-internal suspend fun hasRemoteFavoriteForTarget(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-): Boolean {
-    val item = favoriteRepository.findFavoriteItem(target) ?: return false
-    return favoriteSyncRepository.hasRemoteFavorite(item.id)
-}
-
-internal suspend fun completeFavoriteAddWithFeedback(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    syncToRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
-): FavoriteAddResult {
-    val feedbackGroup = "favorite-add:${target.taskIdentity()}"
-    if (syncToRemote) {
-        feedbackController.post(i18n("正在同步到百合會..."), groupKey = feedbackGroup)
-    }
-    val result = withContext(Dispatchers.Default) {
-        addFavoriteAndMaybeSync(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
-    }
-    val message = favoriteSyncFeedbackMessage(result.syncResult, i18n("已加入收藏"))
-    feedbackController.post(message, groupKey = feedbackGroup)
-    return result
-}
-
-internal suspend fun completeSavedFavoriteSyncWithFeedback(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    syncToRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
-) {
-    val feedbackGroup = "favorite-sync:${target.taskIdentity()}"
-    if (syncToRemote) {
-        feedbackController.post(i18n("正在同步到百合會..."), groupKey = feedbackGroup)
-    }
-    val syncResult = withContext(Dispatchers.Default) {
-        syncExistingFavoriteIfRequested(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
-    }
-    val message = favoriteSyncFeedbackMessage(syncResult, i18n("已加入本地收藏"))
-    feedbackController.post(message, groupKey = feedbackGroup)
-}
-
-internal suspend fun completeFavoriteRemovalWithFeedback(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    removeRemote: Boolean,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
-    confirmationController: AppConfirmationController,
-    appTaskManager: AppTaskManager,
-    successMessage: String,
-    failureMessage: String,
-) {
-    val feedbackGroup = "favorite-remove:${target.taskIdentity()}"
-    if (removeRemote) {
-        feedbackController.post(i18n("正在從百合會移除收藏..."), groupKey = feedbackGroup)
-    }
-    val itemId = withContext(Dispatchers.Default) {
-        favoriteRepository.findFavoriteItem(target)?.id
-    }
-    if (itemId == null) {
-        feedbackController.post(
-            if (removeRemote) i18n("找不到本地收藏，未送出百合會解除收藏請求") else successMessage,
-            groupKey = feedbackGroup,
-        )
-        return
-    }
-    completeFavoriteRemovalByItemIdWithFeedback(
-        itemId = itemId,
-        removeRemote = removeRemote,
-        favoriteSyncRepository = favoriteSyncRepository,
-        feedbackController = feedbackController,
-        confirmationController = confirmationController,
-        appTaskManager = appTaskManager,
-        remoteSuccessMessage = i18n("已從百合會取消收藏"),
-        confirmationTitle = i18n("無法從百合會解除收藏"),
-        localOnlyConfirmLabel = i18n("僅解除本地收藏"),
-        keepLocalDismissLabel = i18n("保留本地收藏"),
-        localOnlySuccessMessage = i18n("已解除本地收藏，百合會收藏仍可能存在"),
-        successMessage = successMessage,
-        failureMessage = failureMessage,
-        feedbackGroup = feedbackGroup,
-    )
-}
-
-internal suspend fun completeFavoriteRemovalByItemIdWithFeedback(
-    itemId: Long,
-    removeRemote: Boolean,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    feedbackController: me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController,
-    confirmationController: AppConfirmationController,
-    appTaskManager: AppTaskManager,
-    remoteSuccessMessage: String,
-    confirmationTitle: String,
-    localOnlyConfirmLabel: String,
-    keepLocalDismissLabel: String,
-    localOnlySuccessMessage: String,
-    successMessage: String,
-    failureMessage: String,
-    feedbackGroup: String? = null,
-) {
-    val result = withContext(Dispatchers.Default) {
-        favoriteSyncRepository.removeLocalFavoriteItem(itemId, removeRemote = removeRemote)
-    }
-    if (result.success) {
-        feedbackController.post(if (removeRemote) remoteSuccessMessage else successMessage, groupKey = feedbackGroup)
-        return
-    }
-
-    val reason = result.message?.takeIf { it.isNotBlank() } ?: failureMessage
-    if (!removeRemote) {
-        feedbackController.post(reason, groupKey = feedbackGroup)
-        return
-    }
-
-    val decision = confirmationController.request(
-        AppConfirmationEvent(
-            title = confirmationTitle,
-            message = reason,
-            confirmLabel = localOnlyConfirmLabel,
-            dismissLabel = keepLocalDismissLabel,
-        )
-    )
-    if (decision != AppConfirmationResult.Confirmed) return
-
-    appTaskManager.submit(AppTaskKey("favorite:remove-local:$itemId")) {
-        val localResult = withContext(Dispatchers.Default) {
-            favoriteSyncRepository.removeLocalFavoriteItem(itemId, removeRemote = false)
-        }
-        if (localResult.success) {
-            AppTaskResult.Success(
-                feedback = AppFeedbackEvent(localOnlySuccessMessage),
-            )
-        } else {
-            val localFailure = localResult.message
-                ?.takeIf { it.isNotBlank() }
-                ?: failureMessage
-            AppTaskResult.Failure(
-                message = localFailure,
-                feedback = AppFeedbackEvent(localFailure),
-            )
-        }
-    }
-}
-
-private fun favoriteSyncFeedbackMessage(
-    result: FavoriteSyncRepository.FavoriteSyncActionResult?,
-    localOnlyMessage: String,
-): String = when {
-    result == null -> localOnlyMessage
-    result.success -> result.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("已同步至百合會")
-    else -> i18n(
-        "同步至百合會失敗：{}",
-        result.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("請稍後再試"),
-    )
 }
 
 suspend fun FavoriteStoreRepository.saveFavorite(
@@ -876,19 +669,14 @@ internal suspend fun FavoriteStoreRepository.syncFavoriteMetadata(
     }
 }
 
-internal suspend fun removeFavoriteWithSync(
-    favoriteRepository: FavoriteStoreRepository,
-    favoriteSyncRepository: FavoriteSyncRepository,
-    target: FavoriteTargetPayload,
-    removeRemote: Boolean = true,
-): FavoriteSyncDeleteResult {
-    val item = favoriteRepository.findFavoriteItem(target)
-        ?: return FavoriteSyncDeleteResult(success = true)
-    return favoriteSyncRepository.removeLocalFavoriteItem(item.id, removeRemote = removeRemote)
+internal suspend fun FavoriteStoreRepository.removeFavorite(target: FavoriteTargetPayload) {
+    val item = findFavoriteItem(target) ?: return
+    deleteFavoriteItems(setOf(item.id))
 }
 
 @Composable
 fun FavoriteRemovalConfirmDialog(
+    includesThread: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (Boolean) -> Unit,
 ) {
@@ -900,7 +688,11 @@ fun FavoriteRemovalConfirmDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = i18n("取消後會移除目前這個收藏項目。"),
+                    text = if (includesThread && LocalShelfSync.current.uid != null) {
+                        i18n("移除帖子的最後一個收藏位置也會取消網站收藏。")
+                    } else {
+                        i18n("取消後會移除目前這個收藏項目。")
+                    },
                     color = colors.textDark,
                     fontSize = 14.sp,
                 )
@@ -939,101 +731,6 @@ fun FavoriteRemovalConfirmDialog(
                 background = colors.brownPrimary.copy(alpha = 0.1f),
                 contentColor = colors.textStrong,
                 onClick = onDismiss,
-            )
-        },
-        containerColor = colors.creamSurface,
-    )
-}
-
-@Composable
-fun FavoriteAddSyncConfirmDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (rememberChoice: Boolean, syncRemote: Boolean) -> Unit,
-) {
-    FavoriteRemoteSyncChoiceDialog(
-        title = i18n("同步到百合會收藏嗎"),
-        message = i18n("要將此收藏同步到百合會嗎？"),
-        rememberLabel = i18n("記住這次選擇"),
-        primaryText = i18n("同步到百合會"),
-        secondaryText = i18n("只存本地"),
-        onDismiss = onDismiss,
-        onConfirm = onConfirm,
-    )
-}
-
-@Composable
-fun FavoriteRemoveSyncConfirmDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (rememberChoice: Boolean, syncRemote: Boolean) -> Unit,
-) {
-    FavoriteRemoteSyncChoiceDialog(
-        title = i18n("同步移除百合會收藏嗎"),
-        message = i18n("要將此收藏從百合會網站移除嗎？"),
-        rememberLabel = i18n("記住這次選擇"),
-        primaryText = i18n("同步移除"),
-        secondaryText = i18n("只刪本地"),
-        onDismiss = onDismiss,
-        onConfirm = onConfirm,
-    )
-}
-
-@Composable
-private fun FavoriteRemoteSyncChoiceDialog(
-    title: String,
-    message: String,
-    rememberLabel: String,
-    primaryText: String,
-    secondaryText: String,
-    onDismiss: () -> Unit,
-    onConfirm: (rememberChoice: Boolean, syncRemote: Boolean) -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    var rememberChoice by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, color = colors.textStrong, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = message,
-                    color = colors.textDark,
-                    fontSize = 14.sp,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = rememberChoice,
-                        onCheckedChange = { rememberChoice = it },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = colors.brownDeep,
-                            uncheckedColor = colors.textDark.copy(alpha = 0.4f),
-                            checkmarkColor = Color.White,
-                        ),
-                    )
-                    Text(
-                        text = rememberLabel,
-                        color = colors.textDark,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            FavoriteDialogButton(
-                text = primaryText,
-                background = colors.brownDeep,
-                contentColor = Color.White,
-                onClick = { onConfirm(rememberChoice, true) },
-            )
-        },
-        dismissButton = {
-            FavoriteDialogButton(
-                text = secondaryText,
-                background = colors.brownPrimary.copy(alpha = 0.1f),
-                contentColor = colors.textStrong,
-                onClick = { onConfirm(rememberChoice, false) },
             )
         },
         containerColor = colors.creamSurface,

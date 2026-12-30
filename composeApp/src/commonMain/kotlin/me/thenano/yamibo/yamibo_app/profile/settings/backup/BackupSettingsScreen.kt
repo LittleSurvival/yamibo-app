@@ -362,10 +362,10 @@ private fun RestoreModeDialog(
         title = { Text(i18n("選擇還原方式"), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RestoreOption(i18n("合併新增"), i18n("保留現有資料，只加入不存在的收藏與狀態")) {
+                RestoreOption(i18n("合併新增"), i18n("保留現有收藏，合併備份中的收藏和位置。登入後會同步到書櫃與網站。")) {
                     onSelect(BackupRepository.RestoreMode.Merge)
                 }
-                RestoreOption(i18n("完全覆蓋"), i18n("清空現有設定與收藏狀態後再還原")) {
+                RestoreOption(i18n("完全覆蓋"), i18n("以備份取代本機資料。同步後，備份中沒有的帖子可能也會從書櫃和網站收藏移除。")) {
                     onSelect(BackupRepository.RestoreMode.Overwrite)
                 }
             }

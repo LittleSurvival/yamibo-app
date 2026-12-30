@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.favorite.components
+package me.thenano.yamibo.yamibo_app.favorite.components
 
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
@@ -6,9 +6,7 @@ import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 
 import YamiboIcons
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -29,8 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.tween
-import me.thenano.yamibo.yamibo_app.favorite.FavoriteDialogButton
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCategory
+import me.thenano.yamibo.yamibo_app.favorite.sync.LocalShelfSync
+import me.thenano.yamibo.yamibo_app.favorite.sync.ShelfSyncDialog
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboMainTabIconAction
@@ -84,7 +81,6 @@ fun FavoriteHeaderMenuRow(
     onToggleFavoriteCounts: () -> Unit,
     onCreateCategory: () -> Unit,
     onManageCategory: () -> Unit,
-    onSyncFavorites: () -> Unit,
     onShareFavorites: () -> Unit,
     onLoadFavorites: () -> Unit,
 ) {
@@ -110,7 +106,6 @@ fun FavoriteHeaderMenuRow(
             onToggleFavoriteCounts = onToggleFavoriteCounts,
             onCreateCategory = onCreateCategory,
             onManageCategory = onManageCategory,
-            onSyncFavorites = onSyncFavorites,
             onShareFavorites = onShareFavorites,
             onLoadFavorites = onLoadFavorites,
         )
@@ -126,11 +121,13 @@ private fun RowScopeMenuBox(
     onToggleFavoriteCounts: () -> Unit,
     onCreateCategory: () -> Unit,
     onManageCategory: () -> Unit,
-    onSyncFavorites: () -> Unit,
     onShareFavorites: () -> Unit,
     onLoadFavorites: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
+    val shelf = LocalShelfSync.current
+    var showShelf by remember(shelf) { mutableStateOf(false) }
+    if (showShelf) ShelfSyncDialog(shelf) { showShelf = false }
     Box {
         YamiboMainTabIconAction(YamiboIcons.ThreeDots, i18n("收藏選單"), iconSize = 25, onClick = onShowMenu)
         DropdownMenu(
@@ -181,17 +178,11 @@ private fun RowScopeMenuBox(
                 },
             )
             DropdownMenuItem(
-                text = { Text(i18n("同步百合會收藏"), color = colors.textStrong) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = YamiboIcons.Sync,
-                        contentDescription = null,
-                        tint = colors.brownPrimary,
-                    )
-                },
+                text = { Text(i18n("刷新"), color = colors.textStrong) },
+                leadingIcon = { Icon(YamiboIcons.Sync, null, tint = colors.brownPrimary) },
                 onClick = {
                     onDismissMenu()
-                    onSyncFavorites()
+                    showShelf = true
                 },
             )
             DropdownMenuItem(
@@ -282,88 +273,6 @@ fun FavoriteSearchTopBar(
         }
         Spacer(Modifier.width(8.dp))
     }
-}
-
-@Composable
-fun FavoriteSyncCategoryDialog(
-    categories: List<FavoriteCategory>,
-    selectedCategoryId: Long,
-    onDismiss: () -> Unit,
-    onSelect: (Long) -> Unit,
-    onConfirm: (Long) -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                i18n("同步到哪個類別"),
-                color = colors.textStrong,
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                categories.forEach { category ->
-                    val selected = category.id == selectedCategoryId
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(category.id) {
-                                detectTapGestures(onTap = { onSelect(category.id) })
-                            },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                        color = if (selected) colors.brownPrimary.copy(alpha = 0.16f) else colors.creamBackground,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) colors.brownDeep else colors.brownPrimary.copy(alpha = 0.24f),
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = category.name,
-                                modifier = Modifier.weight(1f),
-                                color = if (selected) colors.brownDeep else colors.textDark,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            )
-                            if (selected) {
-                                Text(
-                                    text = i18n("已選擇"),
-                                    color = colors.brownDeep,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            FavoriteDialogButton(
-                text = i18n("開始同步"),
-                background = colors.brownDeep,
-                contentColor = Color.White,
-                onClick = { onConfirm(selectedCategoryId) },
-            )
-        },
-        dismissButton = {
-            FavoriteDialogButton(
-                text = i18n("取消"),
-                background = colors.brownPrimary.copy(alpha = 0.1f),
-                contentColor = colors.textStrong,
-                onClick = onDismiss,
-            )
-        },
-        containerColor = colors.creamSurface,
-        titleContentColor = colors.textStrong,
-        textContentColor = colors.textDark,
-    )
 }
 
 @Composable

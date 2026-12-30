@@ -8,6 +8,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.repository.shelf.ShelfAccounts
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
@@ -43,6 +44,7 @@ class ContentCoverRepositoryImpl(
                 dynamicEnabled = existing?.dynamicEnabled ?: 1L,
                 updatedAt = currentTimeMillis(),
             )
+            if (updateFavoriteCover(key)) afterCommit { ShelfAccounts.edited() }
         }
         return true
     }
@@ -60,6 +62,7 @@ class ContentCoverRepositoryImpl(
                 dynamicEnabled = 0L,
                 updatedAt = currentTimeMillis(),
             )
+            if (updateFavoriteCover(key)) afterCommit { ShelfAccounts.edited() }
         }
         return true
     }
@@ -76,7 +79,21 @@ class ContentCoverRepositoryImpl(
                 dynamicEnabled = if (enabled) 1L else 0L,
                 updatedAt = currentTimeMillis(),
             )
+            if (updateFavoriteCover(key)) afterCommit { ShelfAccounts.edited() }
         }
+    }
+
+    private fun updateFavoriteCover(key: ContentCoverRepository.Key): Boolean {
+        val type = key.targetType.name
+        if (type != "ThreadNormal" && type != "ThreadNovel") return false
+        if (!db.shelfQueries.hasTarget(type, key.targetId).executeAsOne()) return false
+        val cover = queries.getByTarget(type, key.targetId).executeAsOne().toModel()
+        // A device-only override must leave the existing portable card URL available to other devices.
+        val url = cover.resolvedUrl
+        if (url != null && !url.startsWith("https://", true) && !url.startsWith("http://", true)) return false
+        db.shelfQueries.updateCover(url, type, key.targetId)
+        db.shelfQueries.markDirty()
+        return true
     }
 
     private fun ContentCover.toModel(): ContentCoverRepository.Cover {

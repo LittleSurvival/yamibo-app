@@ -1,41 +1,45 @@
 insertCrossRef:
 INSERT OR IGNORE INTO LocalFavoriteItemCollectionCrossRef(
     itemId, collectionId, createdAt
-) VALUES (?, ?, ?);
+) VALUES (
+    (SELECT id FROM LocalFavoriteItem WHERE id = :itemId AND shelfOwner = (SELECT owner FROM ShelfSession)),
+    (SELECT id FROM LocalFavoriteCollection WHERE id = :collectionId AND shelfOwner = (SELECT owner FROM ShelfSession)),
+    :createdAt
+);
 
 getCollectionIdsByItemId:
 SELECT collectionId FROM LocalFavoriteItemCollectionCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 getCategoryIdsByItemId:
 SELECT DISTINCT LocalFavoriteCollection.categoryId
 FROM LocalFavoriteItemCollectionCrossRef
 INNER JOIN LocalFavoriteCollection
     ON LocalFavoriteCollection.id = LocalFavoriteItemCollectionCrossRef.collectionId
-WHERE LocalFavoriteItemCollectionCrossRef.itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND LocalFavoriteItemCollectionCrossRef.itemId = ?;
 
 getItemIdsByCollectionId:
 SELECT itemId FROM LocalFavoriteItemCollectionCrossRef
-WHERE collectionId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND collectionId = ?;
 
 deleteByItemId:
 DELETE FROM LocalFavoriteItemCollectionCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 deleteByItemIdAndCollectionId:
 DELETE FROM LocalFavoriteItemCollectionCrossRef
-WHERE itemId = ? AND collectionId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ? AND collectionId = ?;
 
 countByItemId:
 SELECT COUNT(*) FROM LocalFavoriteItemCollectionCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 deleteByCollectionId:
 DELETE FROM LocalFavoriteItemCollectionCrossRef
-WHERE collectionId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND collectionId = ?;
 
 getAll:
-SELECT * FROM LocalFavoriteItemCollectionCrossRef;
+SELECT * FROM LocalFavoriteItemCollectionCrossRef WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession));
 
 deleteAll:
-DELETE FROM LocalFavoriteItemCollectionCrossRef;
+DELETE FROM LocalFavoriteItemCollectionCrossRef WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession));

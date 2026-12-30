@@ -1,6 +1,6 @@
 upsertChoice:
-INSERT OR REPLACE INTO FavoriteUpdateCategoryChoice(categorySyncId, enabled, winnerOperationId, updatedAt)
-VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO FavoriteUpdateCategoryChoice(categorySyncId, enabled, updatedAt)
+VALUES (?, ?, ?);
 
 getBySyncId:
 SELECT * FROM FavoriteUpdateCategoryChoice

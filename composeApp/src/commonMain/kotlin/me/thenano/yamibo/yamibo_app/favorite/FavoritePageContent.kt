@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.favorite
+package me.thenano.yamibo.yamibo_app.favorite
 
 import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
@@ -28,11 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.favorite.components.*
-import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncStatusCard
+import me.thenano.yamibo.yamibo_app.favorite.sync.ShelfNotice
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.i18n.localizedLabel
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteCollectionWithItems
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.FavoriteItem
 import me.thenano.yamibo.yamibo_app.repository.settings.FavoriteGridMode
@@ -56,8 +54,6 @@ internal fun FavoritePageContent(
     selectedItemIds: Set<Long>,
     selectedCollectionIds: Set<Long>,
     lastReadMap: Map<Long, Long>,
-    syncState: FavoriteSyncState,
-    hiddenFavoritePageRuns: Set<String>,
     onCreateCategory: () -> Unit,
     onManageCategory: () -> Unit,
     onEnterSearch: () -> Unit,
@@ -68,11 +64,6 @@ internal fun FavoritePageContent(
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onExitSearch: () -> Unit,
-    onSyncFavorites: () -> Unit,
-    onOpenSyncProgress: () -> Unit,
-    onHideSyncCard: () -> Unit,
-    onResumeSync: () -> Unit,
-    onInterruptSync: () -> Unit,
     onSelectCategory: (Long) -> Unit,
     onShowGridMode: () -> Unit,
     onShowSort: () -> Unit,
@@ -107,7 +98,6 @@ internal fun FavoritePageContent(
                     onToggleFavoriteCounts = onToggleFavoriteCounts,
                     onCreateCategory = onCreateCategory,
                     onManageCategory = onManageCategory,
-                    onSyncFavorites = onSyncFavorites,
                     onShareFavorites = onShareFavorites,
                     onLoadFavorites = onLoadFavorites,
                 )
@@ -188,19 +178,7 @@ internal fun FavoritePageContent(
             )
         }
 
-        val runningSyncRunId = (syncState as? FavoriteSyncState.Running)?.snapshot?.runId
-        if (runningSyncRunId != null && runningSyncRunId !in hiddenFavoritePageRuns) {
-            FavoriteSyncStatusCard(
-                state = syncState,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                onOpenProgress = onOpenSyncProgress,
-                onDismiss = onHideSyncCard,
-                onResume = onResumeSync,
-                onInterrupt = onInterruptSync,
-                messageMaxHeight = 120.dp,
-                contentMaxHeight = 360.dp,
-            )
-        }
+        ShelfNotice()
 
         if (openedCollection != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,13 +254,13 @@ internal fun FavoritePageContent(
                     if (gridEntries.isEmpty()) {
                         val selectedCategory = ready.categories.firstOrNull { it.id == ready.selectedCategoryId }
                         val showDefaultSyncHint = !searchActive &&
-                            selectedCategory?.name == FavoriteStoreRepository.DEFAULT_CATEGORY_NAME
+                            selectedCategory?.isDefault == true
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(i18n("目前還沒有收藏"), color = colors.textDark.copy(alpha = 0.52f), fontSize = 16.sp)
                                 if (showDefaultSyncHint) {
                                     Text(
-                                        text = i18n("若收藏尚未同步，可使用右上角 ⋮ > 同步百合會收藏 同步"),
+                                        text = i18n("登入後會自動載入網站收藏。可從右上角 ⋮ 選擇「刷新」。"),
                                         color = colors.textDark.copy(alpha = 0.42f),
                                         fontSize = 13.sp,
                                     )

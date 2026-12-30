@@ -26,7 +26,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 下載失敗,Download failed,下載失敗,下载失败
 不顯示,Do not show,不顯示,不显示
 中斷,interrupt,中斷,中断
-中斷同步,Interrupt synchronization,中斷同步,中断同步
 主題,theme,主題,主题
 今天狀態：已簽到,Today's status: Signed in,今天狀態：已簽到,今天状态：已签到
 今天狀態：未簽到,Today's status: Not signed in,今天狀態：未簽到,今天状态：未签到
@@ -37,7 +36,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 今日不再提醒,Don't remind today,今日不再提醒,今日不再提醒
 今天尚未完成每日簽到。,You haven't completed today's daily check-in.,今天尚未完成每日簽到。,今天尚未完成每日签到。
 作品與章節,Works and Chapters,作品與章節,作品与章节
-你確定要將百合會收藏同步到本地嗎,Are you sure you want to synchronize Yamibo favorites to your local computer?,你確定要將百合會收藏同步到本地嗎,你确定要将百合会收藏同步到本地吗
 你今天還沒簽到,You haven't checked in today,你今天還沒簽到,你今天还没签到
 使用外部瀏覽器開啟,Open using an external browser,使用外部瀏覽器開啟,使用外部浏览器开启
 更新,Updates,更新,更新
@@ -60,7 +58,7 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 取消,Cancel,取消,取消
 收藏更新完成,Favorite update completed,收藏更新完成,收藏更新完成
 保存失敗,Save failed,保存失敗,保存失败
-保留現有資料，只加入不存在的收藏與狀態,Keep existing data and only add missing favorites and state,保留現有資料，只加入不存在的收藏與狀態,保留现有资料，只加入不存在的收藏与状态
+保留現有收藏，合併備份中的收藏和位置。登入後會同步到書櫃與網站。,Keep existing favorites and add missing ones and their locations. Changes sync to the shelf and website when signed in.,保留現有收藏，合併備份中的收藏和位置。登入後會同步到書櫃與網站。,保留现有收藏，合并备份中的收藏和位置。登录后会同步到书柜与网站。
 保留系統列背景,Keep system column background,保留系統列背景,保留系统列背景
 個人主頁,Personal homepage,個人主頁,个人主页
 個人簽名,personal signature,個人簽名,个人签名
@@ -88,15 +86,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 取消收藏失敗,Failed to cancel favorite,取消收藏失敗,取消收藏失败
 只刪本地,Only delete local,只刪本地,只删本地
 合併新增,Merge and add,合併新增,合并新增
-同步到哪個類別,Which category to sync to?,同步到哪個類別,同步到哪个类别
-同步到百合會,Sync to Yamibo,同步到百合會,同步到百合会
-同步到百合會收藏嗎,Will it be synchronized to Lily Favorite?,同步到百合會收藏嗎,同步到百合会收藏吗
-同步失敗,Sync failed,同步失敗,同步失败
-同步已中斷,Sync interrupted,同步已中斷,同步已中断
-同步百合會收藏,Synchronous Yamibo Favorite,同步百合會收藏,同步百合会收藏
-同步移除百合會收藏嗎,Will the favorite of Lily be removed simultaneously?,同步移除百合會收藏嗎,同步移除百合会收藏吗
-同步花費時間,Synchronization takes time,同步花費時間,同步花费时间
-同步過程發生錯誤,An error occurred during synchronization,同步過程發生錯誤,同步过程发生错误
 回復,Reply,回復,回复
 回復成功,Reply successful,回復成功,回复成功
 回覆,Reply,回覆,回复
@@ -115,7 +104,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 子版區,subreddit area,子版區,子版区
 字體大小,font size,字體大小,字体大小
 學歷,Educational qualifications,學歷,学历
-完全移除收藏時詢問同步刪除,Ask for simultaneous deletion when completely removing favorites,完全移除收藏時詢問同步刪除,完全移除收藏时询问同步删除
 完全移除收藏預設動作,Completely remove favorite preset actions,完全移除收藏預設動作,完全移除收藏预设动作
 完全覆蓋,Overwrite completely,完全覆蓋,完全覆盖
 完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。,"After completing the Cloudflare verification, the program will fill in all the time after successful sign-in until it can no longer be filled in.",完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。,完成 Cloudflare 验证后，程式会在签到成功后一路补到不能再补。
@@ -125,7 +113,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 對象,object,對象,对象
 小說,novel,小說,小说
 尚未取得簽到資訊,Sign-in information has not been obtained yet,尚未取得簽到資訊,尚未取得签到资讯
-尚未開始同步,Sync has not started yet,尚未開始同步,尚未开始同步
 尚無收藏資料,No favorites yet,尚無收藏資料,尚无收藏资料
 尚無閱讀時數資料,No reading hours data yet,尚無閱讀時數資料,尚无阅读时数资料
 已中斷收藏更新檢查,Favorite update check interrupted,已中斷收藏更新檢查,已中断收藏更新检查
@@ -137,14 +124,8 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 已刷新閱讀歷史紀錄,Reading history has been refreshed,已刷新閱讀歷史紀錄,已刷新阅读历史纪录
 已加入大類,Already added to major categories,已加入大類,已加入大类
 已加入收藏，預設存入未分類,"Already added to favorites, default saved to uncategorized",已加入收藏，預設存入未分類,已加入收藏，预设存入未分类
-已加入本地收藏，但找不到同步目標。,"Added to local favorite, but sync target not found.",已加入本地收藏，但找不到同步目標。,已加入本地收藏，但找不到同步目标。
 已加入本地收藏，預設存入未分類,"Already added to local favorite, default saved to uncategorized",已加入本地收藏，預設存入未分類,已加入本地收藏，预设存入未分类
-已匯入到本地,Imported to local,已匯入到本地,已汇入到本地
 已取消收藏更新檢查,Favorite update check canceled,已取消收藏更新檢查,已取消收藏更新检查
-已同步至百合會,Already synced to Yamibo,已同步至百合會,已同步至百合会
-同步至百合會失敗：{},Failed to sync to Yamibo: {},同步至百合會失敗：{},同步至百合会失败：{}
-百合會已收藏，但未取得收藏識別碼,Bookmarked on Yamibo but no favorite ID was returned,百合會已收藏，但未取得收藏識別碼,百合会已收藏，但未获取收藏标识码
-百合會收藏識別碼不可用。請到收藏頁使用「同步百合會收藏」重新對齊識別碼後再試。,The Yamibo favorite ID is unavailable. Use Sync Yamibo Favorites on the Favorites page to realign IDs before retrying.,百合會收藏識別碼不可用。請到收藏頁使用「同步百合會收藏」重新對齊識別碼後再試。,百合会收藏标识码不可用。请到收藏页使用“同步百合会收藏”重新对齐标识码后再试。
 正在收藏本版...,Bookmarking this forum...,正在收藏本版...,正在收藏本版...
 已收藏本版,Forum bookmarked,已收藏本版,已收藏本版
 正在解除本版收藏...,Removing forum bookmark...,正在解除本版收藏...,正在解除本版收藏...
@@ -191,9 +172,7 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 手動模式下只保存這個偏好；半自動模式才會真的自動補簽。,"In manual mode, only this preference is saved; in semi-automatic mode, the signature will be replenished automatically.",手動模式下只保存這個偏好；半自動模式才會真的自動補簽。,手动模式下只保存这个偏好；半自动模式才会真的自动补签。
 打卡統計,Check-in statistics,打卡統計,打卡统计
 打開簽到頁 WebView,Open the check-in page WebView,打開簽到頁 WebView,打开签到页 WebView
-打開進度,open progress,打開進度,打开进度
 找不到指定的樓層，已跳轉至最接近的樓層,The specified floor cannot be found. Jumped to the nearest floor.,找不到指定的樓層，已跳轉至最接近的樓層,找不到指定的楼层，已跳转至最接近的楼层
-找不到這個同步任務。,The synchronization task cannot be found.,找不到這個同步任務。,找不到这个同步任务。
 投票成功，正在刷新頁面...,"The vote was successful, refreshing the page...",投票成功，正在刷新頁面...,投票成功，正在刷新页面...
 折線圖,Line chart,折線圖,折线图
 推薦閱讀的日志,Recommended reading diary,推薦閱讀的日志,推荐阅读的日志
@@ -216,14 +195,12 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 收藏選單,favorites menu,收藏選單,收藏选单
 收藏顯示,Favorite display,收藏顯示,收藏显示
 新增、編輯、刪除或調整你的收藏類別,"Add, edit, delete or adjust your favorite categories",新增、編輯、刪除或調整你的收藏類別,新增、编辑、删除或调整你的收藏类别
-新增收藏時詢問同步,Ask for synchronization when adding a favorite,新增收藏時詢問同步,新增收藏时询问同步
 新增收藏預設動作,Added new favorite preset actions,新增收藏預設動作,新增收藏预设动作
 新增書籤,Add bookmark,新增書籤,新增书签
 新增筆記,Add new note,新增筆記,新增笔记
 新增類別,Add category,新增類別,新增类别
 方向切換距離,Direction switch distance,方向切換距離,方向切换距离
 日志評論,Log comments,日志評論,日志评论
-日誌,Blog,日誌,日志
 星星按鈕可直接收藏，長按可指定小集合,"The star button can be directly collected, and a long press can be used to specify a small favorite.",星星按鈕可直接收藏，長按可指定小集合,星星按钮可直接收藏，长按可指定小集合
 是否要刪除所有路徑下的收藏,Do you want to delete favorites under all paths?,是否要刪除所有路徑下的收藏,是否要删除所有路径下的收藏
 智能更新策略尚未接入，暫停週期背景檢查。,"The smart update policy has not been accessed yet, and the periodic background check is suspended.",智能更新策略尚未接入，暫停週期背景檢查。,智能更新策略尚未接入，暂停周期背景检查。
@@ -232,7 +209,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 更新檢查被系統中斷,Update check was interrupted by the system,更新檢查被系統中斷,更新检查被系统中断
 更新頁不需要網路載入,The update page does not require network loading,更新頁不需要網路載入,更新页不需要网路载入
 書櫃,bookcase,書櫃,书柜
-最後一次同步時間,Last sync time,最後一次同步時間,最后一次同步时间
 最後訪問,last visited,最後訪問,最后访问
 最新發表的日志,Latest published logs,最新發表的日志,最新发表的日志
 最近閱讀 ,Recently read,最近閱讀 ,最近阅读 
@@ -243,17 +219,13 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 本月時數,Hours of the month,本月時數,本月时数
 本月簽到表格,Sign-in form for this month,本月簽到表格,本月签到表格
 查看標籤列表,View tag list,查看標籤列表,查看标签列表
-查看進度,View progress,查看進度,查看进度
 標為已讀,Mark as read,標為已讀,标为已读
 標為未讀,Mark as unread,標為未讀,标为未读
 標籤列表,tag list,標籤列表,标签列表
 檢查版本、下載安裝檔與打開安裝流程,"Check versions, download installer files, and open the installation flow",檢查版本、下載安裝檔與打開安裝流程,检查版本、下载安装档与打开安装流程
-檢查通知權限、電池最佳化與背景同步所需的系統設定。,"Check system settings required for notification permissions, battery optimization, and background sync.",檢查通知權限、電池最佳化與背景同步所需的系統設定。,检查通知权限、电池最佳化与背景同步所需的系统设定。
-正在取得收藏頁,Getting favorites,正在取得收藏頁,正在取得收藏页
-正在同步到百合會...,Synchronizing to Yamibo...,正在同步到百合會...,正在同步到百合会...
+檢查通知權限、電池最佳化與背景更新所需的系統設定。,"Check system settings required for notification permissions, battery optimization, and background updates.",檢查通知權限、電池最佳化與背景更新所需的系統設定。,检查通知权限、电池最佳化与后台更新所需的系统设定。
 正在定位連結,Locating link,正在定位連結,正在定位连结
 正在建立備份,Creating backup,正在建立備份,正在建立备份
-正在建立同步任務,Creating synchronization task,正在建立同步任務,正在建立同步任务
 正在從百合會移除收藏...,Removing favorites from Yamibo...,正在從百合會移除收藏...,正在从百合会移除收藏...
 正在檢查收藏更新,Checking for favorites updates,正在檢查收藏更新,正在检查收藏更新
 正在簽到...,Checking in...,正在簽到...,正在签到...
@@ -312,9 +284,7 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 發送,send,發送,发送
 發送中,Sending,發送中,发送中
 發送回覆,Send reply,發送回覆,发送回覆
-百合會收藏已同步到本地,Yamibo favorite has been synchronized to the local,百合會收藏已同步到本地,百合会收藏已同步到本地
 百合會維護中...現在不是簽到的好時機呢,Yamibo is under maintenance... Now is not a good time to sign in.,百合會維護中...現在不是簽到的好時機呢,百合会维护中...现在不是签到的好时机呢
-目前無法啟動背景同步，請在 App 前景時重試。,"Background sync cannot be started at this time, please try again with the app in the foreground.",目前無法啟動背景同步，請在 App 前景時重試。,目前无法启动背景同步，请在 App 前景时重试。
 目前無法定位跳轉位置,Unable to locate the target position right now,目前無法定位跳轉位置,目前无法定位跳转位置
 目前無法自動簽到，請改用手動模式,"Automatic check-in is currently unavailable, please use manual mode instead",目前無法自動簽到，請改用手動模式,目前无法自动签到，请改用手动模式
 目前選取的收藏中，至少有一項存在於多個收藏路徑。,At least one item in the currently selected favorite exists in multiple favorite paths.,目前選取的收藏中，至少有一項存在於多個收藏路徑。,目前选取的收藏中，至少有一项存在于多个收藏路径。
@@ -344,7 +314,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 簽到資訊,Sign-in information,簽到資訊,签到资讯
 簽到頁載入失敗,Sign-in page failed to load,簽到頁載入失敗,签到页载入失败
 系統列,system column,系統列,系统列
-系統目前不允許啟動背景同步，請在 App 前景時重試。,The system currently does not allow background synchronization to be initiated. Please try again with the app in the foreground.,系統目前不允許啟動背景同步，請在 App 前景時重試。,系统目前不允许启动背景同步，请在 App 前景时重试。
 編輯,edit,編輯,编辑
 編輯筆記,Edit notes,編輯筆記,编辑笔记
 編輯集合,Edit collection,編輯集合,编辑集合
@@ -354,15 +323,12 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 總積分,total points,總積分,总积分
 繁體中文,Traditional Chinese,繁體中文,繁体中文
 繼續,continue,繼續,继续
-繼續同步,Continue syncing,繼續同步,继续同步
 繼續閱讀,Continue reading,繼續閱讀,继续阅读
 置頂,pin to top,置頂,置顶
-背景同步任務已中斷，可重新同步。,The background synchronization task has been interrupted and can be resynchronized.,背景同步任務已中斷，可重新同步。,背景同步任务已中断，可重新同步。
 自動備份,Automatic backup,自動備份,自动备份
 自動生成格式：YamiboApp-YYYYMMDD-HHmmss.yamibobak,Auto-generated format: YamiboApp-YYYYMMDD-HHmmss.yamibobak,自動生成格式：YamiboApp-YYYYMMDD-HHmmss.yamibobak,自动生成格式：YamiboApp-YYYYMMDD-HHmmss.yamibobak
 自動進行補簽,Automatic re-signing,自動進行補簽,自动进行补签
 自定義頭銜,Custom title,自定義頭銜,自定义头衔
-若收藏尚未同步，可使用右上角 ⋮ > 同步百合會收藏 同步,"If favorites have not been synced yet, use top-right menu > Sync Yamibo favorites.",若收藏尚未同步，可使用右上角 ⋮ > 同步百合會收藏 同步,若收藏尚未同步，可使用右上角 ⋮ > 同步百合会收藏 同步
 若等待過久可重新載入,"If you wait too long, you can reload it.",若等待過久可重新載入,若等待过久可重新载入
 處理中...,Processing...,處理中...,处理中...
 補簽,Re-signing,補簽,补签
@@ -371,7 +337,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 複製連結,Copy link,複製連結,复制连结
 複製連結地址,Copy link address,複製連結地址,复制连结地址
 複製連結文字,Copy link text,複製連結文字,复制连结文字
-要將此收藏同步到百合會嗎？,Do you want to sync this favorite to Yamibo?,要將此收藏同步到百合會嗎？,要将此收藏同步到百合会吗？
 要將此收藏從百合會網站移除嗎？,Do you want to remove this favorite from the Yamibo website?,要將此收藏從百合會網站移除嗎？,要将此收藏从百合会网站移除吗？
 觸控分區,Touch area,觸控分區,触控分区
 記住這次選擇,Remember this choice,記住這次選擇,记住这次选择
@@ -385,8 +350,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 該樓頂/底部,Top/bottom of this post,該樓頂/底部,该楼顶/底部
 該頁頂/底部,Top/bottom of this page,該頁頂/底部,该页顶/底部
 說明,illustrate,說明,说明
-請保持 App 在前景後再開始同步。,Please keep the app in the foreground before starting sync.,請保持 App 在前景後再開始同步。,请保持 App 在前景后再开始同步。
-請先允許通知權限，背景同步才會顯示在通知欄。,Please allow notification permission first before background synchronization will be displayed in the notification bar.,請先允許通知權限，背景同步才會顯示在通知欄。,请先允许通知权限，背景同步才会显示在通知栏。
 請先打開簽到頁 WebView 讓程式抓到頁面內容，或使用下方按鈕手動刷新。,"Please open the check-in page WebView first to let the program capture the page content, or use the button below to refresh manually.",請先打開簽到頁 WebView 讓程式抓到頁面內容，或使用下方按鈕手動刷新。,请先打开签到页 WebView 让程式抓到页面内容，或使用下方按钮手动刷新。
 請先登入後再搜尋,Please log in first before searching,請先登入後再搜尋,请先登入后再搜寻
 請先登入後再發送消息,Please log in first before sending message,請先登入後再發送消息,请先登入后再发送消息
@@ -413,8 +376,7 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 輸入關鍵字或帖子連結,Enter keyword or post link,輸入關鍵字或帖子連結,输入关键字或帖子连结
 輸入頁碼,Enter page number,輸入頁碼,输入页码
 這個集合還沒有內容,This collection has no content yet,這個集合還沒有內容,这个集合还没有内容
-這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。,"The status and progress of the latest favorite synchronization will be displayed here. Once the sync has started, you can also reopen the progress screen from here.",這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。,这里会显示最近一次收藏同步的状态与进度。同步开始后，你也可以从这里重新打开进度画面。
-通知與背景同步設定,Notification and background synchronization settings,通知與背景同步設定,通知与背景同步设定
+通知與背景更新設定,Notification and background updates settings,通知與背景更新設定,通知与后台更新设定
 連結選項,Link options,連結選項,连结选项
 選單,Menu,選單,选单
 選擇頁面,Select page,選擇頁面,选择页面
@@ -428,8 +390,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 錯誤,mistake,錯誤,错误
 長條圖,bar chart,長條圖,长条图
 開啟後，刪除收藏時不再跳出確認視窗。,"After turning it on, the confirmation window will no longer pop up when deleting favorites.",開啟後，刪除收藏時不再跳出確認視窗。,开启后，删除收藏时不再跳出确认视窗。
-開啟後，收藏將完全消失時會詢問是否同步從百合會移除。,"After turning it on, when the favorite disappears completely, you will be asked whether to synchronize it with the Yamibo.",開啟後，收藏將完全消失時會詢問是否同步從百合會移除。,开启后，收藏将完全消失时会询问是否同步从百合会移除。
-開啟後，新建收藏時會詢問是否同步到百合會。,"After turning it on, when creating a new favorite, you will be asked whether to synchronize it to Yamibo.",開啟後，新建收藏時會詢問是否同步到百合會。,开启后，新建收藏时会询问是否同步到百合会。
 開啟替代頁,Open alternative page,開啟替代頁,开启替代页
 開始全域刷新收藏更新,Start global refresh of favorite updates,開始全域刷新收藏更新,开始全域刷新收藏更新
 開始刷新,Start refreshing,開始刷新,开始刷新
@@ -441,7 +401,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 閱讀模式,reading mode,閱讀模式,阅读模式
 閱讀統計,reading statistics,閱讀統計,阅读统计
 閱讀進度,Reading progress,閱讀進度,阅读进度
-關閉這個畫面不會中止同步，你之後仍可從收藏頁或設定頁重新查看進度。,"Closing this screen will not abort synchronization, and you can still check the progress again later from the Favorites page or Settings page.",關閉這個畫面不會中止同步，你之後仍可從收藏頁或設定頁重新查看進度。,关闭这个画面不会中止同步，你之后仍可从收藏页或设定页重新查看进度。
 附件選項,Accessory options,附件選項,附件选项
 隨便看看,Browse random blogs,隨便看看,随便看看
 隱藏,hide,隱藏,隐藏
@@ -452,7 +411,6 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 顏色主題,color theme,顏色主題,颜色主题
 類別名稱,Category name,類別名稱,类别名称
 顯示收藏更新檢查進度與結果,Display favorite update check progress and results,顯示收藏更新檢查進度與結果,显示收藏更新检查进度与结果
-顯示百合會收藏同步進度,Display Yamibo favorite synchronization progress,顯示百合會收藏同步進度,显示百合会收藏同步进度
 顯示閱讀進度提示,Show reading progress indicator,顯示閱讀進度提示,显示阅读进度提示
 點擊展開 / 收起,Click to expand/collapse,點擊展開 / 收起,点击展开 / 收起
 點擊跳轉到評論區,Click to jump to the comment area,點擊跳轉到評論區,点击跳转到评论区
@@ -600,7 +558,7 @@ Thread,Thread,Thread,Thread
 沒有找到目前版本的更新日誌。,沒有找到目前版本的更新日誌。,沒有找到目前版本的更新日誌。,沒有找到目前版本的更新日誌。
 沒有符合篩選的下載內容,No downloads match the filter,沒有符合篩選的下載內容,没有符合筛选的下载内容
 添加 {} 為好友，附言:,添加 {} 為好友，附言:,添加 {} 為好友，附言:,添加 {} 為好友，附言:
-清空現有設定與收藏狀態後再還原,清空現有設定與收藏狀態後再還原,清空現有設定與收藏狀態後再還原,清空現有設定與收藏狀態後再還原
+以備份取代本機資料。同步後，備份中沒有的帖子可能也會從書櫃和網站收藏移除。,Replace local data with this backup. Syncing may also remove posts missing from the backup from your shelf and website favorites.,以備份取代本機資料。同步後，備份中沒有的帖子可能也會從書櫃和網站收藏移除。,以备份取代本机资料。同步后，备份中没有的帖子可能也会从书柜和网站收藏移除。
 清除,Clear,清除,清除
 清除全部閱讀紀錄,清除全部閱讀紀錄,清除全部閱讀紀錄,清除全部閱讀紀錄
 清除圖片、頁面與其他暫存資料，釋放目前已使用的儲存空間。,清除圖片、頁面與其他暫存資料，釋放目前已使用的儲存空間。,清除圖片、頁面與其他暫存資料，釋放目前已使用的儲存空間。,清除圖片、頁面與其他暫存資料，釋放目前已使用的儲存空間。
@@ -732,7 +690,6 @@ RSS 漫畫章節,RSS manga chapter,RSS 漫畫章節,RSS 漫画章节
 儲存檔案,Save file,儲存檔案,储存文件
 找不到可分享檔案的 App,No app is available to share this file,找不到可分享檔案的 App,找不到可分享文件的 App
 另有 {} 個收藏夾,{} more folders,另有 {} 個收藏夾,另有 {} 个收藏夹
-，另有 {} 筆,", {} more",，另有 {} 筆,，另有 {} 条
 已匯出 {},Exported {},已匯出 {},已导出 {}
 已載入：新增 {} 項，重用 {} 項，跳過 {} 項,"Imported: {} created, {} reused, {} skipped",已載入：新增 {} 項，重用 {} 項，跳過 {} 項,已载入：新增 {} 项，重用 {} 项，跳过 {} 项
 建立新收藏夾,Create new folders,建立新收藏夾,建立新收藏夹
@@ -797,144 +754,33 @@ RSS收藏,RSS favorites,RSS收藏,RSS收藏
 解除收藏失敗，已重新整理收藏識別碼，請再試一次。,Removal failed. The favorite ID was refreshed; please try again.,解除收藏失敗，已重新整理收藏識別碼，請再試一次。,移除收藏失败，已刷新收藏标识码，请重试。
 解除收藏失敗，重新整理後仍無法取得收藏識別碼。,Removal failed and the favorite ID is still unavailable after refresh.,解除收藏失敗，重新整理後仍無法取得收藏識別碼。,移除收藏失败，刷新后仍无法取得收藏标识码。
 解除收藏失敗，且收藏識別碼重新整理失敗，請稍後再試。,Removal failed and the favorite ID could not be refreshed. Please try again later.,解除收藏失敗，且收藏識別碼重新整理失敗，請稍後再試。,移除收藏失败，且收藏标识码刷新失败，请稍后重试。
-上傳目前資料,Upload current data,上傳目前資料,上传当前数据
-以雲端備份替換全部同步資料，下一步會再次確認。,Replace all synchronized data with the cloud backup. You will be asked to confirm again.,以雲端備份替換全部同步資料，下一步會再次確認。,使用云端备份替换全部同步数据。下一步会再次确认。
-保留較新的本機或雲端紀錄，不讓舊紀錄覆蓋新紀錄。,Keep the newer local or cloud record so older records cannot overwrite newer ones.,保留較新的本機或雲端紀錄，不讓舊紀錄覆蓋新紀錄。,保留较新的本地或云端记录，避免旧记录覆盖新记录。
-再次確認清除雲端資料,Confirm cloud data deletion again,再次確認清除雲端資料,再次确认清除云端数据
 合併,Merge,合併,合并
-同步範圍,Sync scope,同步範圍,同步范围
-同步設定、收藏與閱讀紀錄,"Sync settings, favorites, and reading history",同步設定、收藏與閱讀紀錄,同步设置、收藏与阅读记录
-同步詳情,Sync details,同步詳情,同步详情
-展開同步詳情,Expand sync details,展開同步詳情,展开同步详情
-收合同步詳情,Collapse sync details,收合同步詳情,收合同步详情
-每次同步都包含全部設定、收藏與閱讀紀錄。,"Every sync includes all settings, favorites, and reading history.",每次同步都包含全部設定、收藏與閱讀紀錄。,每次同步都包含全部设置、收藏与阅读记录。
-清除雲端資料,Delete cloud data,清除雲端資料,清除云端数据
-清除雲端連結紀錄快取,Clear cloud link cache,清除雲端連結紀錄快取,清除云端链接记录缓存
-確定要清除雲端同步資料嗎？,Are you sure you want to delete the cloud sync data?,確定要清除雲端同步資料嗎？,确定要清除云端同步数据吗？
-確認清除,Confirm deletion,確認清除,确认清除
-立即同步,Sync now,立即同步,立即同步
-自動同步,Automatic sync,自動同步,自动同步
 覆蓋,Overwrite,覆蓋,覆盖
-載入雲端備份,Load cloud backup,載入雲端備份,载入云端备份
-這是最後確認。清除後無法從雲端復原。,This is the final confirmation. Deleted data cannot be recovered from the cloud.,這是最後確認。清除後無法從雲端復原。,这是最后确认。清除后无法从云端恢复。
 選擇套用方式,Choose how to apply,選擇套用方式,选择应用方式
-重新檢查雲端備份,Check cloud backup again,重新檢查雲端備份,重新检查云端备份
-雲端備份狀態,Cloud backup status,雲端備份狀態,云端备份状态
-雲端同步,Cloud sync,雲端同步,云端同步
-雲端功能,Cloud features,雲端功能,云端功能
-{} 秒後可確認,Confirm in {} seconds,{} 秒後可確認,{} 秒后可确认
-同步核心尚未連接,Sync core is not connected,同步核心尚未連接,同步核心尚未连接
-同步核心尚未啟用,Sync core is not enabled,同步核心尚未啟用,同步核心尚未启用
-介面已就緒，雲端同步功能將由新架構提供,"The interface is ready; cloud sync will be provided by the new architecture",介面已就緒，雲端同步功能將由新架構提供,界面已就绪，云端同步功能将由新架构提供
-背景同步尚未提供,Background sync is not available yet,背景同步尚未提供,后台同步尚未提供
-雲端備份,Cloud backup,雲端備份,云端备份
 尚未連接,Not connected,尚未連接,尚未连接
-最後驗證,Last verified,最後驗證,最后验证
 尚無紀錄,No records yet,尚無紀錄,暂无记录
 尚未提供,Not available yet,尚未提供,尚未提供
 本機變更,Local changes,本機變更,本地更改
 尚未檢查,Not checked yet,尚未檢查,尚未检查
-最近結果,Recent result,最近結果,最近结果
-同步資料,Sync data,同步資料,同步数据
-設定、收藏與閱讀紀錄會以操作紀錄自動合併；不會以空白或舊快照覆蓋雲端。,"Settings, favorites, and reading history are merged as operations; empty or stale snapshots never replace cloud data.",設定、收藏與閱讀紀錄會以操作紀錄自動合併；不會以空白或舊快照覆蓋雲端。,设置、收藏与阅读记录会以操作记录自动合并；不会以空白或旧快照覆盖云端。
 {}：{},{}: {},{}：{},{}：{}
-進階資料操作,Advanced data operations,進階資料操作,高级数据操作
-僅在一般同步無法解決資料差異時使用。確認前會重新比較本機與雲端。,Use only when ordinary sync cannot resolve a data difference. Local and cloud data are compared again before confirmation.,僅在一般同步無法解決資料差異時使用。確認前會重新比較本機與雲端。,仅在常规同步无法解决数据差异时使用。确认前会重新比较本地与云端。
-正在比較資料...,Comparing data...,正在比較資料...,正在比较数据...
-強制上傳本機資料,Force push local data,強制上傳本機資料,强制上传本地数据
-強制載入雲端資料,Force pull cloud data,強制載入雲端資料,强制载入云端数据
-本機與雲端目前沒有差異。,There is currently no difference between local and cloud data.,本機與雲端目前沒有差異。,本地与云端目前没有差异。
-確認強制上傳,Confirm force push,確認強制上傳,确认强制上传
-確認強制載入,Confirm force pull,確認強制載入,确认强制载入
-本機資料將成為權威；雲端獨有資料會被明確刪除。,Local data will become authoritative; cloud-only data will be explicitly deleted.,本機資料將成為權威；雲端獨有資料會被明確刪除。,本地数据将成为权威；云端独有数据会被明确删除。
-雲端資料將成為權威；未上傳的本機差異會被捨棄。,Cloud data will become authoritative; unuploaded local differences will be discarded.,雲端資料將成為權威；未上傳的本機差異會被捨棄。,云端数据将成为权威；未上传的本地差异会被舍弃。
 本地資料備份,Local data backup,本地資料備份,本地数据备份
 備份收藏、設定、歷史進度與更新紀錄,"Back up favorites, settings, reading progress, and update records",備份收藏、設定、歷史進度與更新紀錄,备份收藏、设置、历史进度与更新记录
 備份範圍包含收藏、設定、筆記、書籤、歷史進度與更新紀錄。,"Backup includes favorites, settings, notes, bookmarks, reading progress, and update records.",備份範圍包含收藏、設定、筆記、書籤、歷史進度與更新紀錄。,备份范围包含收藏、设置、笔记、书签、历史进度与更新记录。
 還原完成：收藏 {}，設定 {}，歷史進度 {}，更新紀錄 {},"Restore complete: {} favorites, {} settings, {} history/progress records, {} update records",還原完成：收藏 {}，設定 {}，歷史進度 {}，更新紀錄 {},还原完成：收藏 {}，设置 {}，历史进度 {}，更新记录 {}
 略過無法對應的輔助紀錄 {},Skipped {} unmatched auxiliary records,略過無法對應的輔助紀錄 {},略过无法对应的辅助记录 {}
 下載內容會存放在本地資料備份指定的資料夾。,Downloaded content is stored in the folder selected under Local data backup.,下載內容會存放在本地資料備份指定的資料夾。,下载内容会存放在本地数据备份指定的文件夹。
-Journal 清理,Journal cleanup,Journal 清理,Journal 清理
-Journal 清理程序等待下一次重新驗證：{},Journal cleanup is waiting for the next verification: {},Journal 清理程序等待下一次重新驗證：{},Journal 清理程序等待下一次重新验证：{}
-上傳至雲端,Upload to cloud,上傳至雲端,上传至云端
-已收斂,Converged,已收斂,已收敛
-已有同步工作執行中,A sync is already running,已有同步工作執行中,已有同步任务执行中
-已有同步或 Journal 維護工作執行中,A sync or Journal maintenance task is already running,已有同步或 Journal 維護工作執行中,已有同步或 Journal 维护任务执行中
-已完成一個非活躍 Journal 的安全清理,Safely cleaned up one inactive Journal,已完成一個非活躍 Journal 的安全清理,已完成一个非活跃 Journal 的安全清理
 已啟用,Enabled,已啟用,已启用
-已排定 App 啟動同步,App startup sync scheduled,已排定 App 啟動同步,已安排 App 启动同步
-已排定自動同步,Automatic sync scheduled,已排定自動同步,已安排自动同步
-已排定離開前台同步,Foreground exit sync scheduled,已排定離開前台同步,已安排离开前台同步
-已清除 {} 筆雲端同步資料；本機資料已排入安全重建,Deleted {} cloud sync records; local data is queued for safe rebuilding,已清除 {} 筆雲端同步資料；本機資料已排入安全重建,已清除 {} 条云端同步数据；本地数据已排入安全重建
-已清除 {} 筆雲端連結紀錄；下次同步會重新驗證最新索引,Deleted {} cached cloud links; the latest index will be verified on the next sync,已清除 {} 筆雲端連結紀錄；下次同步會重新驗證最新索引,已清除 {} 条云端链接记录；下次同步会重新验证最新索引
 已關閉,Disabled,已關閉,已关闭
-已驗證 {} 個 Journal，尚無可清理項目,Verified {} Journals; none are ready for cleanup,已驗證 {} 個 Journal，尚無可清理項目,已验证 {} 个 Journal，暂无可清理项目
-分類更新範圍,Category update scope,分類更新範圍,分类更新范围
-文章閱讀進度,Thread reading progress,文章閱讀進度,文章阅读进度
-本機或雲端資料已變更，請重新檢視差異後再確認,Local or cloud data changed; review the differences again before confirming,本機或雲端資料已變更，請重新檢視差異後再確認,本地或云端数据已变更，请重新查看差异后再确认
-正在同步操作紀錄,Syncing operation records,正在同步操作紀錄,正在同步操作记录
-正在安全載入雲端紀錄，本階段不會上傳本機資料,Safely loading cloud records; local data will not be uploaded during this phase,正在安全載入雲端紀錄，本階段不會上傳本機資料,正在安全加载云端记录，本阶段不会上传本地数据
-正在執行強制上傳並驗證雲端結果,Force uploading and verifying the cloud result,正在執行強制上傳並驗證雲端結果,正在执行强制上传并验证云端结果
-正在載入並套用已驗證的雲端狀態,Loading and applying the verified cloud state,正在載入並套用已驗證的雲端狀態,正在加载并应用已验证的云端状态
-正在驗證並清除雲端同步資料,Verifying and deleting cloud sync data,正在驗證並清除雲端同步資料,正在验证并清除云端同步数据
 同步中,Syncing,同步中,同步中
-同步完成：接收 {}、確認 {},Sync complete: received {}; acknowledged {},同步完成：接收 {}、確認 {},同步完成：接收 {}、确认 {}
-同步狀態,Sync status,同步狀態,同步状态
-同步就緒,Sync ready,同步就緒,同步就绪
-同步發生未預期錯誤，已保留待同步操作並排定重試,An unexpected sync error occurred; pending operations were preserved and a retry was scheduled,同步發生未預期錯誤，已保留待同步操作並排定重試,同步发生意外错误，已保留待同步操作并安排重试
-同步資料已隔離；手動同步不會修改本機資料,Sync data is quarantined; manual sync will not modify local data,同步資料已隔離；手動同步不會修改本機資料,同步数据已隔离；手动同步不会修改本地数据
-同步資料已隔離；重新檢查不會修改本機資料,Sync data is quarantined; rechecking will not modify local data,同步資料已隔離；重新檢查不會修改本機資料,同步数据已隔离；重新检查不会修改本地数据
-安全載入完成，套用 {} 筆操作,Safe load complete; applied {} operations,安全載入完成，套用 {} 筆操作,安全加载完成，应用了 {} 条操作
 收藏分類,Favorite category,收藏分類,收藏分类
-收藏分類歸屬,Favorite category assignment,收藏分類歸屬,收藏分类归属
 收藏集合,Favorite collection,收藏集合,收藏集合
-收藏集合歸屬,Favorite collection assignment,收藏集合歸屬,收藏集合归属
 收藏項目,Favorite item,收藏項目,收藏项目
-有資料需要檢查,Data needs review,有資料需要檢查,有数据需要检查
-此平台尚未提供背景同步,Background sync is not available on this platform,此平台尚未提供背景同步,此平台尚未提供后台同步
-自動同步已關閉,Automatic sync is disabled,自動同步已關閉,自动同步已关闭
-自動同步排程設定已更新,Automatic sync schedule updated,自動同步排程設定已更新,自动同步计划设置已更新
-更新 {},Updated {},更新 {},更新 {}
-供應端暫停,Provider paused,供應端暫停,服务端暂停
-尚未啟用,Not enabled,尚未啟用,尚未启用
-忽略 {},Dismissed {},忽略 {},忽略 {}
-版塊更新範圍,Forum update scope,版塊更新範圍,版块更新范围
-待上傳操作,Pending uploads,待上傳操作,待上传操作
 書籤,Bookmark,書籤,书签
 執行中,Running,執行中,执行中
-強制載入完成：已套用 {} 項差異,Force pull complete: applied {} differences,強制載入完成：已套用 {} 項差異,强制加载完成：已应用 {} 项差异
-從雲端套用,Applied from cloud,從雲端套用,从云端应用
 最近更新,Recent updates,最近更新,最近更新
-登入狀態已過期，請先刷新登入狀態,Login has expired; refresh your login status first,登入狀態已過期，請先刷新登入狀態,登录状态已过期，请先刷新登录状态
-登入狀態已過期；重新整理登入後會先載入仍存活的雲端資料,Login has expired; after refreshing it the app will first load any surviving cloud data,登入狀態已過期；重新整理登入後會先載入仍存活的雲端資料,登录状态已过期；刷新登录后会先加载仍存在的云端数据
-登入狀態不足，Journal 清理已暫停,Login is unavailable; Journal cleanup is paused,登入狀態不足，Journal 清理已暫停,登录状态不可用，Journal 清理已暂停
 登入狀態需要刷新,Login needs to be refreshed,登入狀態需要刷新,登录状态需要刷新
-登入暫停,Paused for login,登入暫停,因登录暂停
-發現 {} 個安全清理候選；目前為只觀察模式,Found {} safe cleanup candidates; currently in observation-only mode,發現 {} 個安全清理候選；目前為只觀察模式,发现 {} 个安全清理候选；目前为仅观察模式
-等待安全載入,Waiting for safe load,等待安全載入,等待安全加载
 等待重試,Waiting to retry,等待重試,等待重试
-開啟 {},Enabled {},開啟 {},开启 {}
-雲端清除未完整確認：{}；下次會先安全載入再繼續,Cloud deletion was not fully confirmed: {}; the next run will safely load data before continuing,雲端清除未完整確認：{}；下次會先安全載入再繼續,云端清除未完整确认：{}；下次会先安全加载再继续
-暫不可用,Temporarily unavailable,暫不可用,暂不可用
-雲端暫時無法使用,Cloud is temporarily unavailable,雲端暫時無法使用,云端暂时无法使用
-同步核心目前無法使用,The sync core is currently unavailable,同步核心目前無法使用,同步核心目前无法使用
-新增 {},Added {},新增 {},新增 {}
-詳細備註,Detail notes,詳細備註,详细备注
-隔離,Quarantined,隔離,隔离
-背景同步已停止，請開啟雲端同步頁面檢查資料,"Background sync has stopped. Open the cloud sync page to review the data.",背景同步已停止，請開啟雲端同步頁面檢查資料,后台同步已停止，请打开云同步页面检查数据
-雲端同步需要檢查,Cloud sync needs review,雲端同步需要檢查,云同步需要检查
-雲端同步警告,Cloud sync alerts,雲端同步警告,云同步警告
-顯示需要使用者處理的雲端同步問題,Shows cloud sync issues that need your attention,顯示需要使用者處理的雲端同步問題,显示需要用户处理的云同步问题
-圖片閱讀進度,Image reading progress,圖片閱讀進度,图片阅读进度
-需要安全載入,Safe load required,需要安全載入,需要安全加载
-標為已讀 {},Marked {} as read,標為已讀 {},标记 {} 条为已读
-標籤漫畫進度,Tagged manga progress,標籤漫畫進度,标签漫画进度
-標籤目錄進度,Tag catalog progress,標籤目錄進度,标签目录进度
-RSS 搜尋進度,RSS search progress,RSS 搜尋進度,RSS 搜索进度
-RSS 目錄進度,RSS catalog progress,RSS 目錄進度,RSS 目录进度
-安全載入完成，套用 {} 筆操作；保留 {} 筆無法解析來源的舊 RSS 閱讀紀錄於本機,"Safe load completed with {} operation(s); {} unresolved legacy RSS reading record(s) remain local",安全載入完成，套用 {} 筆操作；保留 {} 筆無法解析來源的舊 RSS 閱讀紀錄於本機,安全加载完成，应用 {} 条操作；{} 条无法解析来源的旧 RSS 阅读记录保留在本地
 閱讀時間,Reading time,閱讀時間,阅读时间
-關閉 {},Disabled {},關閉 {},关闭 {}
 新消息通知,New message notifications,新消息通知,新消息通知
 定時檢查新消息,Check for new messages periodically,定時檢查新消息,定时检查新消息
 在背景讀取首頁的消息紅點，發現新消息時顯示系統通知。,Read the homepage message indicator in the background and show a system notification when new messages are present.,在背景讀取首頁的消息紅點，發現新消息時顯示系統通知。,在后台读取首页的消息红点，发现新消息时显示系统通知。
@@ -946,27 +792,7 @@ RSS 目錄進度,RSS catalog progress,RSS 目錄進度,RSS 目录进度
 查看通知,View messages,查看通知,查看通知
 不再提醒（僅限今日）,Do not remind again today,不再提醒（僅限今日）,不再提醒（仅限今日）
 您有新的通知，快來看看吧 !,"You have a new notification. Come take a look!",您有新的通知，快來看看吧 !,您有新的通知，快来看看吧 !
-復原資料大小,Recovery payload size,復原資料大小,恢复数据大小
-復原分段進度,Recovery segment progress,復原分段進度,恢复分段进度
-復原待處理操作,Pending recovery operations,復原待處理操作,待处理恢复操作
-需要處理,Needs attention,需要處理,需要处理
-正在分析舊同步資料,Analyzing legacy sync data,正在分析舊同步資料,正在分析旧同步数据
-正在建立安全復原資料,Preparing safe recovery data,正在建立安全復原資料,正在建立安全恢复数据
-正在分段上傳復原資料,Uploading recovery data in segments,正在分段上傳復原資料,正在分段上传恢复数据
-正在驗證復原索引根,Verifying the recovery root,正在驗證復原索引根,正在验证恢复索引根
-正在提交雲端索引,Committing the cloud index,正在提交雲端索引,正在提交云端索引
-正在套用已驗證復原結果,Activating the verified recovery,正在套用已驗證復原結果,正在应用已验证恢复结果
-正在安全清理舊同步資料,Safely cleaning legacy sync data,正在安全清理舊同步資料,正在安全清理旧同步数据
-復原需要處理,Recovery needs attention,復原需要處理,恢复需要处理
-分析中,Analyzing,分析中,分析中
 準備中,Preparing,準備中,准备中
-分段上傳中,Uploading segments,分段上傳中,分段上传中
-發布根索引中,Publishing root,發布根索引中,发布根索引中
-提交索引中,Committing index,提交索引中,提交索引中
-本機啟用中,Activating locally,本機啟用中,本地启用中
-安全清理中,Cleaning safely,安全清理中,安全清理中
-正在自動修復過大的舊同步資料；可稍後重試，進度不會遺失,Automatically repairing oversized legacy sync data; retry later without losing progress,正在自動修復過大的舊同步資料；可稍後重試，進度不會遺失,正在自动修复过大的旧同步数据；稍后重试不会丢失进度
-{} 的資料無法安全轉移，請保留本機資料並查看復原詳情,{} data cannot be transferred safely; keep local data and review recovery details,{} 的資料無法安全轉移，請保留本機資料並查看復原詳情,{} 的数据无法安全转移，请保留本地数据并查看恢复详情
 多選,Select,多選,多选
 取消選取,Cancel selection,取消選取,取消选择
 全不選,Deselect all,全不選,全不选

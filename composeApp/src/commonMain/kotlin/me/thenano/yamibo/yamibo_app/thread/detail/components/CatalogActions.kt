@@ -174,6 +174,7 @@ internal fun CatalogFavoriteRemovalDialogs(
 
     if (showRemovalConfirm) {
         FavoriteRemovalConfirmDialog(
+            includesThread = false,
             onDismiss = {
                 setShowRemovalConfirm(false)
                 clearPendingSelection()

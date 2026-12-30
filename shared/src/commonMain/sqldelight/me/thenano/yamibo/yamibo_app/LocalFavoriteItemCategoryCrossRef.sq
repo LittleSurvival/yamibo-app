@@ -1,34 +1,38 @@
 insertCrossRef:
 INSERT OR IGNORE INTO LocalFavoriteItemCategoryCrossRef(
     itemId, categoryId, createdAt
-) VALUES (?, ?, ?);
+) VALUES (
+    (SELECT id FROM LocalFavoriteItem WHERE id = :itemId AND shelfOwner = (SELECT owner FROM ShelfSession)),
+    (SELECT id FROM LocalFavoriteCategory WHERE id = :categoryId AND shelfOwner = (SELECT owner FROM ShelfSession)),
+    :createdAt
+);
 
 getCategoryIdsByItemId:
 SELECT categoryId FROM LocalFavoriteItemCategoryCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 getItemIdsByCategoryId:
 SELECT itemId FROM LocalFavoriteItemCategoryCrossRef
-WHERE categoryId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND categoryId = ?;
 
 deleteByItemId:
 DELETE FROM LocalFavoriteItemCategoryCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 deleteByItemIdAndCategoryId:
 DELETE FROM LocalFavoriteItemCategoryCrossRef
-WHERE itemId = ? AND categoryId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ? AND categoryId = ?;
 
 countByItemId:
 SELECT COUNT(*) FROM LocalFavoriteItemCategoryCrossRef
-WHERE itemId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND itemId = ?;
 
 deleteByCategoryId:
 DELETE FROM LocalFavoriteItemCategoryCrossRef
-WHERE categoryId = ?;
+WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)) AND categoryId = ?;
 
 getAll:
-SELECT * FROM LocalFavoriteItemCategoryCrossRef;
+SELECT * FROM LocalFavoriteItemCategoryCrossRef WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession));
 
 deleteAll:
-DELETE FROM LocalFavoriteItemCategoryCrossRef;
+DELETE FROM LocalFavoriteItemCategoryCrossRef WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession));

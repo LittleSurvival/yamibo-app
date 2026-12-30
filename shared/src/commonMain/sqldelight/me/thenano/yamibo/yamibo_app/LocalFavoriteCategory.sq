@@ -1,62 +1,64 @@
 insertCategory:
 INSERT INTO LocalFavoriteCategory(
-    name, sortOrder, createdAt, updatedAt
-) VALUES (?, ?, ?, ?);
+    name, sortOrder, createdAt, updatedAt, shelfOwner
+) VALUES (?, ?, ?, ?, (SELECT owner FROM ShelfSession));
 
 getAll:
 SELECT * FROM LocalFavoriteCategory
+WHERE shelfOwner = (SELECT owner FROM ShelfSession)
 ORDER BY sortOrder ASC, id ASC;
 
 getFirstCategory:
 SELECT * FROM LocalFavoriteCategory
+WHERE shelfOwner = (SELECT owner FROM ShelfSession)
 ORDER BY sortOrder ASC, id ASC
 LIMIT 1;
 
 getFirstByName:
 SELECT * FROM LocalFavoriteCategory
-WHERE name = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND name = ?
 ORDER BY id DESC
 LIMIT 1;
 
 getDefaultByName:
 SELECT * FROM LocalFavoriteCategory
-WHERE name = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND name = ?
 ORDER BY sortOrder ASC, id ASC
 LIMIT 1;
 
 getById:
 SELECT * FROM LocalFavoriteCategory
-WHERE id = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?
 LIMIT 1;
 
 getBySyncId:
 SELECT * FROM LocalFavoriteCategory
-WHERE syncId = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND syncId = ?
 LIMIT 1;
 
 setSyncId:
 UPDATE LocalFavoriteCategory
 SET syncId = ?
-WHERE id = ? AND syncId IS NULL;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ? AND syncId IS NULL;
 
 countAll:
-SELECT COUNT(*) FROM LocalFavoriteCategory;
+SELECT COUNT(*) FROM LocalFavoriteCategory WHERE shelfOwner = (SELECT owner FROM ShelfSession);
 
 getMaxSortOrder:
-SELECT MAX(sortOrder) FROM LocalFavoriteCategory;
+SELECT MAX(sortOrder) FROM LocalFavoriteCategory WHERE shelfOwner = (SELECT owner FROM ShelfSession);
 
 updateCategoryName:
 UPDATE LocalFavoriteCategory
 SET name = ?, updatedAt = ?
-WHERE id = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 updateCategoryOrder:
 UPDATE LocalFavoriteCategory
 SET sortOrder = ?, updatedAt = ?
-WHERE id = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 deleteById:
-DELETE FROM LocalFavoriteCategory WHERE id = ?;
+DELETE FROM LocalFavoriteCategory WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 deleteAll:
-DELETE FROM LocalFavoriteCategory;
+DELETE FROM LocalFavoriteCategory WHERE shelfOwner = (SELECT owner FROM ShelfSession);

@@ -6,10 +6,11 @@ import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.repository.thread.storeImagePositionDetail
+import me.thenano.yamibo.yamibo_app.repository.thread.storeTextPositionDetail
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.repository.rss.rssSearchSubscriptionSyncId
 import me.thenano.yamibo.yamibo_app.MangaTagReadingHistory
 import me.thenano.yamibo.yamibo_app.ReadingHistory
 import me.thenano.yamibo.yamibo_app.RssCatalogReadingHistory
@@ -18,7 +19,7 @@ import me.thenano.yamibo.yamibo_app.TagCatalogReadingHistory
 
 class AndroidReadHistoryRepository(
     private val db: Database,
-) : ReadHistoryRepository, SynchronousReaderPersistence {
+) : ReadHistoryRepository {
     constructor(dbFactory: DatabaseFactory) : this(Database(dbFactory.createDriver()))
     private companion object {
         const val COMBINED_HISTORY_BATCH_SIZE = 500L
@@ -28,24 +29,14 @@ class AndroidReadHistoryRepository(
     private val queries = db.readingHistoryQueries
     private val readingTimeQueries = db.readingTimeStatQueries
 
-    override suspend fun savePosition(history: ReadHistoryRepository.ThreadReadingHistory) {
-        savePositionSynchronously(history)
-    }
-
-    override fun threadHistoryForDeletion(tid: ThreadId, type: ReadHistoryRepository.ThreadEntryType, author: UserId?) =
-        queries.getAllByThreadKey(tid.value.toLong(), type.name, author?.value?.toLong() ?: 0L)
-            .executeAsList().map { it.toHistory() }
-
-    override fun allThreadHistoryForDeletion() = queries.getAllForBackup().executeAsList().map { it.toHistory() }
-
     private fun lastVisitForOrigin(history: ReadHistoryRepository.ThreadReadingHistory): Long? =
         queries.timeOfOrigin(history.threadId.value.toLong(), history.threadType.name,
             history.authorId?.value?.toLong() ?: 0L, history.historyOrigin.name).executeAsOneOrNull()
 
-    override fun savePositionSynchronously(history: ReadHistoryRepository.ThreadReadingHistory): Long? =
-        db.transactionWithResult {
+    override suspend fun savePosition(history: ReadHistoryRepository.ThreadReadingHistory) {
+        db.transaction {
             val previous = lastVisitForOrigin(history)
-            if (previous != null && previous > history.lastVisitTime) return@transactionWithResult previous
+            if (previous != null && previous > history.lastVisitTime) return@transaction
             queries.upsert(
                 threadId = history.threadId.value.toLong(),
                 threadType = history.threadType.name,
@@ -76,8 +67,8 @@ class AndroidReadHistoryRepository(
                     history.floorAuthor?.value?.toLong(), history.imageSource, history.imageOccurrence?.toLong())
             }
             queries.trimToLatest(MAX_HISTORY_ITEMS)
-            previous
         }
+    }
 
     override suspend fun getLastVisitTimes(
         lookups: Collection<ReadHistoryRepository.LastVisitLookup>,
@@ -182,22 +173,14 @@ class AndroidReadHistoryRepository(
         threadType: ReadHistoryRepository.ThreadEntryType,
         authorId: UserId?
     ) {
-        getPosition(tid, threadType, authorId)?.let(::deleteHistorySynchronously)
-    }
-
-    override fun deleteHistorySynchronously(history: ReadHistoryRepository.ThreadReadingHistory) {
         queries.deleteByThreadKey(
-            threadId = history.threadId.value.toLong(),
-            threadType = history.threadType.name,
-            authorId = history.authorId?.value?.toLong() ?: 0L
+            threadId = tid.value.toLong(),
+            threadType = threadType.name,
+            authorId = authorId?.value?.toLong() ?: 0L,
         )
     }
 
     override suspend fun deleteAll() {
-        deleteAllThreadHistorySynchronously()
-    }
-
-    override fun deleteAllThreadHistorySynchronously() {
         queries.deleteAll()
     }
 
@@ -217,10 +200,6 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteHistoryBatch(items: List<ReadHistoryRepository.ThreadReadingHistory>) {
-        deleteHistoryBatchSynchronously(items)
-    }
-
-    override fun deleteHistoryBatchSynchronously(items: List<ReadHistoryRepository.ThreadReadingHistory>) {
         if (items.isEmpty()) return
         db.transaction {
             items.forEach { item ->
@@ -263,13 +242,9 @@ class AndroidReadHistoryRepository(
     private val imageQueries = db.imageReadingHistoryQueries
 
     override suspend fun saveImagePosition(history: ReadHistoryRepository.ImageReadingHistory) {
-        saveImagePositionSynchronously(history)
-    }
-
-    override fun saveImagePositionSynchronously(history: ReadHistoryRepository.ImageReadingHistory): Long? =
-        db.transactionWithResult {
+        db.transaction {
             val observed = imageQueries.getByPostId(history.postId.value.toLong()).executeAsOneOrNull()?.lastVisitTime
-            if (observed != null && observed > history.lastVisitTime) return@transactionWithResult observed
+            if (observed != null && observed > history.lastVisitTime) return@transaction
             imageQueries.upsert(
                 postId = history.postId.value.toLong(),
                 threadId = history.threadId.value.toLong(),
@@ -286,8 +261,8 @@ class AndroidReadHistoryRepository(
                     anchor?.scopeAuthor?.value?.toLong())
             }
             imageQueries.trimToLatest(MAX_HISTORY_ITEMS)
-            observed
         }
+    }
 
     override suspend fun getImagePosition(postId: PostId): ReadHistoryRepository.ImageReadingHistory? {
         return imageQueries.getByPostId(postId.value.toLong()).executeAsOneOrNull()?.toReaderPosition()
@@ -329,12 +304,6 @@ class AndroidReadHistoryRepository(
     private val tagCatalogQueries = db.tagCatalogReadingHistoryQueries
 
     override suspend fun saveTagMangaReaderModeHistory(history: ReadHistoryRepository.TagMangaReadingHistory) {
-        saveTagMangaReaderModeHistorySynchronously(history)
-    }
-
-    override fun saveTagMangaReaderModeHistorySynchronously(
-        history: ReadHistoryRepository.TagMangaReadingHistory,
-    ) {
         mangaTagQueries.upsert(
             tagId = history.tagId.value.toLong(),
             tagName = history.tagName,
@@ -371,20 +340,10 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteMangaTagHistory(tagId: TagId) {
-        deleteMangaTagHistorySynchronously(tagId)
-    }
-
-    override fun deleteMangaTagHistorySynchronously(tagId: TagId) {
         mangaTagQueries.deleteByTagId(tagId.value.toLong())
     }
 
     override suspend fun saveTagCatalogThreadHistory(history: ReadHistoryRepository.TagCatalogReadingHistory) {
-        saveTagCatalogThreadHistorySynchronously(history)
-    }
-
-    override fun saveTagCatalogThreadHistorySynchronously(
-        history: ReadHistoryRepository.TagCatalogReadingHistory,
-    ) {
         tagCatalogQueries.upsert(
             tagId = history.tagId.value.toLong(),
             tagName = history.tagName,
@@ -414,10 +373,6 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteTagCatalogThreadHistory(tagId: TagId) {
-        deleteTagCatalogThreadHistorySynchronously(tagId)
-    }
-
-    override fun deleteTagCatalogThreadHistorySynchronously(tagId: TagId) {
         tagCatalogQueries.getByTagId(tagId.value.toLong()).executeAsOneOrNull()?.let { history ->
             queries.deleteByThreadOrigin(
                 threadId = history.threadId,
@@ -433,12 +388,6 @@ class AndroidReadHistoryRepository(
     private val rssCatalogQueries = db.rssCatalogReadingHistoryQueries
 
     override suspend fun saveRssSearchReaderModeHistory(history: ReadHistoryRepository.RssSearchReadingHistory) {
-        saveRssSearchReaderModeHistorySynchronously(history)
-    }
-
-    override fun saveRssSearchReaderModeHistorySynchronously(
-        history: ReadHistoryRepository.RssSearchReadingHistory,
-    ) {
         rssSearchQueries.upsert(
             subscriptionId = history.subscriptionId,
             subscriptionTitle = history.subscriptionTitle,
@@ -461,20 +410,10 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteRssSearchHistory(subscriptionId: Long) {
-        deleteRssSearchHistorySynchronously(subscriptionId)
-    }
-
-    override fun deleteRssSearchHistorySynchronously(subscriptionId: Long) {
         rssSearchQueries.deleteBySubscriptionId(subscriptionId)
     }
 
     override suspend fun saveRssCatalogThreadHistory(history: ReadHistoryRepository.RssCatalogReadingHistory) {
-        saveRssCatalogThreadHistorySynchronously(history)
-    }
-
-    override fun saveRssCatalogThreadHistorySynchronously(
-        history: ReadHistoryRepository.RssCatalogReadingHistory,
-    ) {
         rssCatalogQueries.upsert(
             subscriptionId = history.subscriptionId,
             subscriptionTitle = history.subscriptionTitle,
@@ -505,10 +444,6 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteRssCatalogThreadHistory(subscriptionId: Long) {
-        deleteRssCatalogThreadHistorySynchronously(subscriptionId)
-    }
-
-    override fun deleteRssCatalogThreadHistorySynchronously(subscriptionId: Long) {
         rssCatalogQueries.getBySubscriptionId(subscriptionId).executeAsOneOrNull()?.let { history ->
             queries.deleteByThreadOrigin(
                 threadId = history.threadId,
@@ -718,10 +653,6 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteCombinedHistoryBatch(items: List<ReadHistoryRepository.AnyReadingHistory>) {
-        deleteCombinedHistoryBatchSynchronously(items)
-    }
-
-    override fun deleteCombinedHistoryBatchSynchronously(items: List<ReadHistoryRepository.AnyReadingHistory>) {
         val mangaTagIds = items.filterIsInstance<ReadHistoryRepository.TagMangaReadingHistory>()
             .map { it.tagId.value.toLong() }.distinct()
         val tagCatalogIds = items.filterIsInstance<ReadHistoryRepository.TagCatalogReadingHistory>()
@@ -748,10 +679,6 @@ class AndroidReadHistoryRepository(
     }
 
     override suspend fun deleteAllCombinedHistory() {
-        deleteAllCombinedHistorySynchronously()
-    }
-
-    override fun deleteAllCombinedHistorySynchronously() {
         queries.deleteAll()
         imageQueries.deleteAll()
         mangaTagQueries.deleteAll()
@@ -760,40 +687,7 @@ class AndroidReadHistoryRepository(
         rssCatalogQueries.deleteAll()
     }
 
-    override suspend fun getAllImageHistoryForSync() = imageQueries.getAll().executeAsList().map {
-        ReadHistoryRepository.ImageReadingHistory(
-            postId = PostId(it.postId.toInt()),
-            threadId = ThreadId(it.threadId.toInt()),
-            pageIndex = it.pageIndex.toInt(),
-            totalPages = it.totalPages.toInt(),
-            firstVisibleItemIndex = it.firstVisibleItemIndex?.toInt(),
-            firstVisibleItemOffset = it.firstVisibleItemOffset?.toInt(),
-            lastVisitTime = it.lastVisitTime,
-        )
-    }
-
-    override suspend fun getAllTagMangaHistoryForSync() =
-        mangaTagQueries.getAll().executeAsList().map { it.toHistory() }
-
-    override suspend fun getAllTagCatalogHistoryForSync() =
-        tagCatalogQueries.getAll().executeAsList().map { it.toHistory() }
-
-    override suspend fun getAllRssSearchHistoryForSync() =
-        rssSearchQueries.getAll().executeAsList().map { it.toHistory() }
-
-    override suspend fun getAllRssCatalogHistoryForSync() =
-        rssCatalogQueries.getAll().executeAsList().map { it.toHistory() }
-
-    override suspend fun getRssSubscriptionSyncId(subscriptionId: Long): String? =
-        db.rssSearchSubscriptionQueries.getById(subscriptionId).executeAsOneOrNull()?.let {
-            rssSearchSubscriptionSyncId(it.query, it.forumId)
-        }
-
     override suspend fun recordReadingDuration(dateKey: String, durationMillis: Long) {
-        recordReadingDurationSynchronously(dateKey, durationMillis)
-    }
-
-    override fun recordReadingDurationSynchronously(dateKey: String, durationMillis: Long) {
         if (durationMillis <= 0L) return
         readingTimeQueries.addDuration(dateKey, durationMillis, currentTimeMillis())
     }

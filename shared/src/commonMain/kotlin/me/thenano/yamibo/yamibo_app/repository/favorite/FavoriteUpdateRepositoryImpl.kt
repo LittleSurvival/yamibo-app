@@ -1,4 +1,4 @@
-﻿package me.thenano.yamibo.yamibo_app.repository.favorite
+package me.thenano.yamibo.yamibo_app.repository.favorite
 
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
@@ -15,26 +15,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.FavoriteUpdateRepository.*
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncMutationRecorder
-import me.thenano.yamibo.yamibo_app.repository.appsync.backfillLocalFavoriteData
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncDomainId
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncEntityId
-import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
 import me.thenano.yamibo.yamibo_app.repository.backup.favoriteUpdateEventIdentity
-import me.thenano.yamibo.yamibo_app.store.appsync.LocalSyncOperationDraft
+import me.thenano.yamibo.yamibo_app.repository.shelf.newShelfId
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.*
 import kotlin.math.max
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 
-class FavoriteUpdateRepositoryImpl internal constructor(
+class FavoriteUpdateRepositoryImpl(
     private val db: Database,
     private val localFavoriteRepository: FavoriteStoreRepository,
     private val threadRepository: ThreadRepository,
     private val tagRepository: TagRepository,
     private val rssSearchSubscriptionRepository: RssSearchSubscriptionRepository,
-    private val mutationRecorder: AppSyncMutationRecorder? = null,
 ) : FavoriteUpdateRepository {
     private val targetQueries = db.favoriteUpdateTrackedTargetQueries
     private val eventQueries = db.favoriteUpdateEventQueries
@@ -275,42 +269,23 @@ class FavoriteUpdateRepositoryImpl internal constructor(
     }
 
     override suspend fun markEventRead(eventId: Long) {
-        val event = eventQueries.getById(eventId).executeAsOneOrNull() ?: return
-        val now = currentTimeMillis()
-        recordEventPatch(event.syncId, "readAt", now) {
-            eventQueries.markRead(now, eventId)
-        }
+        eventQueries.markRead(currentTimeMillis(), eventId)
     }
 
     override suspend fun dismissEvent(eventId: Long) {
-        val event = eventQueries.getById(eventId).executeAsOneOrNull() ?: return
-        val now = currentTimeMillis()
-        recordEventPatch(event.syncId, "dismissedAt", now) {
-            eventQueries.dismiss(now, eventId)
-        }
+        eventQueries.dismiss(currentTimeMillis(), eventId)
     }
 
     override suspend fun dismissEvents(eventIds: List<Long>) {
         if (eventIds.isEmpty()) return
-        val events = eventIds.distinct().mapNotNull {
-            eventQueries.getById(it).executeAsOneOrNull()
-        }
         val now = currentTimeMillis()
-        val drafts = events.map {
-            LocalSyncOperationDraft(
-                domainId = SyncDomainId(EVENT_DOMAIN),
-                entityId = SyncEntityId(it.syncId),
-                kind = SyncOperationKind.Patch,
-                fields = mapOf("dismissedAt" to now.toString()),
-            )
-        }
-        recordBatch(drafts) {
-            events.forEach { eventQueries.dismiss(now, it.id) }
+        db.transaction {
+            eventIds.distinct().forEach { eventQueries.dismiss(now, it) }
         }
     }
 
     override suspend fun dismissAllEvents() {
-        dismissEvents(eventQueries.getActive().executeAsList().map { it.id })
+        eventQueries.dismissAll(currentTimeMillis())
     }
 
     override suspend fun getFidFilters(): List<FidFilter> =
@@ -319,12 +294,8 @@ class FavoriteUpdateRepositoryImpl internal constructor(
     override suspend fun setFidEnabled(fid: Int, enabled: Boolean) {
         val now = currentTimeMillis()
         val value = if (enabled) 1L else 0L
-        recordFilterChoice(
-            domain = FID_FILTER_DOMAIN,
-            entityId = "fid:$fid",
-            fields = mapOf("fid" to fid.toString(), "enabled" to enabled.toString()),
-        ) { operationId ->
-            fidChoiceQueries.upsertChoice(fid.toLong(), value, operationId, now)
+        db.transaction {
+            fidChoiceQueries.upsertChoice(fid.toLong(), value, now)
             filterQueries.setEnabled(value, now, fid.toLong())
         }
     }
@@ -340,12 +311,8 @@ class FavoriteUpdateRepositoryImpl internal constructor(
         val syncId = category.syncId ?: return
         val now = currentTimeMillis()
         val value = if (enabled) 1L else 0L
-        recordFilterChoice(
-            domain = CATEGORY_FILTER_DOMAIN,
-            entityId = "category:$syncId",
-            fields = mapOf("categorySyncId" to syncId, "enabled" to enabled.toString()),
-        ) { operationId ->
-            categoryChoiceQueries.upsertChoice(syncId, value, operationId, now)
+        db.transaction {
+            categoryChoiceQueries.upsertChoice(syncId, value, now)
             categoryFilterQueries.setEnabled(value, now, categoryId)
         }
     }
@@ -773,50 +740,26 @@ class FavoriteUpdateRepositoryImpl internal constructor(
             sourceDiscriminator = sourceDiscriminator,
         )
         if (eventQueries.getBySyncId(identity.syncId).executeAsOneOrNull() != null) return
-        val fields = mapOf(
-            "targetType" to item.targetType.name,
-            "targetId" to item.targetId.toString(),
-            "authorId" to authorId.toString(),
-            "fid" to item.forumId?.value?.toString(),
-            "forumName" to item.forumName,
-            "title" to item.title,
-            "latestPostTitle" to latestPostTitle,
-            "mode" to mode.name,
-            "summary" to summary,
-            "detailIds" to detailIds.distinct().sorted().joinToString(","),
-            "coverUrl" to item.coverUrl,
-            "detectedAt" to detectedAt.toString(),
-            "ambiguous" to ambiguous.toString(),
-            "sourceFingerprint" to identity.sourceFingerprint,
-            "sourceDiscriminator" to identity.sourceDiscriminator,
+        eventQueries.upsertBySyncId(
+            targetType = item.targetType.name,
+            targetId = item.targetId,
+            authorId = authorId,
+            fid = item.forumId?.value?.toLong(),
+            forumName = item.forumName,
+            title = item.title,
+            latestPostTitle = latestPostTitle,
+            mode = mode.name,
+            summary = summary,
+            detailIds = detailIds.distinct().sorted().joinToString(","),
+            coverUrl = item.coverUrl,
+            detectedAt = detectedAt,
+            readAt = null,
+            dismissedAt = null,
+            ambiguous = if (ambiguous) 1L else 0L,
+            syncId = identity.syncId,
+            sourceFingerprint = identity.sourceFingerprint,
+            sourceDiscriminator = identity.sourceDiscriminator,
         )
-        recordMutation(
-            domain = EVENT_DOMAIN,
-            entityId = identity.syncId,
-            kind = SyncOperationKind.Put,
-            fields = fields,
-        ) {
-            eventQueries.upsertBySyncId(
-                targetType = item.targetType.name,
-                targetId = item.targetId,
-                authorId = authorId,
-                fid = item.forumId?.value?.toLong(),
-                forumName = item.forumName,
-                title = item.title,
-                latestPostTitle = latestPostTitle,
-                mode = mode.name,
-                summary = summary,
-                detailIds = detailIds.distinct().sorted().joinToString(","),
-                coverUrl = item.coverUrl,
-                detectedAt = detectedAt,
-                readAt = null,
-                dismissedAt = null,
-                ambiguous = if (ambiguous) 1L else 0L,
-                syncId = identity.syncId,
-                sourceFingerprint = identity.sourceFingerprint,
-                sourceDiscriminator = identity.sourceDiscriminator,
-            )
-        }
     }
 
     private fun refreshFidFilters(favorites: List<FavoriteStoreRepository.FavoriteItem>) {
@@ -901,69 +844,6 @@ class FavoriteUpdateRepositoryImpl internal constructor(
             emptySet()
         } else {
             enabled.map { it.categoryId }.toSet()
-        }
-    }
-
-    private fun recordEventPatch(
-        syncId: String,
-        field: String,
-        value: Long,
-        mutation: () -> Unit,
-    ) {
-        recordMutation(
-            domain = EVENT_DOMAIN,
-            entityId = syncId,
-            kind = SyncOperationKind.Patch,
-            fields = mapOf(field to value.toString()),
-            mutation = mutation,
-        )
-    }
-
-    private fun recordFilterChoice(
-        domain: String,
-        entityId: String,
-        fields: Map<String, String?>,
-        mutation: (String?) -> Unit,
-    ) {
-        val recorder = mutationRecorder
-        if (recorder == null) {
-            mutation(null)
-        } else {
-            recorder.record(
-                domain = domain,
-                entityId = entityId,
-                kind = SyncOperationKind.Put,
-                fields = fields,
-            ) { operation ->
-                mutation(operation?.operationId?.value)
-            }
-        }
-    }
-
-    private fun recordMutation(
-        domain: String,
-        entityId: String,
-        kind: SyncOperationKind,
-        fields: Map<String, String?>,
-        mutation: () -> Unit,
-    ) {
-        val recorder = mutationRecorder
-        if (recorder == null) {
-            mutation()
-        } else {
-            recorder.record(domain, entityId, kind, fields) { mutation() }
-        }
-    }
-
-    private fun recordBatch(
-        drafts: List<LocalSyncOperationDraft>,
-        mutation: () -> Unit,
-    ) {
-        val recorder = mutationRecorder
-        if (recorder == null) {
-            db.transaction { mutation() }
-        } else {
-            recorder.recordBatch(drafts) { mutation() }
         }
     }
 
@@ -1132,12 +1012,96 @@ class FavoriteUpdateRepositoryImpl internal constructor(
     }
 
     companion object {
-        private const val EVENT_DOMAIN = "favorite.update-event"
-        private const val FID_FILTER_DOMAIN = "favorite.update-fid-filter"
-        private const val CATEGORY_FILTER_DOMAIN = "favorite.update-category-filter"
         private const val MAX_TAG_SCAN_PAGES = 8
         private const val UPDATE_TIME_TOLERANCE_MILLIS = 60_000L
         private const val TAG_MANGA_SCOPE_FID = -100_000
         private const val RSS_SCOPE_FID = -100_001
+    }
+}
+
+private fun backfillLocalFavoriteData(db: Database) {
+    // These identities are also needed by local favorite filters and backups.
+    if (!db.favoriteUpdateEventQueries.needsLocalFavoriteBackfill().executeAsOne()) return
+    db.transaction {
+        backfillStableContainerIds(db)
+        backfillFavoriteUpdateIdentities(db)
+    }
+}
+
+private fun backfillStableContainerIds(db: Database) {
+    db.localFavoriteCategoryQueries.getAll().executeAsList()
+        .filter { it.syncId == null }
+        .forEach {
+            db.localFavoriteCategoryQueries.setSyncId(
+                newShelfId(),
+                it.id,
+            )
+        }
+    db.localFavoriteCollectionQueries.getAll().executeAsList()
+        .filter { it.syncId == null }
+        .forEach {
+            db.localFavoriteCollectionQueries.setSyncId(
+                newShelfId(),
+                it.id,
+            )
+        }
+}
+
+private fun backfillFavoriteUpdateIdentities(db: Database) {
+    val eventQueries = db.favoriteUpdateEventQueries
+    val existingBySyncId = linkedMapOf<String, Long>()
+    eventQueries.getAll().executeAsList()
+        .sortedBy { it.id }
+        .forEach { event ->
+            val detailIds = event.detailIds.orEmpty().split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+            val identity = favoriteUpdateEventIdentity(
+                targetType = event.targetType,
+                targetId = event.targetId,
+                authorId = event.authorId,
+                mode = event.mode,
+                detailIds = detailIds,
+                ambiguous = event.ambiguous != 0L,
+                detectedAt = event.detectedAt,
+                summary = event.summary,
+                title = event.title,
+                sourceDiscriminator = event.sourceDiscriminator,
+            )
+            val syncId = event.syncId.ifBlank { identity.syncId }
+            val fingerprint = event.sourceFingerprint.ifBlank { identity.sourceFingerprint }
+            val discriminator = event.sourceDiscriminator.ifBlank { identity.sourceDiscriminator }
+            require(syncId == identity.syncId && fingerprint == identity.sourceFingerprint) {
+                "FavoriteUpdate identity does not match its canonical source"
+            }
+            val existingId = existingBySyncId[syncId]
+            if (existingId == null) {
+                eventQueries.setIdentity(syncId, fingerprint, discriminator, event.id)
+                existingBySyncId[syncId] = event.id
+            } else {
+                val existing = eventQueries.getById(existingId).executeAsOne()
+                listOfNotNull(existing.readAt, event.readAt).maxOrNull()
+                    ?.let { eventQueries.markRead(it, existingId) }
+                listOfNotNull(existing.dismissedAt, event.dismissedAt).maxOrNull()
+                    ?.let { eventQueries.dismiss(it, existingId) }
+                eventQueries.deleteById(event.id)
+            }
+        }
+
+    val fidChoices = db.favoriteUpdateFidChoiceQueries
+    db.favoriteUpdateFidFilterQueries.getAll().executeAsList().forEach { filter ->
+        if (fidChoices.getByFid(filter.fid).executeAsOneOrNull() == null) {
+            fidChoices.upsertChoice(filter.fid, filter.enabled, filter.updatedAt)
+        }
+    }
+
+    val categoryChoices = db.favoriteUpdateCategoryChoiceQueries
+    val categorySyncIds = db.localFavoriteCategoryQueries.getAll().executeAsList()
+        .mapNotNull { category -> category.syncId?.let { category.id to it } }
+        .toMap()
+    db.favoriteUpdateCategoryFilterQueries.getAll().executeAsList().forEach { filter ->
+        val syncId = categorySyncIds[filter.categoryId] ?: return@forEach
+        if (categoryChoices.getBySyncId(syncId).executeAsOneOrNull() == null) {
+            categoryChoices.upsertChoice(syncId, filter.enabled, filter.updatedAt)
+        }
     }
 }

@@ -65,6 +65,8 @@ import me.thenano.yamibo.yamibo_app.event.events.SignStatusChangedEvent
 import me.thenano.yamibo.yamibo_app.factory.HttpClientFactory
 import me.thenano.yamibo.yamibo_app.home.HomePageScreen
 import me.thenano.yamibo.yamibo_app.i18n.AppLocaleProvider
+import me.thenano.yamibo.yamibo_app.favorite.sync.LocalShelfSync
+import me.thenano.yamibo.yamibo_app.favorite.sync.rememberShelfSync
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.ComposableNavigator
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
@@ -266,12 +268,15 @@ fun App() {
     }
 
     AppLocaleProvider(appLanguage) {
+        val shelf = rememberShelfSync(authRepository, diskCacheFactory.database)
+        if (!shelf.ready) return@AppLocaleProvider
         val rootTextStyle = LocalTextStyle.current
         val scheme = appSettingsRepository.themeScheme.state()
         val colors = remember(scheme) { resolveYamiboColors(scheme.toScheme()) }
         CompositionLocalProvider(
             LocalTextStyle provides rootTextStyle.copy(fontFamily = appFontFamily),
             LocalYamiboColors provides colors,
+            LocalShelfSync provides shelf,
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),

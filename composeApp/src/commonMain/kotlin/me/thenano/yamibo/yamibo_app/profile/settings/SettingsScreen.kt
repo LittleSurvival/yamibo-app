@@ -17,8 +17,6 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.profile.settings.access.IBackgroundAccessSetupScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.backup.IBackupSettingsScreen
-import me.thenano.yamibo.yamibo_app.profile.settings.cloud.IAppSyncSettingsScreen
-import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncService
 import me.thenano.yamibo.yamibo_app.profile.settings.components.SettingsItem
 import me.thenano.yamibo.yamibo_app.profile.settings.update.IAppUpdateScreen
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -94,8 +92,8 @@ internal fun SettingsScreen() {
 
             SettingsItem(
                 icon = YamiboIcons.Sync,
-                title = i18n("通知與背景同步"),
-                subtitle = i18n("檢查通知權限、電池最佳化與背景同步所需設定"),
+                title = i18n("通知與背景更新"),
+                subtitle = i18n("檢查通知權限、電池最佳化與背景更新所需設定"),
                 onClick = { navigator.navigate(IBackgroundAccessSetupScreen()) },
             )
             SettingsDivider()
@@ -113,16 +111,6 @@ internal fun SettingsScreen() {
                 title = i18n("本地資料備份"),
                 subtitle = i18n("備份收藏、設定、歷史進度與更新紀錄"),
                 onClick = { navigator.navigate(IBackupSettingsScreen()) },
-            )
-            SettingsDivider()
-
-            SettingsItem(
-                icon = YamiboIcons.CloudSync,
-                title = i18n("雲端功能"),
-                titleStatus = if (AppSyncService.MODULE_ENABLED) null else i18n("暫不可用"),
-                subtitle = if (AppSyncService.MODULE_ENABLED) i18n("同步設定、收藏與閱讀紀錄") else null,
-                enabled = AppSyncService.MODULE_ENABLED,
-                onClick = { navigator.navigate(IAppSyncSettingsScreen()) },
             )
             SettingsDivider()
 

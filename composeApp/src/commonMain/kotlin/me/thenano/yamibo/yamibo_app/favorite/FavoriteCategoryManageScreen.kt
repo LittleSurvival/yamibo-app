@@ -325,7 +325,7 @@ private fun FavoriteCategoryCard(
     onDrag: (pointerY: Float, dragY: Float) -> Unit,
 ) {
     val colors = YamiboTheme.colors
-    val isDefaultCategory = category.name == FavoriteRepositoryContract.DEFAULT_CATEGORY_NAME
+    val isDefaultCategory = category.isDefault
 
     Surface(
         modifier = modifier.fastReorderDrag(

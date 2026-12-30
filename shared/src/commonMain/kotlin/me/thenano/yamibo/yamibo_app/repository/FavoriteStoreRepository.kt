@@ -28,6 +28,7 @@ interface FavoriteStoreRepository {
         val sortOrder: Long,
         val createdAt: Long,
         val updatedAt: Long,
+        val isDefault: Boolean = false,
     )
 
     data class FavoriteCollection(
@@ -75,6 +76,7 @@ interface FavoriteStoreRepository {
         val authorId: UserId?,
         val createdAt: Long,
         val lastFavoriteStatusUpdateAt: Long,
+        val hasShelfCover: Boolean = false,
     )
 
     data class FavoriteCollectionWithItems(

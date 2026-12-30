@@ -1,0 +1,105 @@
+session:
+SELECT * FROM ShelfSession WHERE singleton = 1;
+
+activate:
+INSERT OR REPLACE INTO ShelfSession(singleton, site, uid, owner) VALUES (1, ?, ?, ?);
+
+account:
+SELECT * FROM ShelfAccount WHERE owner = ?;
+
+ensureAccount:
+INSERT OR IGNORE INTO ShelfAccount(owner) VALUES (?);
+
+hasLegacy:
+SELECT EXISTS (SELECT 1 FROM LocalFavoriteItem WHERE shelfOwner = '')
+    OR EXISTS (SELECT 1 FROM LocalFavoriteCollection WHERE shelfOwner = '')
+    OR EXISTS (SELECT 1 FROM LocalFavoriteCategory WHERE shelfOwner = '' LIMIT 1 OFFSET 1);
+
+-- Publication immediately rebuilds guest placements from the validated union.
+-- Keep surviving local IDs, including children of the two default categories.
+claim {
+    UPDATE OR IGNORE ContentCover SET shelfOwner = :owner
+    WHERE shelfOwner = '' AND EXISTS (
+        SELECT 1 FROM LocalFavoriteItem AS guest
+        WHERE guest.shelfOwner = '' AND guest.targetType = ContentCover.targetType AND guest.targetId = ContentCover.targetId
+    );
+    DELETE FROM LocalFavoriteItemCategoryCrossRef
+    WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = '');
+    DELETE FROM LocalFavoriteItemCollectionCrossRef
+    WHERE itemId IN (SELECT id FROM LocalFavoriteItem WHERE shelfOwner = '');
+    UPDATE OR IGNORE LocalFavoriteCategory SET shelfOwner = :owner WHERE shelfOwner = '';
+    UPDATE LocalFavoriteCollection
+    SET categoryId = (
+        SELECT owned.id FROM LocalFavoriteCategory AS owned
+        JOIN LocalFavoriteCategory AS guest ON guest.syncId = owned.syncId
+        WHERE owned.shelfOwner = :owner AND guest.id = LocalFavoriteCollection.categoryId
+    )
+    WHERE shelfOwner = '' AND categoryId IN (SELECT id FROM LocalFavoriteCategory WHERE shelfOwner = '');
+    UPDATE OR IGNORE LocalFavoriteCollection SET shelfOwner = :owner WHERE shelfOwner = '';
+    UPDATE OR IGNORE LocalFavoriteItem SET shelfOwner = :owner WHERE shelfOwner = '';
+    DELETE FROM LocalFavoriteCollection WHERE shelfOwner = '';
+    DELETE FROM LocalFavoriteCategory WHERE shelfOwner = '';
+    DELETE FROM LocalFavoriteItem WHERE shelfOwner = '';
+    UPDATE ShelfAccount SET dirty = 0 WHERE owner = '';
+}
+
+markDirty:
+UPDATE ShelfAccount SET dirty = 1 WHERE owner = (SELECT owner FROM ShelfSession);
+
+clearDirty:
+UPDATE ShelfAccount SET dirty = 0 WHERE owner = (SELECT owner FROM ShelfSession);
+
+checkpoint:
+SELECT payload FROM ShelfCheckpoint WHERE owner = ? AND part >= 0 ORDER BY part;
+
+-- A receipt belongs to the one persisted batch. Replacing the checkpoint clears both atomically.
+receipt:
+SELECT payload FROM ShelfCheckpoint WHERE owner = ? AND part = -1;
+
+recordReceipt:
+INSERT INTO ShelfCheckpoint(owner, part, payload) VALUES (?, -1, ?);
+
+clearCheckpoint:
+DELETE FROM ShelfCheckpoint WHERE owner = ?;
+
+saveCheckpoint:
+INSERT INTO ShelfCheckpoint(owner, part, payload) VALUES (?, ?, ?);
+
+-- Legacy categories may already have a local update preference indexed by the old ID.
+setCategoryId {
+    UPDATE OR IGNORE FavoriteUpdateCategoryChoice SET categorySyncId = :syncId
+    WHERE categorySyncId = (
+        SELECT syncId FROM LocalFavoriteCategory
+        WHERE id = :id AND shelfOwner = (SELECT owner FROM ShelfSession)
+    );
+    UPDATE LocalFavoriteCategory SET syncId = :syncId
+    WHERE id = :id AND shelfOwner = (SELECT owner FROM ShelfSession);
+}
+
+setCollectionId:
+UPDATE LocalFavoriteCollection SET syncId = ? WHERE id = ? AND shelfOwner = (SELECT owner FROM ShelfSession);
+
+setItemId:
+UPDATE LocalFavoriteItem SET shelfId = ? WHERE id = ? AND shelfOwner = (SELECT owner FROM ShelfSession);
+
+setCreatedAt:
+UPDATE LocalFavoriteItem SET createdAt = ? WHERE id = ? AND shelfOwner = (SELECT owner FROM ShelfSession);
+
+hasOtherSubscriptionOwner:
+SELECT EXISTS(SELECT 1 FROM LocalFavoriteItem WHERE targetType = 'RssSearch' AND targetId = ?
+    AND shelfOwner <> (SELECT owner FROM ShelfSession));
+
+covers:
+SELECT ContentCover.* FROM ContentCover
+WHERE ContentCover.shelfOwner = (SELECT owner FROM ShelfSession)
+AND EXISTS (SELECT 1 FROM LocalFavoriteItem AS item
+    WHERE item.shelfOwner = (SELECT owner FROM ShelfSession)
+    AND item.targetType = ContentCover.targetType AND item.targetId = ContentCover.targetId);
+
+updateCover:
+UPDATE LocalFavoriteItem SET coverUrl = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND targetType = ? AND targetId = ?;
+
+hasTarget:
+SELECT EXISTS(SELECT 1 FROM LocalFavoriteItem WHERE shelfOwner = (SELECT owner FROM ShelfSession)
+    AND targetType = ? AND targetId = ?);

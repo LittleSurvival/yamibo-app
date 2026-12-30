@@ -51,12 +51,10 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
     val appSettingsRepository = LocalAppSettingsRepository.current
     val readHistoryRepo = LocalReadHistoryRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val navigator = LocalNavigator.current
     val threadOpener = rememberForumThreadOpener()
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
-    val confirmationController = LocalAppConfirmationController.current
     val appTaskManager = LocalAppTaskManager.current
     val allLabel = i18n("全部")
     val filterPrefix = i18n("篩選")
@@ -89,10 +87,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
     var pendingFavoriteRemovalSuccessMessage by remember { mutableStateOf(i18n("已移除收藏")) }
     var showFavoriteRemovalConfirm by remember { mutableStateOf(false) }
     var showFavoriteMultiPathDialog by remember { mutableStateOf(false) }
-    var showFavoriteAddSyncConfirm by remember { mutableStateOf(false) }
-    var pendingFavoritePostAddDownloadTarget by remember { mutableStateOf<FavoriteTargetPayload?>(null) }
     var favoritePostAddDownloadTarget by remember { mutableStateOf<FavoriteTargetPayload?>(null) }
-    var showFavoriteRemoveSyncConfirm by remember { mutableStateOf(false) }
     val favoriteAddDownloadPromptEnabled = appSettingsRepository.favoriteAddDownloadPromptEnabled.state()
 
     /** Re-tap History tab → open the topmost item's reader */
@@ -338,72 +333,17 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
         favoriteDialogTarget = target
     }
 
-    suspend fun completeFavoriteAdd(target: FavoriteTargetPayload, syncToRemote: Boolean) {
-        val addResult = withContext(Dispatchers.Default) {
-            addFavoriteAndMaybeSync(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
-        }
-        val syncResult = addResult.syncResult
-        val message = when {
-            syncResult == null -> i18n("已加入收藏，預設存入未分類")
-            syncResult.success -> i18n("已加入收藏，{}", (syncResult.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("已同步到百合會。")))
-            else -> i18n("已加入收藏，但同步失敗：{}", (syncResult.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("請稍後再試")))
-        }
-        feedbackController.post(message)
-        if (addResult.creationOutcome == FavoriteCreationOutcome.Created && favoriteAddDownloadPromptEnabled) {
+    fun onFavoriteSaved(target: FavoriteTargetPayload, outcome: FavoriteCreationOutcome) {
+        favoriteRefreshToken += 1
+        feedbackController.post(i18n("已加入收藏"), groupKey = "favorite-add:${target.taskIdentity()}")
+        if (outcome == FavoriteCreationOutcome.Created && favoriteAddDownloadPromptEnabled) {
             favoritePostAddDownloadTarget = target
         }
     }
 
-    suspend fun completeSavedFavoriteSync(target: FavoriteTargetPayload, syncToRemote: Boolean) {
-        val feedbackGroup = "favorite-sync:${target.taskIdentity()}"
-        if (syncToRemote) {
-            feedbackController.post(i18n("正在同步到百合會..."), groupKey = feedbackGroup)
-        }
-        val syncResult = withContext(Dispatchers.Default) {
-            syncExistingFavoriteIfRequested(favoriteRepository, favoriteSyncRepository, target, syncToRemote)
-        }
-        val message = when {
-            syncResult == null -> i18n("已加入本地收藏，預設存入未分類")
-            syncResult.success -> i18n("已加入本地收藏，{}", (syncResult.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("已同步到百合會。")))
-            else -> i18n("已加入本地收藏，但同步到百合會失敗：{}", (syncResult.message?.let { i18n(it) }?.takeIf { it.isNotBlank() } ?: i18n("請稍後再試")))
-        }
-        feedbackController.post(message, groupKey = feedbackGroup)
-        if (pendingFavoritePostAddDownloadTarget == target && favoriteAddDownloadPromptEnabled) {
-            favoritePostAddDownloadTarget = target
-        }
-        if (pendingFavoritePostAddDownloadTarget == target) {
-            pendingFavoritePostAddDownloadTarget = null
-        }
-    }
-
-    suspend fun completeFavoriteRemoval(target: FavoriteTargetPayload, removeRemote: Boolean) {
-        completeFavoriteRemovalWithFeedback(
-            favoriteRepository = favoriteRepository,
-            favoriteSyncRepository = favoriteSyncRepository,
-            target = target,
-            removeRemote = removeRemote,
-            feedbackController = feedbackController,
-            confirmationController = confirmationController,
-            appTaskManager = appTaskManager,
-            successMessage = pendingFavoriteRemovalSuccessMessage,
-            failureMessage = i18n("移除收藏失敗"),
-        )
-    }
-
-    suspend fun maybePromptRemoteRemoval(target: FavoriteTargetPayload) {
-        val shouldPromptRemote = target.supportsRemoteWebsiteSync() &&
-            hasRemoteFavoriteForTarget(favoriteRepository, favoriteSyncRepository, target)
-        when {
-            shouldPromptRemote && appSettingsRepository.favoriteRemoveSyncPromptEnabled.getValue() -> {
-                showFavoriteRemoveSyncConfirm = true
-            }
-            else -> {
-                completeFavoriteRemoval(
-                    target = target,
-                    removeRemote = shouldPromptRemote && appSettingsRepository.favoriteRemoveSyncDefault.getValue(),
-                )
-            }
-        }
+    suspend fun completeFavoriteRemoval(target: FavoriteTargetPayload) {
+        favoriteRepository.removeFavorite(target)
+        feedbackController.post(pendingFavoriteRemovalSuccessMessage, groupKey = "favorite-remove:${target.taskIdentity()}")
     }
 
     suspend fun toggleFavoriteQuickWithFeedback(target: FavoriteTargetPayload) {
@@ -416,7 +356,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                 if (selection.paths.size > 1) {
                     showFavoriteMultiPathDialog = true
                 } else {
-                    maybePromptRemoteRemoval(target)
+                    completeFavoriteRemoval(target)
                 }
             } else {
                 showFavoriteRemovalConfirm = true
@@ -424,20 +364,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
             return
         }
 
-        if (target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncPromptEnabled.getValue()) {
-            val creationOutcome = favoriteRepository.saveFavoriteWithOutcome(target)
-            favoriteRefreshToken += 1
-            pendingFavoriteRemovalTarget = target
-            pendingFavoritePostAddDownloadTarget = target.takeIf {
-                creationOutcome == FavoriteCreationOutcome.Created
-            }
-            showFavoriteAddSyncConfirm = true
-        } else {
-            completeFavoriteAdd(
-                target = target,
-                syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncDefault.getValue(),
-            )
-        }
+        onFavoriteSaved(target, favoriteRepository.saveFavoriteWithOutcome(target))
     }
 
     val renderedSuccess = state as? HistoryState.Success
@@ -859,19 +786,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                             collectionIds = selectedCollections.toList()
                         )
                         favoriteDialogTarget = null
-                        favoriteRefreshToken += 1
-                        pendingFavoritePostAddDownloadTarget = target.takeIf {
-                            creationOutcome == FavoriteCreationOutcome.Created
-                        }
-                        if (target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncPromptEnabled.getValue()) {
-                            pendingFavoriteRemovalTarget = target
-                            showFavoriteAddSyncConfirm = true
-                        } else {
-                            completeSavedFavoriteSync(
-                                target = target,
-                                syncToRemote = target.supportsRemoteWebsiteSync() && appSettingsRepository.favoriteAddSyncDefault.getValue(),
-                            )
-                        }
+                        onFavoriteSaved(target, creationOutcome)
                     } else if (selectedCategories.isEmpty() && selectedCollections.isEmpty()) {
                         favoriteDialogTarget = null
                         pendingFavoriteRemovalTarget = target
@@ -881,7 +796,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                             if ((pendingFavoriteRemovalSelection?.paths?.size ?: 0) > 1) {
                                 showFavoriteMultiPathDialog = true
                             } else {
-                                maybePromptRemoteRemoval(target)
+                                completeFavoriteRemoval(target)
                             }
                         } else {
                             showFavoriteRemovalConfirm = true
@@ -899,6 +814,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
 
     if (showFavoriteRemovalConfirm) {
         FavoriteRemovalConfirmDialog(
+            includesThread = pendingFavoriteRemovalTarget is FavoriteTargetPayload.Thread,
             onDismiss = {
                 showFavoriteRemovalConfirm = false
                 pendingFavoriteRemovalTarget = null
@@ -914,51 +830,9 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                         showFavoriteMultiPathDialog = true
                     } else {
                         pendingFavoriteRemovalSuccessMessage = i18n("已移除收藏")
-                        maybePromptRemoteRemoval(target)
+                        completeFavoriteRemoval(target)
                     }
                 }
-            },
-        )
-    }
-
-    if (showFavoriteAddSyncConfirm) {
-        FavoriteAddSyncConfirmDialog(
-            onDismiss = {
-                val target = pendingFavoriteRemovalTarget
-                showFavoriteAddSyncConfirm = false
-                pendingFavoriteRemovalTarget = null
-                if (target != null) {
-                    launchFavoriteTask("sync", target) { completeSavedFavoriteSync(target, syncToRemote = false) }
-                }
-            },
-            onConfirm = { rememberChoice, syncRemote ->
-                val target = pendingFavoriteRemovalTarget ?: return@FavoriteAddSyncConfirmDialog
-                showFavoriteAddSyncConfirm = false
-                if (rememberChoice) {
-                    appSettingsRepository.favoriteAddSyncPromptEnabled.setValue(false)
-                    appSettingsRepository.favoriteAddSyncDefault.setValue(syncRemote)
-                }
-                pendingFavoriteRemovalTarget = null
-                launchFavoriteTask("sync", target) { completeSavedFavoriteSync(target, syncRemote) }
-            },
-        )
-    }
-
-    if (showFavoriteRemoveSyncConfirm) {
-        FavoriteRemoveSyncConfirmDialog(
-            onDismiss = {
-                showFavoriteRemoveSyncConfirm = false
-                pendingFavoriteRemovalTarget = null
-                pendingFavoriteRemovalSelection = null
-            },
-            onConfirm = { rememberChoice, syncRemote ->
-                val target = pendingFavoriteRemovalTarget ?: return@FavoriteRemoveSyncConfirmDialog
-                showFavoriteRemoveSyncConfirm = false
-                if (rememberChoice) {
-                    appSettingsRepository.favoriteRemoveSyncPromptEnabled.setValue(false)
-                    appSettingsRepository.favoriteRemoveSyncDefault.setValue(syncRemote)
-                }
-                launchFavoriteTask("remove", target) { completeFavoriteRemoval(target, syncRemote) }
             },
         )
     }
@@ -977,7 +851,7 @@ fun ReadHistoryPage(reTapToken: Int = 0) {
                 showFavoriteMultiPathDialog = false
                 pendingFavoriteRemovalSuccessMessage = i18n("已從所有位置移除收藏")
                 scope.launch {
-                    maybePromptRemoteRemoval(target)
+                    completeFavoriteRemoval(target)
                 }
             },
         )

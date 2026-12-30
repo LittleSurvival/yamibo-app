@@ -13,6 +13,7 @@ fun resolvedContentCoverUrl(
     targetType: FavoriteStoreRepository.FavoriteTargetType,
     targetId: Long,
     fallback: String?,
+    hasShelfCover: Boolean = false,
 ): String? {
     val coverTargetType = remember(targetType) {
         ContentCoverRepository.TargetType.entries.firstOrNull { it.name == targetType.name }
@@ -25,6 +26,13 @@ fun resolvedContentCoverUrl(
         )
     }
     val cover by repository.observeCover(key).collectAsState(null)
+    if (hasShelfCover) {
+        // A device-local override never travels with the shelf. Remote covers (including
+        // an explicit removal) belong to the author-specific item, not the thread ID.
+        return cover?.takeIf { !it.dynamicEnabled }?.manualCoverUrl?.takeIf {
+            it.startsWith("file://") || it.startsWith("content://") || it.startsWith("yamibo-image://")
+        } ?: fallback
+    }
     return cover?.resolvedUrl ?: fallback
 }
 

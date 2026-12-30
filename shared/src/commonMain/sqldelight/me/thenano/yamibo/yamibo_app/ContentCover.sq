@@ -1,11 +1,11 @@
 getByTarget:
 SELECT * FROM ContentCover
-WHERE targetType = ? AND targetId = ?;
+WHERE shelfOwner = COALESCE((SELECT owner FROM ShelfSession), '') AND targetType = ? AND targetId = ?;
 
 upsert:
 INSERT OR REPLACE INTO ContentCover(
-    targetType, targetId, automaticCoverUrl, manualCoverUrl, dynamicEnabled, updatedAt
-) VALUES (?, ?, ?, ?, ?, ?);
+    targetType, targetId, automaticCoverUrl, manualCoverUrl, dynamicEnabled, updatedAt, shelfOwner
+) VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT owner FROM ShelfSession), ''));
 
 localImageReferences:
 SELECT automaticCoverUrl AS url FROM ContentCover WHERE automaticCoverUrl LIKE 'file://%' OR automaticCoverUrl LIKE 'content://%' OR automaticCoverUrl LIKE 'https://bbs.yamibo.com/content://%' OR automaticCoverUrl LIKE 'https://bbs.yamibo.com/file://%'

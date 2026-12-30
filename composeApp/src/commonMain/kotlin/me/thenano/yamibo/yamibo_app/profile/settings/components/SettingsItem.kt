@@ -17,10 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -33,7 +30,6 @@ fun SettingsItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    titleStatus: String? = null,
 ) {
     val colors = YamiboTheme.colors
 
@@ -58,7 +54,7 @@ fun SettingsItem(
         Spacer(Modifier.width(20.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = settingsItemLabel(title, titleStatus),
+                text = title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) colors.textDark else colors.textDark.copy(alpha = 0.65f),
@@ -69,12 +65,5 @@ fun SettingsItem(
             }
         }
         if (enabled) Text(">", color = colors.textDark.copy(alpha = 0.3f), fontSize = 14.sp)
-    }
-}
-
-internal fun settingsItemLabel(title: String, status: String?) = buildAnnotatedString {
-    append(title)
-    if (status != null) {
-        withStyle(SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)) { append("($status)") }
     }
 }

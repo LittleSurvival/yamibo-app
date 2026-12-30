@@ -5,13 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import coil3.compose.LocalPlatformContext
-import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.PageNav
 import io.github.littlesurvival.dto.model.ThreadSummary
@@ -50,7 +48,6 @@ fun RssSearchSubscriptionDetailScreen(
     val threadOpener = rememberForumThreadOpener()
     val repository = LocalRssSearchSubscriptionRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
     val detailNoteRepository = LocalDetailNoteRepository.current
     val downloadRepository = LocalDownloadRepository.current
     val downloadQueue by downloadRepository.queue.collectAsState()
@@ -412,7 +409,7 @@ fun RssSearchSubscriptionDetailScreen(
                                 } else {
                                     pendingFavoriteRemovalSelection = selection
                                     if (appSettingsRepo.skipFavoriteRemovalConfirm.getValue()) {
-                                        withContext(Dispatchers.Default) { removeFavoriteWithSync(favoriteRepository, favoriteSyncRepository, target) }
+                                        withContext(Dispatchers.Default) { favoriteRepository.removeFavorite(target) }
                                         favoriteRefreshToken += 1
                                         feedbackController.post(i18n("已移除收藏"))
                                     } else {
@@ -708,7 +705,7 @@ fun RssSearchSubscriptionDetailScreen(
         setShowMultiPathDialog = { showFavoriteMultiPathDialog = it },
         clearPendingSelection = { pendingFavoriteRemovalSelection = null },
         setSkipNextTime = { appSettingsRepo.skipFavoriteRemovalConfirm.setValue(it) },
-        removeFavorite = { removeFavoriteWithSync(favoriteRepository, favoriteSyncRepository, favoriteTarget()) },
+        removeFavorite = { favoriteRepository.removeFavorite(favoriteTarget()) },
         onRemoved = { favoriteRefreshToken += 1 },
     )
 }

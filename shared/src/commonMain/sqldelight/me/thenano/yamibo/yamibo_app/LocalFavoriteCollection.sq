@@ -1,63 +1,64 @@
 insertCollection:
 INSERT INTO LocalFavoriteCollection(
-    categoryId, name, colorKey, sortOrder, createdAt, updatedAt
-) VALUES (?, ?, ?, ?, ?, ?);
+    categoryId, name, colorKey, sortOrder, createdAt, updatedAt, shelfOwner
+) VALUES (?, ?, ?, ?, ?, ?, (SELECT owner FROM ShelfSession));
 
 getByCategoryId:
 SELECT * FROM LocalFavoriteCollection
-WHERE categoryId = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND categoryId = ?
 ORDER BY sortOrder ASC, id ASC;
 
 getAll:
 SELECT * FROM LocalFavoriteCollection
+WHERE shelfOwner = (SELECT owner FROM ShelfSession)
 ORDER BY categoryId ASC, sortOrder ASC, id ASC;
 
 getById:
 SELECT * FROM LocalFavoriteCollection
-WHERE id = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 getBySyncId:
 SELECT * FROM LocalFavoriteCollection
-WHERE syncId = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND syncId = ?
 LIMIT 1;
 
 setSyncId:
 UPDATE LocalFavoriteCollection
 SET syncId = ?
-WHERE id = ? AND syncId IS NULL;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ? AND syncId IS NULL;
 
 getFirstByCategoryId:
 SELECT * FROM LocalFavoriteCollection
-WHERE categoryId = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND categoryId = ?
 ORDER BY sortOrder ASC, id ASC
 LIMIT 1;
 
 getLatestByCategoryId:
 SELECT * FROM LocalFavoriteCollection
-WHERE categoryId = ?
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND categoryId = ?
 ORDER BY id DESC
 LIMIT 1;
 
 countByCategoryId:
 SELECT COUNT(*) FROM LocalFavoriteCollection
-WHERE categoryId = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND categoryId = ?;
 
 getMaxSortOrderByCategoryId:
 SELECT MAX(sortOrder) FROM LocalFavoriteCollection
-WHERE categoryId = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND categoryId = ?;
 
 updateCollection:
 UPDATE LocalFavoriteCollection
 SET name = ?, colorKey = ?, updatedAt = ?
-WHERE id = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 updateCollectionOrder:
 UPDATE LocalFavoriteCollection
 SET sortOrder = ?, updatedAt = ?
-WHERE id = ?;
+WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 deleteById:
-DELETE FROM LocalFavoriteCollection WHERE id = ?;
+DELETE FROM LocalFavoriteCollection WHERE shelfOwner = (SELECT owner FROM ShelfSession) AND id = ?;
 
 deleteAll:
-DELETE FROM LocalFavoriteCollection;
+DELETE FROM LocalFavoriteCollection WHERE shelfOwner = (SELECT owner FROM ShelfSession);

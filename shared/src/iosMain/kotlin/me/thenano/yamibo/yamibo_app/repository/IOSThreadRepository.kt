@@ -10,7 +10,6 @@ import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.RatePopoutPage
 import io.github.littlesurvival.dto.page.RateResultPopoutPage
 import io.github.littlesurvival.dto.page.ThreadPage
-import io.github.littlesurvival.dto.page.AddFavoriteResult
 import io.github.littlesurvival.dto.page.VotersPopoutScreen
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
@@ -53,11 +52,6 @@ class IOSThreadRepository(
             ?: return located.validatedThreadPage(tid, postId)
         return yamiboClient.fetchThreadById(tid, authorId, page = page)
             .validatedThreadPage(tid, postId, page)
-    }
-
-    override suspend fun addFavorite(tid: ThreadId, formHash: FormHash): YamiboResult<AddFavoriteResult> {
-        yamiboClient.setNativeCookies(cookieStore.load() ?: "")
-        return yamiboClient.fetchAddFavorite(tid, formHash)
     }
 
     override suspend fun votePoll(fId: ForumId, tId: ThreadId, pollOptionIds: List<PollOptionId>, formHash: FormHash): YamiboResult<String> {

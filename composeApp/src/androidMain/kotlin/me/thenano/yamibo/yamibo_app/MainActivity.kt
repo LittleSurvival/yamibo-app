@@ -15,6 +15,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.core.app.NotificationManagerCompat
+import androidx.work.WorkManager
+import androidx.work.await
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -22,9 +25,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import io.github.littlesurvival.core.YamiboResult
 import kotlinx.coroutines.*
-import me.thenano.yamibo.yamibo_app.appsync.AndroidAppSyncBackgroundScheduler
-import me.thenano.yamibo.yamibo_app.appsync.AndroidAppSyncLifecycleBridge
-import me.thenano.yamibo.yamibo_app.appsync.AppSyncLifecycleController
 import me.thenano.yamibo.yamibo_app.confirmation.AppConfirmationController
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.crash.AndroidCrashReport
@@ -32,9 +32,6 @@ import me.thenano.yamibo.yamibo_app.crash.CrashReportActivity
 import me.thenano.yamibo.yamibo_app.db.DatabaseFactory
 import me.thenano.yamibo.yamibo_app.download.AndroidDownloadBackgroundController
 import me.thenano.yamibo.yamibo_app.download.AndroidDownloadRuntime
-import me.thenano.yamibo.yamibo_app.favorite.sync.AndroidAppForegroundTracker
-import me.thenano.yamibo.yamibo_app.favorite.sync.AndroidBackgroundTaskRepository
-import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner
 import me.thenano.yamibo.yamibo_app.favorite.updates.AndroidFavoriteUpdateScheduler
 import me.thenano.yamibo.yamibo_app.favorite.updates.FavoriteUpdateRunner
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackController
@@ -54,7 +51,8 @@ import me.thenano.yamibo.yamibo_app.repository.*
 import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.sign.SignRepositoryImpl
 import me.thenano.yamibo.yamibo_app.store.sign.DatabaseSignStatusStore
-import me.thenano.yamibo.yamibo_app.repository.appsync.*
+import me.thenano.yamibo.yamibo_app.repository.bookmark.BookMarkRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.detailnote.DetailNoteRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.appupdate.DefaultAppUpdateRepository
 import me.thenano.yamibo.yamibo_app.repository.backup.BackupRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.chineseconversion.createChineseConversionRepository
@@ -63,7 +61,9 @@ import me.thenano.yamibo.yamibo_app.repository.download.AndroidDownloadStoragePr
 import me.thenano.yamibo.yamibo_app.util.readerDownloadImageFetcher
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteShareRepositoryImpl
-import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteStoreRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteUpdateRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.rss.RssSearchSubscriptionRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.font.AndroidFontPlatform
 import me.thenano.yamibo.yamibo_app.repository.font.DefaultFontRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.DefaultInAppLinkNavigationRepository
@@ -78,6 +78,7 @@ import me.thenano.yamibo.yamibo_app.store.AndroidCookieStore
 import me.thenano.yamibo.yamibo_app.store.AndroidForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.store.AndroidUserStore
 import me.thenano.yamibo.yamibo_app.store.settings.AndroidSettingsStore
+import me.thenano.yamibo.yamibo_app.store.settings.retireJournalSync
 import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 import me.thenano.yamibo.yamibo_app.update.AndroidAppUpdatePlatform
 import me.thenano.yamibo.yamibo_app.util.state
@@ -88,8 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AndroidAppForegroundTracker.markForeground(true)
-        AndroidAppSyncLifecycleBridge.onActivityStarted()
+        AndroidCrashReport.isForeground = true
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -112,8 +112,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        AndroidAppSyncLifecycleBridge.onActivityStopped(isChangingConfigurations)
-        AndroidAppForegroundTracker.markForeground(false)
+        AndroidCrashReport.isForeground = false
         super.onStop()
     }
 
@@ -175,7 +174,22 @@ class MainActivity : ComponentActivity() {
             val cookieStore = remember { AndroidCookieStore(context) }
             val userStore = remember { AndroidUserStore(context) }
             val forumFavoriteStore = remember { AndroidForumFavoriteStore(context) }
-            val rawSettingsStore = remember { AndroidSettingsStore(context) }
+            val settingsStore = remember { AndroidSettingsStore(context) }
+            LaunchedEffect(settingsStore) {
+                try {
+                    settingsStore.retireJournalSync {
+                        WorkManager.getInstance(context).cancelAllWorkByTag("yamibo-app-sync").await()
+                        val notifications = NotificationManagerCompat.from(context)
+                        notifications.cancel(228140)
+                        notifications.deleteNotificationChannel("app_sync_attention_channel")
+                        notifications.deleteNotificationChannel("favorite_sync_channel")
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Logger.e("Upgrade", "Could not retire legacy background work", error)
+                }
+            }
             val errorMessages = remember {
                 ForumErrorMessageResolver(
                     AndroidServerNoticeProvider.get(context),
@@ -189,31 +203,10 @@ class MainActivity : ComponentActivity() {
             }
             val dbFactory = remember { DatabaseFactory(context) }
             val appDatabase = remember { Database(dbFactory.createDriver()) }
-            val appSyncService = remember {
-                AppSyncService.createIfAvailable(
-                    db = appDatabase,
-                    settingsStore = rawSettingsStore,
-                    authRepository = authRepository,
-                )
-            }
-            val settingsStore = remember {
-                appSyncService.operationRecordingSettingsStore(appDatabase, rawSettingsStore)
-            }
             val appSettingsRepository = remember { AppSettingsRepository(settingsStore) }
             val novelReaderSettingsRepository = remember { NovelReaderSettingsRepository(settingsStore) }
             val mangaReaderSettingsRepository = remember { MangaReaderSettingsRepository(settingsStore) }
             val imageReaderModeOverrideRepository = remember { SettingsImageReaderModeOverrideRepository(settingsStore) }
-            DisposableEffect(
-                appSyncService,
-                appSettingsRepository,
-                novelReaderSettingsRepository,
-                mangaReaderSettingsRepository,
-            ) {
-                appSyncService?.registerSyncableSettings(
-                    listOf(appSettingsRepository, novelReaderSettingsRepository, mangaReaderSettingsRepository),
-                )
-                onDispose { }
-            }
             @SuppressLint("RememberReturnType")
             val fontRepository = remember {
                 DefaultFontRepository(
@@ -239,22 +232,13 @@ class MainActivity : ComponentActivity() {
             val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
             val chineseConversionRepository = remember { createChineseConversionRepository() }
             val tagRepository = remember { AndroidTagRepository(cookieStore, yamiboClient, diskCacheFactory) }
-            val favoriteRepository = remember { appSyncService.favoriteStoreRepository(appDatabase) }
-            val detailNoteRepository = remember { appSyncService.detailNoteRepository(appDatabase) }
-            val bookMarkRepository = remember { appSyncService.bookMarkRepository(appDatabase) }
+            val favoriteRepository = remember { FavoriteStoreRepositoryImpl(appDatabase) }
+            val detailNoteRepository = remember { DetailNoteRepositoryImpl(appDatabase) }
+            val bookMarkRepository = remember { BookMarkRepositoryImpl(appDatabase) }
             val chapterStateRepository = remember { ChapterStateRepositoryImpl(appDatabase) }
             val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
-            val favoriteSyncRepository = remember {
-                FavoriteSyncRepositoryImpl(
-                    db = appDatabase,
-                    authRepository = authRepository,
-                    favoriteRepository = remoteFavoriteRepository,
-                    localFavoriteRepository = favoriteRepository,
-                    threadRepository = threadRepository,
-                )
-            }
             val rssSearchSubscriptionRepository = remember {
-                appSyncService.rssSearchSubscriptionRepository(
+                RssSearchSubscriptionRepositoryImpl(
                     db = appDatabase,
                     authRepository = authRepository,
                     forumRepository = forumRepository,
@@ -267,26 +251,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val favoriteUpdateRepository = remember {
-                appSyncService.favoriteUpdateRepository(
+                FavoriteUpdateRepositoryImpl(
                     db = appDatabase,
                     localFavoriteRepository = favoriteRepository,
                     threadRepository = threadRepository,
                     tagRepository = tagRepository,
                     rssSearchSubscriptionRepository = rssSearchSubscriptionRepository,
-                )
-            }
-            val backgroundTaskRepository = remember { AndroidBackgroundTaskRepository(context) }
-            @SuppressLint("RememberReturnType")
-            val favoriteSyncRunner = remember {
-                FavoriteSyncRunner(
-                    repository = favoriteSyncRepository,
-                    backgroundTaskRepository = backgroundTaskRepository,
-                    prepareRemoteAccess = {
-                        when (val result = remoteFavoriteRepository.fetchFavorites()) {
-                            is YamiboResult.Success -> null
-                            else -> i18n(errorMessages.resolve(result))
-                        }
-                    },
                 )
             }
             val favoriteUpdateScheduler = remember { AndroidFavoriteUpdateScheduler(context) }
@@ -313,29 +283,9 @@ class MainActivity : ComponentActivity() {
                     appVersionCode = AppVersion.VersionCode.toInt(),
                 )
             }
-            DisposableEffect(appSyncService, backupRepository) {
-                appSyncService?.registerLocalSnapshotSource(backupRepository)
-                onDispose { }
-            }
-            val appSyncBackgroundScheduler = remember {
-                AndroidAppSyncBackgroundScheduler(context)
-            }
-            @SuppressLint("RememberReturnType")
-            val appSyncLifecycleController = remember(
-                appSyncService,
-                appSyncBackgroundScheduler,
-            ) {
-                AppSyncLifecycleController(appSyncService, appSyncBackgroundScheduler)
-            }
-            DisposableEffect(appSyncLifecycleController) {
-                AndroidAppSyncLifecycleBridge.attach(appSyncLifecycleController)
-                onDispose {
-                    AndroidAppSyncLifecycleBridge.detach(appSyncLifecycleController)
-                }
-            }
             val downloadRepository = remember {
                 DownloadRepositoryImpl(
-                    settingsStore = rawSettingsStore,
+                    settingsStore = settingsStore,
                     accountId = userStore::currentUid,
                     accessRevision = { UserStore.accountRevision + appSettingsRepository.backupFolderRevision },
                     threadRepository = threadRepository,
@@ -370,7 +320,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val readHistoryRepository = remember {
-                appSyncService.readHistoryRepository(AndroidReadHistoryRepository(appDatabase))
+                AndroidReadHistoryRepository(appDatabase)
             }
             val contentCoverRepository = remember {
                 ContentCoverRepositoryImpl(appDatabase)
@@ -399,8 +349,6 @@ class MainActivity : ComponentActivity() {
                 LocalAppTaskManager provides appTaskManager,
                 LocalNavigator provides navigator,
                 LocalAuthRepository provides authRepository,
-                LocalAppSyncService provides appSyncService,
-                LocalAppSyncBackgroundScheduler provides appSyncBackgroundScheduler,
                 LocalAppUpdateRepository provides appUpdateRepository,
                 LocalForumErrorMessageResolver provides errorMessages,
                 LocalForumRepository provides forumRepository,
@@ -417,9 +365,6 @@ class MainActivity : ComponentActivity() {
                 LocalChapterStateRepository provides chapterStateRepository,
                 LocalFavoriteRepository provides favoriteRepository,
                 LocalFavoriteShareRepository provides favoriteShareRepository,
-                LocalRemoteFavoriteRepository provides remoteFavoriteRepository,
-                LocalFavoriteSyncRepository provides favoriteSyncRepository,
-                LocalFavoriteSyncRunner provides favoriteSyncRunner,
                 LocalFavoriteUpdateRepository provides favoriteUpdateRepository,
                 LocalFavoriteUpdateRunner provides favoriteUpdateRunner,
                 LocalRssSearchSubscriptionRepository provides rssSearchSubscriptionRepository,

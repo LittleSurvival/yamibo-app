@@ -60,6 +60,7 @@ class IOSAuthRepository(
                 return YamiboResult.Failure(i18n("伺服器正在維護中"))
             }
 
+            is YamiboResult.ApiFailure -> return profileResult
             is YamiboResult.Failure -> {
                 if (isForum524Failure(profileResult.reason)) return profileResult
                 return YamiboResult.Failure(i18n("獲取用戶資料失敗: {}", profileResult.reason))

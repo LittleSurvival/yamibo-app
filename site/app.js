@@ -174,8 +174,8 @@ const i18n = {
       favorites: {
         eyebrow: "收藏管理",
         title: "收藏頁",
-        lead: "收藏頁用來整理想追蹤的帖子，也能同步遠端收藏狀態。",
-        bullets: ["用分類整理想追蹤的帖子。", "可搜尋、排序與批次管理收藏。", "遠端收藏同步會顯示目前進度。"],
+        lead: "登入後，App 會自動同步書櫃與網站收藏。",
+        bullets: ["用分類整理想追蹤的帖子。", "可搜尋、排序與批次管理收藏。", "從「⋮ → 刷新」可刷新書櫃、刷新全部收藏或初始化收藏。"],
         shots: [["favorites", "收藏頁：分類、搜尋與同步狀態。"]],
       },
       tagManga: {
@@ -210,7 +210,7 @@ const i18n = {
         eyebrow: "偏好管理",
         title: "設定",
         lead: "設定頁把外觀、語言、閱讀器、收藏、通知、快取、更新與簽到集中管理。",
-        bullets: ["外觀與語言控制整體顯示。", "小說與漫畫閱讀器設定分開。", "通知、背景同步與更新集中處理。"],
+        bullets: ["外觀與語言控制整體顯示。", "小說與漫畫閱讀器設定分開。", "可設定通知、背景更新與下載。"],
         shots: [["settings", "設定：集中調整 App 使用偏好。"]],
       },
     },
@@ -345,8 +345,8 @@ i18n.en.pages = {
   favorites: {
     eyebrow: "Favorite management",
     title: "Favorites",
-    lead: "Favorites organize posts you want to follow and can sync remote favorite state.",
-    bullets: ["Use categories to organize tracked posts.", "Search, sort, and batch manage favorites.", "Remote sync shows current progress."],
+    lead: "After sign-in, your bookshelf stays in sync with your website favorites.",
+    bullets: ["Use categories to organize tracked posts.", "Search, sort, and batch manage favorites.", "Open the three-dot menu and choose Refresh to sync the shelf, refresh all favorite details, or reset your favorites."],
     shots: [["favorites", "Favorites: categories, search, and sync state."]],
   },
   tagManga: {
@@ -374,7 +374,7 @@ i18n.en.pages = {
     eyebrow: "Preferences",
     title: "Settings",
     lead: "Settings manage appearance, language, readers, favorites, notifications, cache, updates, and sign-in.",
-    bullets: ["Appearance and language control global display.", "Text and comic reader settings are separate.", "Notifications, background sync, and updates are grouped together."],
+    bullets: ["Appearance and language control global display.", "Text and comic reader settings are separate.", "Manage notifications, background updates, and downloads."],
     shots: [["settings", "Settings: manage app preferences in one place."]],
   },
 };

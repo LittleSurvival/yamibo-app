@@ -59,7 +59,7 @@ Yamibo App 是一個百合會論壇第三方客戶端，支援首頁版塊、論
 - Gradle Wrapper `8.14.3`
 - Compose Multiplatform `1.10.3`
 - Android compile/target SDK `36`, min SDK `24`
-- [yamibo-api](https://github.com/LittleSurvival/yamibo-api) `1.1.10`
+- [yamibo-api](https://github.com/LittleSurvival/yamibo-api) `1.1.27-app-favorites-local`（本分支暫用 Maven Local）
 - Ktor `3.4.2`
 - Coil 3 `3.4.0`
 - SQLDelight `2.2.1`
@@ -88,6 +88,32 @@ $OutputEncoding=[System.Text.Encoding]::UTF8
 iOS 需要 macOS + Xcode，從 `iosApp` 開啟。
 
 iOS 首頁等待聯網時沿用載入骨架，若已有快取則繼續顯示內容。連線恢復後會自動補抓；持續離線時可從錯誤卡手動重試。
+
+### 跨裝置書架測試分支
+
+在 `yamibo-api` 的 `1.1.27-restful-api` 分支執行以下命令，完成後再建置 App。只有這個 SDK 版本及其平台套件從 Maven Local 讀取。iOS 需在 macOS 上另行發佈到該機的 Maven Local。
+
+```shell
+./gradlew :library:publishToMavenLocal -PskipSigning -PyamiboApiVersion=1.1.27-app-favorites-local
+```
+
+書櫃是 App 唯一的跨裝置資料同步功能。閱讀進度、書籤、筆記、偏好設定與更新紀錄留在本機，可透過「本地資料備份」移轉。升級會移除舊同步佇列和排程，保留本機內容。App 不再讀寫舊同步日誌，也不會刪除網站上的既有日誌。
+
+登入後，收藏頁先顯示該帳號的本機書櫃。回到前景時和前景使用期間每 5 分鐘自動取得變更。編輯會先寫入本機，短時間內連續操作會合併送出。連線失敗會保留變更並重試。
+
+舊版升級後，App 會在首次核對登入帳號並讀完整個雲端書櫃後，自動把這台裝置尚未歸屬帳號的收藏併入該帳號。只新增缺少的收藏、分類和位置。已存在的書保留雲端資料，原有網站收藏也會保留。已綁定的收藏和待送批次不會轉給其他帳號。
+
+資料量大時會分批上傳，每批最多 100 個操作，整份表單最多 128 KiB。若部分帖子已失效，支援回報失效帖號的站台可先同步其他收藏。未完成的收藏留在本機，可稍後重試。
+
+新增帖子會一併加入 Discuz 網站收藏。同一帖可放在多個位置，也可收藏不同作者版本。移除最後一個版本後才會取消網站收藏。直接在網站新增的帖子會放入「預設」，在網站取消收藏會移除書櫃內該帖的所有版本。標籤與 RSS 只在 App 書櫃同步。
+
+在「收藏 → ⋮ → 刷新」可手動執行三個動作。
+
+- **刷新書櫃**會立即同步網站和其他裝置的變更。
+- **刷新全部收藏**會分批更新收藏帖的標題、公開封面與可辨識的連載狀態。保留自訂封面和原有位置，無法讀取的帖子會保留原資料。
+- **初始化收藏**會先顯示目前帳號及影響範圍。確認後依網站當下收藏重建所有裝置的書櫃，標籤與 RSS 一併移至「預設」。自訂類別、集合、作者版本、書櫃自訂封面與未連結網站的舊帖子會移除。每個帳號 24 小時內限一次，無法復原。
+
+Maven Local 只決定 SDK 來源，App 仍連到原站。站點須啟用 `yami_app_favorites` 1.2.0（schema 3）。若站點不支援新協定，App 會保留本機收藏並在收藏頁顯示提示。
 
 ## 常用命令
 

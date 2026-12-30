@@ -59,7 +59,7 @@ internal fun BackgroundAccessSetupScreen() {
     Scaffold(
         topBar = {
             YamiboTopBar(
-                title = i18n("通知與背景同步"),
+                title = i18n("通知與背景更新"),
                 titleFontSize = 18,
                 onBack = { navigator.pop() },
             )

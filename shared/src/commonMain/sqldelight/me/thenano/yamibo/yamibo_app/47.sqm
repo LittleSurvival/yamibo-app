@@ -1,0 +1,54 @@
+-- The empty owner holds the pre-sync shelf until a verified account claims it.
+CREATE TABLE ShelfSession (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    site TEXT NOT NULL,
+    uid INTEGER,
+    owner TEXT NOT NULL
+);
+INSERT INTO ShelfSession VALUES (1, '', NULL, '');
+
+CREATE TABLE ShelfAccount (
+    owner TEXT NOT NULL PRIMARY KEY,
+    dirty INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO ShelfAccount(owner) VALUES ('');
+
+-- Keep large checkpoints below the Android cursor window's per-row size.
+CREATE TABLE ShelfCheckpoint (
+    owner TEXT NOT NULL,
+    part INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (owner, part)
+);
+
+ALTER TABLE LocalFavoriteCategory ADD COLUMN shelfOwner TEXT NOT NULL DEFAULT '';
+ALTER TABLE LocalFavoriteCollection ADD COLUMN shelfOwner TEXT NOT NULL DEFAULT '';
+ALTER TABLE LocalFavoriteItem ADD COLUMN shelfOwner TEXT NOT NULL DEFAULT '';
+ALTER TABLE LocalFavoriteItem ADD COLUMN shelfId TEXT;
+
+DROP INDEX LocalFavoriteCategorySyncIdIndex;
+DROP INDEX LocalFavoriteCollectionSyncIdIndex;
+DROP INDEX local_favorite_item_target_idx;
+
+CREATE UNIQUE INDEX LocalFavoriteCategorySyncIdIndex
+ON LocalFavoriteCategory(shelfOwner, syncId);
+CREATE UNIQUE INDEX LocalFavoriteCollectionSyncIdIndex
+ON LocalFavoriteCollection(shelfOwner, syncId);
+CREATE UNIQUE INDEX local_favorite_item_target_idx
+ON LocalFavoriteItem(shelfOwner, targetType, targetId, authorId);
+
+-- Manual covers may be private local files. Never resolve another account's override.
+CREATE TABLE ScopedContentCover (
+    targetType TEXT NOT NULL,
+    targetId INTEGER NOT NULL,
+    automaticCoverUrl TEXT,
+    manualCoverUrl TEXT,
+    dynamicEnabled INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL,
+    shelfOwner TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(shelfOwner, targetType, targetId)
+);
+INSERT INTO ScopedContentCover(targetType, targetId, automaticCoverUrl, manualCoverUrl, dynamicEnabled, updatedAt)
+SELECT targetType, targetId, automaticCoverUrl, manualCoverUrl, dynamicEnabled, updatedAt FROM ContentCover;
+DROP TABLE ContentCover;
+ALTER TABLE ScopedContentCover RENAME TO ContentCover;

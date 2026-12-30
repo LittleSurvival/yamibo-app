@@ -45,8 +45,8 @@ All,All,全部,全部
 6 小時,6 hours,6 小時,6 小时
 7 天,7 days,7 天,7 天
 不自動檢查,Do not auto check,不自動檢查,不自动检查
-必要權限已具備，但還有 {} 項建議設定，可降低背景同步被系統中止的機率。,"Required permissions are ready, but {} recommended settings can reduce background sync interruptions.",必要權限已具備，但還有 {} 項建議設定，可降低背景同步被系統中止的機率。,必要权限已具备，但还有 {} 项建议设置，可降低后台同步被系统中止的概率。
-目前缺少 {} 項必要權限。處理完後，背景同步通知才能正常顯示。,{} required permissions are missing. Background sync notifications will work after they are fixed.,目前缺少 {} 項必要權限。處理完後，背景同步通知才能正常顯示。,目前缺少 {} 项必要权限。处理后，后台同步通知才能正常显示。
+必要權限已具備，但還有 {} 項建議設定，可降低背景更新被系統中止的機率。,"Required permissions are ready, but {} recommended settings can reduce background updates interruptions.",必要權限已具備，但還有 {} 項建議設定，可降低背景更新被系統中止的機率。,必要权限已具备，但还有 {} 项建议设置，可降低后台更新被系统中止的概率。
+目前缺少 {} 項必要權限。處理完後，背景更新通知才能正常顯示。,{} required permissions are missing. Background updates notifications will work after they are fixed.,目前缺少 {} 項必要權限。處理完後，背景更新通知才能正常顯示。,目前缺少 {} 项必要权限。处理后，后台更新通知才能正常显示。
 默認,Default,默認,默认
 簡體,Simplified Chinese,簡體,简体
 繁體,Traditional Chinese,繁體,繁体
@@ -63,12 +63,9 @@ All,All,全部,全部
 、,", ",、,、
 第 {} 頁,Page {},第 {} 頁,第 {} 页
 第{}頁,Page {},第{}頁,第{}页
-{}/{} 頁,{}/{} pages,{}/{} 頁,{}/{} 页
 全選,Select all,全選,全选
 已加入本地收藏，{},"Added to local favorites, {}",已加入本地收藏，{},已加入本地收藏，{}
-已加入本地收藏，但同步到百合會失敗：{},"Added locally, but Yamibo sync failed: {}",已加入本地收藏，但同步到百合會失敗：{},已加入本地收藏，但同步到百合会失败：{}
 已加入收藏，{},"Added to favorites, {}",已加入收藏，{},已加入收藏，{}
-已加入收藏，但同步失敗：{},"Added to favorites, but sync failed: {}",已加入收藏，但同步失敗：{},已加入收藏，但同步失败：{}
 直屬收藏 {} 筆，集合內收藏 {} 筆。,{} direct favorites and {} favorites inside collections.,直屬收藏 {} 筆，集合內收藏 {} 筆。,直属收藏 {} 个，集合内收藏 {} 个。
 「{}」目前包含 {} 筆收藏與 {} 個集合。,{} currently contains {} favorites and {} collections.,「{}」目前包含 {} 筆收藏與 {} 個集合。,“{}”目前包含 {} 个收藏与 {} 个集合。
 {}類別不可刪除,The {} category cannot be deleted,{}類別不可刪除,{}类别不可删除
@@ -92,7 +89,6 @@ All,All,全部,全部
 {}時 {}分 {}秒,{}h {}m {}s,{}時 {}分 {}秒,{}时 {}分 {}秒
 {}分 {}秒,{}m {}s,{}分 {}秒,{}分 {}秒
 {}秒,{}s,{}秒,{}秒
-目標類別：{},Target category: {},目標類別：{},目标类别：{}
 手動刷新,Manual refresh,手動刷新,手动刷新
 智能更新（TODO）,Smart update (TODO),智能更新（TODO）,智能更新（TODO）
 偵測到 {} 個更新,Detected {} updates,偵測到 {} 個更新,侦测到 {} 个更新
@@ -131,38 +127,12 @@ L式,L shaped,L式,L式
 名稱不能為空白,Name cannot be blank,名稱不能為空白,名称不能为空
 名稱「{}」已被類別使用,"Name ""{}"" is already used by a category",名稱「{}」已被類別使用,名称「{}」已被类别使用
 名稱「{}」已被集合使用,"Name ""{}"" is already used by a collection",名稱「{}」已被集合使用,名称「{}」已被集合使用
-此收藏已同步到百合會。,This favorite is already synced to Yamibo.,此收藏已同步到百合會。,此收藏已同步到百合会。
-同步已取消。,Sync canceled.,同步已取消。,同步已取消。
 刪除失敗,Delete failed,刪除失敗,删除失败
 百合會目前維護中，請稍後再試。,Yamibo is under maintenance. Try again later.,百合會目前維護中，請稍後再試。,百合会目前维护中，请稍后再试。
-這筆收藏缺少網站 favorite id，暫時無法同步刪除網站端資料。,"This favorite has no website favorite id, so website deletion is not available yet.",這筆收藏缺少網站 favorite id，暫時無法同步刪除網站端資料。,这笔收藏缺少网站 favorite id，暂时无法同步删除网站端资料。
-目前未登入百合會，無法同步刪除網站收藏。,"Not signed in to Yamibo, so website favorites cannot be deleted.",目前未登入百合會，無法同步刪除網站收藏。,目前未登录百合会，无法同步删除网站收藏。
-有 {} 項收藏已曾同步過至 {}，不進行重複同步,{} favorites were already synced to {} and will not be synced again,有 {} 項收藏已曾同步過至 {}，不進行重複同步,有 {} 项收藏已曾同步过至 {}，不进行重复同步
-網站收藏列表出現重複帖子：{},Duplicate thread found in the website favorites: {},網站收藏列表出現重複帖子：{},网站收藏列表出现重复帖子：{}
-已取得 {} 項收藏,Fetched {} favorites,已取得 {} 項收藏,已取得 {} 项收藏
-頁數 正在取得收藏頁,Fetching favorite pages,頁數 正在取得收藏頁,页数 正在取得收藏页
-登入狀態已更新，但仍無法取得 formHash。,"Login state was refreshed, but formHash is still unavailable.",登入狀態已更新，但仍無法取得 formHash。,登录状态已更新，但仍无法取得 formHash。
-無法匯入帖子 {}：{},Failed to import thread {}: {},無法匯入帖子 {}：{},无法导入帖子 {}：{}
-匯入網站帖子,Importing website threads,匯入網站帖子,导入网站帖子
-找不到要同步的收藏。,Favorite item not found.,找不到要同步的收藏。,找不到要同步的收藏。
 [{}/{}] 已載入 #{} {},[{}/{}] Loaded #{} {},[{}/{}] 已載入 #{} {},[{}/{}] 已载入 #{} {}
-收藏項目缺少帖子 ID：{},Favorite item is missing a thread ID: {},收藏項目缺少帖子 ID：{},收藏项目缺少帖子 ID：{}
-目前未登入百合會，無法同步收藏。,"Not signed in to Yamibo, so favorites cannot be synced.",目前未登入百合會，無法同步收藏。,目前未登录百合会，无法同步收藏。
-目前未登入百合會，請重新登入後再同步。,Not signed in to Yamibo. Sign in again and retry sync.,目前未登入百合會，請重新登入後再同步。,目前未登录百合会，请重新登录后再同步。
-頁數 {}/{} 頁,Page {}/{},頁數 {}/{} 頁,页数 {}/{} 页
-準備同步任務,Preparing sync task,準備同步任務,准备同步任务
-重新對齊網站收藏資料失敗：{},Failed to reconcile website favorites: {},重新對齊網站收藏資料失敗：{},重新对齐网站收藏资料失败：{}
 百合會目前維護中。,Yamibo is under maintenance.,百合會目前維護中。,百合会目前维护中。
 目前未登入百合會。,Not signed in to Yamibo.,目前未登入百合會。,目前未登录百合会。
-同步期間網站收藏頁數發生變動，建議再同步一次。,The website favorite page count changed during sync. Running sync again is recommended.,同步期間網站收藏頁數發生變動，建議再同步一次。,同步期间网站收藏页数发生变动，建议再同步一次。
-開始同步,Starting sync,開始同步,开始同步
-同步目標類別不存在，請重新選擇。,The sync target category no longer exists. Choose it again.,同步目標類別不存在，請重新選擇。,同步目标类别不存在，请重新选择。
-這種類型的收藏目前不支援同步到百合會。,This favorite type cannot be synced to Yamibo yet.,這種類型的收藏目前不支援同步到百合會。,这种类型的收藏目前不支持同步到百合会。
 未命名帖子,Untitled thread,未命名帖子,未命名帖子
-無法同步到百合會 {}：{},Failed to sync to Yamibo {}: {},無法同步到百合會 {}：{},无法同步到百合会 {}：{}
-已同步到百合會。,Synced to Yamibo.,已同步到百合會。,已同步到百合会。
-已同步到百合會，但暫時無法回填收藏順序，下一次同步會補齊。,"Synced to Yamibo, but the favorite order could not be backfilled yet. It will be repaired on the next sync.",已同步到百合會，但暫時無法回填收藏順序，下一次同步會補齊。,已同步到百合会，但暂时无法回填收藏顺序，下一次同步会补齐。
-已同步到百合會，但暫時無法回填收藏順序：{},"Synced to Yamibo, but the favorite order could not be backfilled: {}",已同步到百合會，但暫時無法回填收藏順序：{},已同步到百合会，但暂时无法回填收藏顺序：{}
 作者更新內容,Author updated content,作者更新內容,作者更新内容
 作者有新的內容,Author has new content,作者有新的內容,作者有新的内容
 作者新增 {} 則內容,Author added {} posts,作者新增 {} 則內容,作者新增 {} 则内容
@@ -222,8 +192,8 @@ Tag 頁數變動過大，可能有多個新帖子,Tag page count changed too muc
 App 更新,App updates,App 更新,App 更新
 主題色、配色與整體顯示風格,"Theme, palette, and general display style",主題色、配色與整體顯示風格,主题色、配色与整体显示风格
 外觀,Appearance,外觀,外观
-檢查通知權限、電池最佳化與背景同步所需設定,"Notification, battery, and background sync setup",檢查通知權限、電池最佳化與背景同步所需設定,检查通知权限、电池优化与背景同步所需设置
-通知與背景同步,Notifications & Background Sync,通知與背景同步,通知与背景同步
+檢查通知權限、電池最佳化與背景更新所需設定,"Notification, battery, and background updates setup",檢查通知權限、電池最佳化與背景更新所需設定,检查通知权限、电池优化与后台更新所需设置
+通知與背景更新,Notifications & Background updates,通知與背景更新,通知与后台更新
 管理類別、整理排序與收藏互動設定,"Manage folders, sorting, and favorite actions",管理類別、整理排序與收藏互動設定,管理类别、整理排序与收藏互动设置
 收藏管理,Favorites,收藏管理,收藏管理
 切換介面語言,Change the app interface language,切換介面語言,切换界面语言
@@ -287,13 +257,10 @@ Current cache size: {}","清除圖片、頁面與其他暫存資料，釋放目�
 新增集合,Add new collection,新增集合,新增集合
 新增筆記,Add new note,新增筆記,新增筆記
 已加入收藏,Added to favorites,已加入收藏,已加入收藏
-已加入本地收藏，但找不到同步目標。,"Added to local favorite, but sync target not found.",已加入本地收藏，但找不到同步目標。,已加入本地收藏，但找不到同步目標。
 已加入本地收藏,Added to local favorites,已加入本地收藏,已加入本地收藏
 新增收藏預設動作,Added new favorite preset actions,新增收藏預設動作,新增收藏預設動作
 完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。,"After completing the Cloudflare verification, the program will fill in all the time after successful sign-in until it can no longer be filled in.",完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。,完成 Cloudflare 驗證後，程式會在簽到成功後一路補到不能再補。
 開啟後，刪除收藏時不再跳出確認視窗。,"After turning it on, the confirmation window will no longer pop up when deleting favorites.",開啟後，刪除收藏時不再跳出確認視窗。,開啟後，刪除收藏時不再跳出確認視窗。
-開啟後，新建收藏時會詢問是否同步到百合會。,"After turning it on, when creating a new favorite, you will be asked whether to synchronize it to Yamibo.",開啟後，新建收藏時會詢問是否同步到百合會。,開啟後，新建收藏時會詢問是否同步到百合會。
-開啟後，收藏將完全消失時會詢問是否同步從百合會移除。,"After turning it on, when the favorite disappears completely, you will be asked whether to synchronize it with the Yamibo.",開啟後，收藏將完全消失時會詢問是否同步從百合會移除。,開啟後，收藏將完全消失時會詢問是否同步從百合會移除。
 已清除所有緩存,All cache cleared,已清除所有緩存,已清除所有緩存
 已取消所有收藏,All favorites have been canceled,已取消所有收藏,已取消所有收藏
 將重新檢查所有收藏並建立新的更新任務。網站維護中可能會產生大量錯誤記錄。,All favorites will be rechecked and new update tasks created. A large number of error records may be generated during website maintenance.,將重新檢查所有收藏並建立新的更新任務。網站維護中可能會產生大量錯誤記錄。,將重新檢查所有收藏並建立新的更新任務。網站維護中可能會產生大量錯誤記錄。
@@ -303,39 +270,28 @@ Current cache size: {}","清除圖片、頁面與其他暫存資料，釋放目�
 已经打过卡,Already checked in,已经打过卡,已经打过卡
 已經是第一話,Already the first episode,已經是第一話,已經是第一話
 已設為封面,Already set as cover,已設為封面,已設為封面
-已同步至百合會,Already synced to Yamibo,已同步至百合會,已同步至百合會
-同步至百合會失敗：{},Failed to sync to Yamibo: {},同步至百合會失敗：{},同步至百合會失敗：{}
-百合會已收藏，但未取得收藏識別碼,Bookmarked on Yamibo but no favorite ID was returned,百合會已收藏，但未取得收藏識別碼,百合會已收藏，但未取得收藏識別碼
-百合會收藏識別碼不可用。請到收藏頁使用「同步百合會收藏」重新對齊識別碼後再試。,The Yamibo favorite ID is unavailable. Use Sync Yamibo Favorites on the Favorites page to realign IDs before retrying.,百合會收藏識別碼不可用。請到收藏頁使用「同步百合會收藏」重新對齊識別碼後再試。,百合会收藏标识码不可用。请到收藏页使用“同步百合会收藏”重新对齐标识码后再试。
 正在收藏本版...,Bookmarking this forum...,正在收藏本版...,正在收藏本版...
 已收藏本版,Forum bookmarked,已收藏本版,已收藏本版
 正在解除本版收藏...,Removing forum bookmark...,正在解除本版收藏...,正在解除本版收藏...
 已解除本版收藏,Forum bookmark removed,已解除本版收藏,已解除本版收藏
 已從百合會取消收藏,Removed from Yamibo favorites,已從百合會取消收藏,已從百合會取消收藏
-同步過程發生錯誤,An error occurred during synchronization,同步過程發生錯誤,同步過程發生錯誤
-Android 的背景同步依賴前景通知。開始同步後，只要通知已成功出現，再縮小 App 也能持續執行。,"Android's background sync relies on foreground notifications. After synchronization is started, as long as the notification appears successfully, the app will continue to execute when it is reduced in size.",Android 的背景同步依賴前景通知。開始同步後，只要通知已成功出現，再縮小 App 也能持續執行。,Android 的背景同步依賴前景通知。開始同步後，只要通知已成功出現，再縮小 App 也能持續執行。
+Android 會顯示收藏更新檢查的進度。書櫃在 App 回到前景時自動同步，無須開啟通知。,"Android shows the progress of favorite update checks. Your shelf syncs when you return to the app, even with notifications off.",Android 會顯示收藏更新檢查的進度。書櫃在 App 回到前景時自動同步，無須開啟通知。,Android 会显示收藏更新检查的进度。书柜在 App 回到前台时自动同步，无须开启通知。
 公告,announcement,公告,公告
 App 通知開關,App notification switch,App 通知開關,App 通知開關
 App 系統設定,App system settings,App 系統設定,App 系統設定
 啟動檢查更新間隔,Launch update check interval,啟動檢查更新間隔,启动检查更新间隔
 啟動 app 後在背景檢查更新；未超過間隔不會發出網路請求。,Checks for updates in the background after launch; no network request is made before the interval passes.,啟動 app 後在背景檢查更新；未超過間隔不會發出網路請求。,启动 app 后在后台检查更新；未超过间隔不会发出网络请求。
-你確定要將百合會收藏同步到本地嗎,Are you sure you want to synchronize Yamibo favorites to your local computer?,你確定要將百合會收藏同步到本地嗎,你確定要將百合會收藏同步到本地嗎
 排列方式,Arrangement,排列方式,排列方式
-完全移除收藏時詢問同步刪除,Ask for simultaneous deletion when completely removing favorites,完全移除收藏時詢問同步刪除,完全移除收藏時詢問同步刪除
-新增收藏時詢問同步,Ask for synchronization when adding a favorite,新增收藏時詢問同步,新增收藏時詢問同步
 目前選取的收藏中，至少有一項存在於多個收藏路徑。,At least one item in the currently selected favorite exists in multiple favorite paths.,目前選取的收藏中，至少有一項存在於多個收藏路徑。,目前選取的收藏中，至少有一項存在於多個收藏路徑。
 📎 附件,Attachment,📎 附件,📎 附件
 已複製作者名稱,Author name copied,已複製作者名稱,已複製作者名稱
 目前無法自動簽到，請改用手動模式,"Automatic check-in is currently unavailable, please use manual mode instead",目前無法自動簽到，請改用手動模式,目前無法自動簽到，請改用手動模式
 自動進行補簽,Automatic re-signing,自動進行補簽,自動進行補簽
-目前無法啟動背景同步，請在 App 前景時重試。,"Background sync cannot be started at this time, please try again with the app in the foreground.",目前無法啟動背景同步，請在 App 前景時重試。,目前無法啟動背景同步，請在 App 前景時重試。
-背景同步中,Background sync in progress,背景同步中,背景同步中
-背景同步必須能在通知欄顯示進度。這項可直接在 App 內授予。,Background synchronization must display progress in the notification bar. This can be granted directly within the app.,背景同步必須能在通知欄顯示進度。這項可直接在 App 內授予。,背景同步必須能在通知欄顯示進度。這項可直接在 App 內授予。
+背景更新必須能在通知欄顯示進度。這項可直接在 App 內授予。,Background updates must display progress in the notification bar. This can be granted directly within the app.,背景更新必須能在通知欄顯示進度。這項可直接在 App 內授予。,后台更新必須能在通知欄顯示進度。這項可直接在 App 內授予。
 長條圖,bar chart,長條圖,長條圖
 電池最佳化,Battery Optimization,電池最佳化,電池最佳化
 生日,Birthday,生日,生日
 日志,Blog,日志,日志
-日誌,Blog,日誌,日誌
 書櫃,bookcase,書櫃,書櫃
 已新增書籤,Bookmark added,已新增書籤,已新增書籤
 收藏本版,Bookmark this edition,收藏本版,收藏本版
@@ -362,7 +318,7 @@ App 系統設定,App system settings,App 系統設定,App 系統設定
 打卡統計,Check-in statistics,打卡統計,打卡統計
 打卡成功,Check in successfully,打卡成功,打卡成功
 勾選大類，或點進去選擇小集合,"Check the major categories, or click in to select small collections",勾選大類，或點進去選擇小集合,勾選大類，或點進去選擇小集合
-檢查通知權限、電池最佳化與背景同步所需的系統設定。,"Check system settings required for notification permissions, battery optimization, and background sync.",檢查通知權限、電池最佳化與背景同步所需的系統設定。,檢查通知權限、電池最佳化與背景同步所需的系統設定。
+檢查通知權限、電池最佳化與背景更新所需的系統設定。,"Check system settings required for notification permissions, battery optimization, and background updates.",檢查通知權限、電池最佳化與背景更新所需的系統設定。,檢查通知權限、電池最佳化與后台更新所需的系統設定。
 檢查更新,Check update,檢查更新,检查更新
 更新日誌,Update log,更新日誌,更新日志
 新版本 {} 正在準備中,Version {} is being prepared,新版本 {} 正在準備中,新版本 {} 正在准备中
@@ -384,7 +340,6 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 点击打卡,Click to check in,点击打卡,点击打卡
 點擊展開 / 收起,Click to expand/collapse,點擊展開 / 收起,點擊展開 / 收起
 點擊跳轉到評論區,Click to jump to the comment area,點擊跳轉到評論區,點擊跳轉到評論區
-關閉這個畫面不會中止同步，你之後仍可從收藏頁或設定頁重新查看進度。,"Closing this screen will not abort synchronization, and you can still check the progress again later from the Favorites page or Settings page.",關閉這個畫面不會中止同步，你之後仍可從收藏頁或設定頁重新查看進度。,關閉這個畫面不會中止同步，你之後仍可從收藏頁或設定頁重新查看進度。
 已新增集合,Collection added,已新增集合,已新增集合
 已建立集合,Collection created,已建立集合,已建立集合
 已更新集合,Collection updated,已更新集合,已更新集合
@@ -402,7 +357,6 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 內容寬度,content width,內容寬度,內容寬度
 繼續,continue,繼續,繼續
 繼續閱讀,Continue reading,繼續閱讀,繼續閱讀
-繼續同步,Continue syncing,繼續同步,繼續同步
 簡繁轉換,Conversion between Simplified and Traditional Chinese,簡繁轉換,簡繁轉換
 複製,Copy,複製,複製
 複製連結,Copy link,複製連結,複製連結
@@ -412,7 +366,6 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 建新類別,Create new category,建新類別,建新類別
 建立備份時發生錯誤,An error occurred while creating the backup,建立備份時發生錯誤,建立備份時發生錯誤
 正在建立備份,Creating backup,正在建立備份,正在建立備份
-正在建立同步任務,Creating synchronization task,正在建立同步任務,正在建立同步任務
 目前未登入，無法使用站內搜尋,"Currently not logged in, site search is not available",目前未登入，無法使用站內搜尋,目前未登入，無法使用站內搜尋
 自定義頭銜,Custom title,自定義頭銜,自定義頭銜
 每日簽到,Daily check-in,每日簽到,每日簽到
@@ -422,10 +375,8 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 解散,Disband,解散,解散
 已解散集合,Disbanded collection,已解散集合,已解散集合
 顯示收藏更新檢查進度與結果,Display favorite update check progress and results,顯示收藏更新檢查進度與結果,顯示收藏更新檢查進度與結果
-顯示百合會收藏同步進度,Display Yamibo favorite synchronization progress,顯示百合會收藏同步進度,顯示百合會收藏同步進度
 是否要刪除所有路徑下的收藏,Do you want to delete favorites under all paths?,是否要刪除所有路徑下的收藏,是否要刪除所有路徑下的收藏
 要將此收藏從百合會網站移除嗎？,Do you want to remove this favorite from the Yamibo website?,要將此收藏從百合會網站移除嗎？,要將此收藏從百合會網站移除嗎？
-要將此收藏同步到百合會嗎？,Do you want to sync this favorite to Yamibo?,要將此收藏同步到百合會嗎？,要將此收藏同步到百合會嗎？
 下次不再提示,Don’t prompt again next time,下次不再提示,下次不再提示
 下載失敗,Download failed,下載失敗,下載失敗
 下載更新,Download update,下載更新,下载更新
@@ -458,7 +409,7 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 已更新收藏路徑,Favorite path updated,已更新收藏路徑,已更新收藏路徑
 已移除收藏,Favorite removed,已移除收藏,已移除收藏
 已從所有位置移除收藏,Favorite removed from all locations,已從所有位置移除收藏,已從所有位置移除收藏
-收藏同步偏好,Favorite sync preferences,收藏同步偏好,收藏同步偏好
+收藏與下載,Favorites and downloads,收藏與下載,收藏与下载
 收藏同步,Favorite synchronization,收藏同步,收藏同步
 已取消收藏更新檢查,Favorite update check canceled,已取消收藏更新檢查,已取消收藏更新檢查
 收藏更新檢查週期,Favorite update check cycle,收藏更新檢查週期,收藏更新檢查週期
@@ -481,7 +432,6 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 好友的日志,Friends blogs,好友的日志,好友的日志
 集合,gather,集合,集合
 性別,gender,性別,性別
-正在取得收藏頁,Getting favorites,正在取得收藏頁,正在取得收藏頁
 全域刷新,Global refresh,全域刷新,全域刷新
 全域刷新收藏更新,Global refresh favorite update,全域刷新收藏更新,全域刷新收藏更新
 前往,Go to,前往,前往
@@ -502,16 +452,12 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 說明,illustrate,說明,說明
 已複製圖片,Image copied,已複製圖片,已複製圖片
 圖片載入失敗,Image loading failed,圖片載入失敗,圖片載入失敗
-已匯入到本地,Imported to local,已匯入到本地,已匯入到本地
 手動模式下只保存這個偏好；半自動模式才會真的自動補簽。,"In manual mode, only this preference is saved; in semi-automatic mode, the signature will be replenished automatically.",手動模式下只保存這個偏好；半自動模式才會真的自動補簽。,手動模式下只保存這個偏好；半自動模式才會真的自動補簽。
 積分,integral,積分,積分
 中斷,interrupt,中斷,中斷
-中斷同步,Interrupt synchronization,中斷同步,中斷同步
 區間,interval,區間,區間
 邀請閱讀,invitation to read,邀請閱讀,邀請閱讀
 邀請,invite,邀請,邀請
-iOS 最多只能在進入背景後維持一小段時間執行。若系統掛起 App，收藏同步仍可能中斷。,"iOS can only maintain execution for a short period of time after entering the background. If the system hangs the app, collection synchronization may still be interrupted.",iOS 最多只能在進入背景後維持一小段時間執行。若系統掛起 App，收藏同步仍可能中斷。,iOS 最多只能在進入背景後維持一小段時間執行。若系統掛起 App，收藏同步仍可能中斷。
-iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力。,iOS currently does not have the persistent foreground notifications and long-term background synchronization capabilities that Android does.,iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力。,iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力。
 只加入部分集合,Join only part of the collection,只加入部分集合,只加入部分集合
 跳轉,Jump,跳轉,跳轉
 跳轉到收藏,Jump to favorites,跳轉到收藏,跳轉到收藏
@@ -520,7 +466,6 @@ iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力�
 暫不支持跳轉到公告頁,Jumping to the announcement page is not supported yet.,暫不支持跳轉到公告頁,暫不支持跳轉到公告頁
 剛剛,just,剛剛,剛剛
 保留系統列背景,Keep system column background,保留系統列背景,保留系統列背景
-最後一次同步時間,Last sync time,最後一次同步時間,最後一次同步時間
  / 最後更新 ,/Last updated, / 最後更新 , / 最後更新 
 最後訪問,last visited,最後訪問,最後訪問
 最新發表的日志,Latest published logs,最新發表的日志,最新發表的日志
@@ -594,9 +539,9 @@ iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力�
 已刪除筆記,Note deleted,已刪除筆記,已刪除筆記
 已保存筆記,Note saved,已保存筆記,已保存筆記
 筆記,notes,筆記,筆記
-通知與背景同步設定,Notification and background synchronization settings,通知與背景同步設定,通知與背景同步設定
+通知與背景更新設定,Notification and background updates settings,通知與背景更新設定,通知與后台更新設定
 通知權限,Notification permissions,通知權限,通知權限
-系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。,"Notifications for this app are currently turned off. Please turn it back on, otherwise synchronization will still not be displayed in the notification bar.",系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。,系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。
+系統目前已關閉這個 App 的通知。請重新打開，才能顯示更新通知。,Notifications are off for this app. Turn them on to see update notifications.,系統目前已關閉這個 App 的通知。請重新打開，才能顯示更新通知。,系统目前已关闭这个 App 的通知。请重新打开，才能显示更新通知。
 通知作者,Notify author,通知作者,通知作者
 小說,novel,小說,小說
 頁數,Number of pages,頁數,頁數
@@ -613,7 +558,6 @@ iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力�
 App 內打開,Open in app,App 內打開,App 內打開
 在瀏覽器開啟,Open in browser,在瀏覽器開啟,在瀏覽器開啟
 在應用內開啟連結,Open link within app,在應用內開啟連結,在應用內開啟連結
-打開進度,open progress,打開進度,打開進度
 使用外部瀏覽器開啟,Open using an external browser,使用外部瀏覽器開啟,使用外部瀏覽器開啟
 } 頁,} Page,} 頁,} 頁
 個人資料,personal data,個人資料,個人資料
@@ -624,13 +568,11 @@ App 內打開,Open in app,App 內打開,App 內打開
 置頂,pin to top,置頂,置頂
 出生地,place of birth,出生地,出生地
 平台限制,Platform restrictions,平台限制,平台限制
-請先允許通知權限，背景同步才會顯示在通知欄。,Please allow notification permission first before background synchronization will be displayed in the notification bar.,請先允許通知權限，背景同步才會顯示在通知欄。,請先允許通知權限，背景同步才會顯示在通知欄。
 請輸入類別名稱,Please enter a category name,請輸入類別名稱,請輸入類別名稱
 請先輸入類別名稱,Please enter the category name first,請先輸入類別名稱,請先輸入類別名稱
 請輸入評論內容,Please enter the comment content,請輸入評論內容,請輸入評論內容
 請輸入內容...,Please enter content...,請輸入內容...,請輸入內容...
 請輸入內容,Please enter content,請輸入內容,請輸入內容
-請保持 App 在前景後再開始同步。,Please keep the app in the foreground before starting sync.,請保持 App 在前景後再開始同步。,請保持 App 在前景後再開始同步。
 請先登入後再評論,Please log in first before commenting,請先登入後再評論,請先登入後再評論
 請先登入後再搜尋,Please log in first before searching,請先登入後再搜尋,請先登入後再搜尋
 請先登入後再發送消息,Please log in first before sending message,請先登入後再發送消息,請先登入後再發送消息
@@ -692,7 +634,6 @@ App 內打開,Open in app,App 內打開,App 內打開
 回復,Reply,回復,回復
 回復成功,Reply successful,回復成功,回復成功
 回覆,Reply,回覆,回覆
-重新同步,Resync,重新同步,重新同步
 返回,return,返回,返回
 返回签详情,Return to signature details,返回签详情,返回签详情
 保存,save,保存,保存
@@ -732,7 +673,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 今日已簽,Signed today,今日已簽,今日已簽
 六,six,六,六
 略過刪除確認,Skip deletion confirmation,略過刪除確認,略過刪除確認
-部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,"Some brands impose additional restrictions on background synchronization. If you have turned on notifications and battery optimization, but tasks are still frequently suspended, please check the instructions for the corresponding model.",部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。
+部分品牌會額外限制背景更新。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,"Some brands impose additional restrictions on background updates. If you have turned on notifications and battery optimization, but tasks are still frequently suspended, please check the instructions for the corresponding model.",部分品牌會額外限制背景更新。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,部分品牌會額外限制后台更新。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。
 部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。,Some devices will terminate the background network early due to battery optimization. It is recommended to add this app to the ignore optimization list.,部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。,部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。
 宋体,Song Dynasty,宋体,宋体
 排序,sort,排序,排序
@@ -750,17 +691,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 子版區,subreddit area,子版區,子版區
 摘要,summary,摘要,摘要
 確定,Sure,確定,確定
-同步已取消,Sync canceled,同步已取消,同步已取消
-已取消同步,Sync canceled,已取消同步,已取消同步
-同步失敗,Sync failed,同步失敗,同步失敗
-尚未開始同步,Sync has not started yet,尚未開始同步,尚未開始同步
-同步已中斷,Sync interrupted,同步已中斷,同步已中斷
-同步到百合會,Sync to Yamibo,同步到百合會,同步到百合會
 同步完成,Synchronization completed,同步完成,同步完成
-同步花費時間,Synchronization takes time,同步花費時間,同步花費時間
-正在同步到百合會...,Synchronizing to Yamibo...,正在同步到百合會...,正在同步到百合會...
-同步移除,Synchronous removal,同步移除,同步移除
-同步百合會收藏,Synchronous Yamibo Favorite,同步百合會收藏,同步百合會收藏
 合成集合,Synthetic collection,合成集合,合成集合
 系統列,system column,系統列,系統列
 目录,Table of contents,目录,目录
@@ -770,19 +701,15 @@ Tag 漫畫,Tag comics,Tag 漫畫,Tag 漫畫
 沒有找到標籤,tag not found,沒有找到標籤,沒有找到標籤
 文字排版,Text layout,文字排版,文字排版
 文字大小,text size,文字大小,文字大小
-背景同步任務已中斷，可重新同步。,The background synchronization task has been interrupted and can be resynchronized.,背景同步任務已中斷，可重新同步。,背景同步任務已中斷，可重新同步。
 已移除當下目錄收藏,The current directory favorite has been removed,已移除當下目錄收藏,已移除當下目錄收藏
 前天,the day before yesterday,前天,前天
-目前背景同步所需的主要存取都已就緒。,The main access required for background synchronization is now in place.,目前背景同步所需的主要存取都已就緒。,目前背景同步所需的主要存取都已就緒。
-通知欄可正常顯示背景同步進度與完成結果。,The notification bar can display the background synchronization progress and completion results normally.,通知欄可正常顯示背景同步進度與完成結果。,通知欄可正常顯示背景同步進度與完成結果。
+目前背景更新所需的主要存取都已就緒。,The main access required for background updates is now in place.,目前背景更新所需的主要存取都已就緒。,目前后台更新所需的主要存取都已就緒。
+通知欄可正常顯示背景更新進度與完成結果。,The notification bar can display the background updates progress and completion results normally.,通知欄可正常顯示背景更新進度與完成結果。,通知欄可正常顯示后台更新進度與完成結果。
 點評成功，刷新後更新評分/點評狀態,"The review is successful, and the rating/review status will be updated after refreshing.",點評成功，刷新後更新評分/點評狀態,點評成功，刷新後更新評分/點評狀態
 智能更新策略尚未接入，暫停週期背景檢查。,"The smart update policy has not been accessed yet, and the periodic background check is suspended.",智能更新策略尚未接入，暫停週期背景檢查。,智能更新策略尚未接入，暫停週期背景檢查。
 找不到指定的樓層，已跳轉至最接近的樓層,The specified floor cannot be found. Jumped to the nearest floor.,找不到指定的樓層，已跳轉至最接近的樓層,找不到指定的樓層，已跳轉至最接近的樓層
 星星按鈕可直接收藏，長按可指定小集合,"The star button can be directly collected, and a long press can be used to specify a small favorite.",星星按鈕可直接收藏，長按可指定小集合,星星按鈕可直接收藏，長按可指定小集合
-這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。,"The status and progress of the latest favorite synchronization will be displayed here. Once the sync has started, you can also reopen the progress screen from here.",這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。,這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。
-找不到這個同步任務。,The synchronization task cannot be found.,找不到這個同步任務。,找不到這個同步任務。
-系統目前不允許啟動背景同步，請在 App 前景時重試。,The system currently does not allow background synchronization to be initiated. Please try again with the app in the foreground.,系統目前不允許啟動背景同步，請在 App 前景時重試。,系統目前不允許啟動背景同步，請在 App 前景時重試。
-系統目前不會因電池最佳化優先中止這個 App 的背景同步。,The system currently does not prioritize background sync for this app due to battery optimization.,系統目前不會因電池最佳化優先中止這個 App 的背景同步。,系統目前不會因電池最佳化優先中止這個 App 的背景同步。
+系統目前不會因電池最佳化優先中止這個 App 的背景更新。,The system currently does not prioritize background updates for this app due to battery optimization.,系統目前不會因電池最佳化優先中止這個 App 的背景更新。,系統目前不會因電池最佳化優先中止這個 App 的后台更新。
 更新頁不需要網路載入,The update page does not require network loading,更新頁不需要網路載入,更新頁不需要網路載入
 投票成功，正在刷新頁面...,"The vote was successful, refreshing the page...",投票成功，正在刷新頁面...,投票成功，正在刷新頁面...
 Ta的日志,Their blogs,Ta的日志,Ta的日志
@@ -839,15 +766,10 @@ TODO: 回覆定位跳轉尚未接入,TODO: The reply positioning jump has not be
 在狀態列與底部導覽列後方使用閱讀背景，避免透明系統列蓋住內容。,Use a reading background behind the status bar and bottom navigation bar to prevent transparent system bars from covering the content.,在狀態列與底部導覽列後方使用閱讀背景，避免透明系統列蓋住內容。,在狀態列與底部導覽列後方使用閱讀背景，避免透明系統列蓋住內容。
 用戶,user,用戶,用戶
 用戶組,User group,用戶組,用戶組
-查看進度,View progress,查看進度,查看進度
 查看標籤列表,View tag list,查看標籤列表,查看標籤列表
 WebView 打開,WebView open,WebView 打開,WebView 打開
-同步到哪個類別,Which category to sync to?,同步到哪個類別,同步到哪個類別
-同步移除百合會收藏嗎,Will the favorite of Lily be removed simultaneously?,同步移除百合會收藏嗎,同步移除百合會收藏嗎
-同步到百合會收藏嗎,Will it be synchronized to Lily Favorite?,同步到百合會收藏嗎,同步到百合會收藏嗎
 作品,work,作品,作品
 作品與章節,Works and Chapters,作品與章節,作品與章節
-百合會收藏已同步到本地,Yamibo favorite has been synchronized to the local,百合會收藏已同步到本地,百合會收藏已同步到本地
 百合會維護中...現在不是簽到的好時機呢,Yamibo is under maintenance... Now is not a good time to sign in.,百合會維護中...現在不是簽到的好時機呢,百合會維護中...現在不是簽到的好時機呢
 是,Yes,是,是
 昨天,yesterday,昨天,昨天
@@ -873,9 +795,6 @@ RSS搜尋目錄,RSS search directory,RSS搜尋目錄,RSS搜尋目錄
 RSS搜尋目錄(#{}),RSS search directory (#{}),RSS搜尋目錄(#{}),RSS搜尋目錄(#{})
 帖子頁數,Post pages,帖子頁數,帖子页数
 標籤漫畫章節數,Tag manga chapters,標籤漫畫章節數,标签漫画章节数
-App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
-離開前台時同步,Sync when leaving foreground,離開前台時同步,离开前台时同步
-背景同步週期,Background sync interval,背景同步週期,后台同步周期
 收藏後顯示下載選項,Show download options after favoriting,收藏後顯示下載選項,收藏后显示下载选项
 開啟後，新增收藏完成時會顯示適用的下載選項。,"When enabled, applicable download options appear after a favorite is added.",開啟後，新增收藏完成時會顯示適用的下載選項。,开启后，新增收藏完成时会显示适用的下载选项。
 不要再詢問,Don't ask again,不要再詢問,不再询问
@@ -945,3 +864,77 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 部分已下載,Partially downloaded,部分已下載,部分已下载
 顯示章節分隔頁,Show chapter transition pages,顯示章節分隔頁,显示章节分隔页
 已讀,Read,已讀,已读
+「{}」封面網址超過 2048 位元組,The cover URL for “{}” exceeds 2048 bytes.,「{}」封面網址超過 2048 位元組,「{}」封面网址超过 2048 字节
+「{}」搜尋詞不可空白或超過 512 位元組,The search term for “{}” must be 1–512 bytes.,「{}」搜尋詞不可空白或超過 512 位元組,「{}」搜索词不可空白或超过 512 字节
+「{}」沒有收藏位置,“{}” has no saved location.,「{}」沒有收藏位置,「{}」没有收藏位置
+「{}」的收藏類型無法同步,The favorite type of “{}” cannot be synced.,「{}」的收藏類型無法同步,「{}」的收藏类型无法同步
+「{}」缺少 RSS 訂閱來源,The RSS feed for “{}” is missing.,「{}」缺少 RSS 訂閱來源,「{}」缺少 RSS 订阅来源
+「{}」須放在 1 至 64 個位置,Save “{}” in 1–64 locations.,「{}」須放在 1 至 64 個位置,「{}」须放在 1 至 64 个位置
+單筆收藏超過書架批次大小限制,One favorite exceeds the sync batch size limit.,單筆收藏超過書架批次大小限制,单笔收藏超过书架批次大小限制
+大集合「{}」名稱須為 1 至 25 字,Category “{}” must have a name of 1–25 characters.,大集合「{}」名稱須為 1 至 25 字,大集合「{}」名称须为 1 至 25 字
+小集合「{}」名稱不可空白或超過 256 位元組,The name of collection “{}” must be 1–256 bytes.,小集合「{}」名稱不可空白或超過 256 位元組,小集合「{}」名称不可空白或超过 256 字节
+小集合「{}」的顏色代碼無效,Invalid color code for collection “{}”.,小集合「{}」的顏色代碼無效,小集合「{}」的颜色代码无效
+小集合「{}」缺少所屬類別,Collection “{}” has no category.,小集合「{}」缺少所屬類別,小集合「{}」缺少所属类别
+小集合「{}」與類別識別碼相同,Collection “{}” shares an ID with a category.,小集合「{}」與類別識別碼相同,小集合「{}」与类别识别码相同
+小集合的所屬大集合不一致，請調整「{}」,Resolve the category mismatch for collection “{}”.,小集合的所屬大集合不一致，請調整「{}」,小集合的所属大集合不一致，请调整「{}」
+帳號已切換，書架同步已暫停,Account changed. Shelf sync paused.,帳號已切換，書架同步已暫停,账号已切换，书架同步已暂停
+收藏 {} 的標題不可空白或超過 512 位元組,The title of favorite {} must be 1–512 bytes.,收藏 {} 的標題不可空白或超過 512 位元組,收藏 {} 的标题不可空白或超过 512 字节
+收藏項目 {} 缺少所屬小集合,Favorite {} has no collection.,收藏項目 {} 缺少所屬小集合,收藏项目 {} 缺少所属小集合
+收藏項目 {} 缺少所屬類別,Favorite {} has no category.,收藏項目 {} 缺少所屬類別,收藏项目 {} 缺少所属类别
+書架共有 {} 個大集合，站方上限為 {} 個，請先整理,Your shelf has {} categories. Reduce the count to the site limit of {}.,書架共有 {} 個大集合，站方上限為 {} 個，請先整理,书架共有 {} 个大集合，站方上限为 {} 个，请先整理
+書架分頁版本不一致，請重試,Shelf pages have different revisions. Try again.,書架分頁版本不一致，請重試,书架分页版本不一致，请重试
+書架回執與待送批次不符,Shelf receipt does not match the pending batch.,書架回執與待送批次不符,书架回执与待送批次不符
+書架持續變更，請稍後重試,The shelf keeps changing. Try again later.,書架持續變更，請稍後重試,书架持续变更，请稍后重试
+書架版本已變更，請重新同步,The shelf has changed. Sync again.,書架版本已變更，請重新同步,书架版本已变更，请重新同步
+無法同步書架,Unable to sync the shelf.,無法同步書架,无法同步书架
+登入站點與書架站點不符,You are signed in to a different site.,登入站點與書架站點不符,登录站点与书架站点不符
+登入帳號已變更，書架同步已停止,Account changed. Shelf sync stopped.,登入帳號已變更，書架同步已停止,登录账号已变更，书架同步已停止
+請先完成書架同步，再重設書架,Finish syncing before resetting the shelf.,請先完成書架同步，再重設書架,请先完成书架同步，再重设书架
+讀回的書架與提交結果不符，請重新同步,The shelf differs from the submitted changes. Sync again.,讀回的書架與提交結果不符，請重新同步,读回的书架与提交结果不符，请重新同步
+集合或項目位置已變更，請調整本機位置或使用遠端書架,Locations changed. Update local locations or use the remote shelf.,集合或項目位置已變更，請調整本機位置或使用遠端書架,集合或项目位置已变更，请调整本机位置或使用远端书架
+集合類型不一致，請調整「{}」,Resolve the collection type mismatch for “{}”.,集合類型不一致，請調整「{}」,集合类型不一致，请调整「{}」
+類別名稱最多 25 個字,Category names can contain up to 25 characters.,類別名稱最多 25 個字,类别名称最多 25 个字
+跨裝置書架,Shelf sync,跨裝置書架,跨设备书架
+每 24 小時只能重設一次，請稍後再試,You can reset once every 24 hours. Try again later.,每 24 小時只能重設一次，請稍後再試,每 24 小时只能重设一次，请稍后再试
+重設書架,Reset shelf,重設書架,重设书架
+確認重設,Confirm reset,確認重設,确认重设
+正在重設書架,Resetting shelf,正在重設書架,正在重设书架
+保留本機變更,Keep local changes,保留本機變更,保留本机更改
+使用遠端變更,Use remote changes,使用遠端變更,使用远端更改
+所有裝置的書架將改用目前的網站收藏。自訂類別、集合及其他項目都會移除，每 24 小時只能重設一次。,"This replaces your shelf on all devices with your website favorites. Custom categories, collections and other items will be removed. You can reset once every 24 hours.",所有裝置的書架將改用目前的網站收藏。自訂類別、集合及其他項目都會移除，每 24 小時只能重設一次。,所有设备的书架将改用当前的网站收藏。自定义类别、集合及其他项目都会移除，每 24 小时只能重设一次。
+以下項目在兩端都有變更。選擇會套用到所有衝突項目，已刪除的項目不會復原。,These items changed on both devices. Your choice applies to all conflicts. Deleted items stay deleted.,以下項目在兩端都有變更。選擇會套用到所有衝突項目，已刪除的項目不會復原。,以下项目在两端都有更改。选择会应用到所有冲突项目，已删除的项目不会恢复。
+從此帳號還原書架，之後自動同步。首次使用會匯入網站收藏的帖子。,Restore this account’s shelf and sync automatically. First use imports threads saved on the website.,從此帳號還原書架，之後自動同步。首次使用會匯入網站收藏的帖子。,从此账号还原书架，之后自动同步。首次使用会导入网站收藏的帖子。
+本機還有變更等待同步。,Local changes are waiting to sync.,本機還有變更等待同步。,本机还有更改等待同步。
+有 {} 篇帖子暫時無法收藏，已保留在本機。,{} threads could not be added to favorites and have been kept on this device.,有 {} 篇帖子暫時無法收藏，已保留在本機。,有 {} 篇帖子暂时无法收藏，已保留在本机。
+已確認 {} 筆操作,{} operations confirmed,已確認 {} 筆操作,已确认 {} 笔操作
+從右上角 ⋮ 選擇「跨裝置書架」即可匯入或還原收藏。,Choose Shelf sync from the ⋮ menu to import or restore favorites.,從右上角 ⋮ 選擇「跨裝置書架」即可匯入或還原收藏。,从右上角 ⋮ 选择「跨设备书架」即可导入或还原收藏。
+站點暫時無法提供書架同步，本機收藏已保留。,Shelf sync is unavailable on this site. Local favorites are safe.,站點暫時無法提供書架同步，本機收藏已保留。,站点暂时无法提供书架同步，本机收藏已保留。
+還原書架,Restore shelf,還原書架,还原书架
+依網站收藏重建書櫃，全部放入「預設」,"Rebuild the shelf from website favorites, all in Default",依網站收藏重建書櫃，全部放入「預設」,按网站收藏重建书柜，全部放入「默认」
+初始化收藏,Reset favorites,初始化收藏,初始化收藏
+刷新全部收藏,Refresh all favorites,刷新全部收藏,刷新全部收藏
+刷新書櫃,Refresh shelf,刷新書櫃,刷新书柜
+另有 {} 筆未加入網站收藏的舊帖子也會移除。,This also removes {} older posts saved only in the app.,另有 {} 筆未加入網站收藏的舊帖子也會移除。,另有 {} 条未加入网站收藏的旧帖子也会移除。
+已完結,Complete,已完結,已完结
+已檢查 {} 篇收藏帖,Checked {} posts,已檢查 {} 篇收藏帖,已检查 {} 篇收藏帖
+已檢查 {} 篇收藏帖，更新 {} 篇。,Checked {} posts and updated {}.,已檢查 {} 篇收藏帖，更新 {} 篇。,已检查 {} 篇收藏帖，更新 {} 篇。
+所有裝置的 {} 個自訂類別、{} 個集合、作者版本及自訂封面都會移除。,"This removes {} custom categories, {} collections, author-specific editions and custom covers on all devices.",所有裝置的 {} 個自訂類別、{} 個集合、作者版本及自訂封面都會移除。,所有设备的 {} 个自定义类别、{} 个集合、作者版本和自定义封面都会移除。
+收藏已初始化，所有項目都已放入「預設」。,Favorites reset. All items are now in Default.,收藏已初始化，所有項目都已放入「預設」。,收藏已初始化，所有项目都已放入「默认」。
+暫時無法連線，本機變更已保留。,Can't connect right now. Local changes are saved.,暫時無法連線，本機變更已保留。,暂时无法连接，本机更改已保留。
+更新收藏帖的標題、封面與連載狀態,"Update titles, covers and series status",更新收藏帖的標題、封面與連載狀態,更新收藏帖的标题、封面和连载状态
+書櫃已變更，請重新確認,Your shelf changed. Please review it again.,書櫃已變更，請重新確認,书柜已更改，请重新确认
+書櫃有待確認的變更,Review shelf changes,書櫃有待確認的變更,书柜有待确认的更改
+有帖子已無法收藏。本機變更已保留，請檢查帖子權限後再試。,Some posts cannot be added to favorites. Local changes are saved. Check access and try again.,有帖子已無法收藏。本機變更已保留，請檢查帖子權限後再試。,有帖子已无法收藏。本机更改已保留，请检查帖子权限后再试。
+正在初始化收藏,Resetting favorites,正在初始化收藏,正在初始化收藏
+每 24 小時只能初始化一次，請稍後再試,You can reset favorites once every 24 hours. Try again later.,每 24 小時只能初始化一次，請稍後再試,每 24 小时只能初始化一次，请稍后再试
+無法復原，每 24 小時只能初始化一次。,This cannot be undone. You can reset once every 24 hours.,無法復原，每 24 小時只能初始化一次。,无法撤销，每 24 小时只能初始化一次。
+無法讀取 {} 篇，已保留原資料。,Could not read {} posts. Their original details were kept.,無法讀取 {} 篇，已保留原資料。,无法读取 {} 篇，已保留原数据。
+登入後會自動同步書櫃與網站收藏。,Sign in to sync your shelf and website favorites automatically.,登入後會自動同步書櫃與網站收藏。,登录后会自动同步书柜与网站收藏。
+登入後會自動載入網站收藏。可從右上角 ⋮ 選擇「刷新」。,Sign in to load your favorites. Tap ⋮ to refresh.,登入後會自動載入網站收藏。可從右上角 ⋮ 選擇「刷新」。,登录后会自动加载网站收藏。可从右上角 ⋮ 选择「刷新」。
+登入後自動同步書櫃。新增帖子或移除最後一個收藏位置時，網站收藏也會更新。,Your shelf syncs automatically when signed in. Adding a post or removing its last saved location also updates your website favorites.,登入後自動同步書櫃。新增帖子或移除最後一個收藏位置時，網站收藏也會更新。,登录后自动同步书柜。新增帖子或移除最后一个收藏位置时，网站收藏也会更新。
+確認初始化,Confirm reset,確認初始化,确认初始化
+立即同步其他裝置與網站的變更,Sync changes from the website and other devices now,立即同步其他裝置與網站的變更,立即同步其他设备和网站的更改
+網站目前的 {} 篇收藏帖會放入「預設」。標籤和 RSS 也會移到「預設」。,"The {} posts saved on the website will go to Default, along with tags and RSS feeds.",網站目前的 {} 篇收藏帖會放入「預設」。標籤和 RSS 也會移到「預設」。,网站目前的 {} 篇收藏帖会放入「默认」。标签和 RSS 也会移到「默认」。
+連載中,Ongoing,連載中,连载中
+部分收藏無法同步，點此查看,Some favorites couldn't sync. Tap for details.,部分收藏無法同步，點此查看,部分收藏无法同步，点此查看
+移除帖子的最後一個收藏位置也會取消網站收藏。,Removing a post’s last saved location also removes it from website favorites.,移除帖子的最後一個收藏位置也會取消網站收藏。,移除帖子的最后一个收藏位置也会取消网站收藏。

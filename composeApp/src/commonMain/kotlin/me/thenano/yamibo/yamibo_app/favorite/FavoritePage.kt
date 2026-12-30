@@ -30,22 +30,20 @@ import me.thenano.yamibo.yamibo_app.*
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboMultiSelectDialog
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.favorite.components.*
-import me.thenano.yamibo.yamibo_app.favorite.sync.IFavoriteSyncProgressScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.*
 import me.thenano.yamibo.yamibo_app.performance.favoriteHistoryLoadPerf
 import me.thenano.yamibo.yamibo_app.performance.LatestLoadGeneration
-import me.thenano.yamibo.yamibo_app.profile.settings.access.IBackgroundAccessSetupScreen
 import me.thenano.yamibo.yamibo_app.profile.settings.ISettingsCategoryScreen
 import me.thenano.yamibo.yamibo_app.repository.FavoriteShareRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository.*
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.FavoriteSortMode
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
 import me.thenano.yamibo.yamibo_app.util.state
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import kotlin.time.Duration.Companion.milliseconds
 
 internal sealed interface FavoritePageState {
     data object Loading : FavoritePageState
@@ -54,7 +52,6 @@ internal sealed interface FavoritePageState {
         val selectedCategoryId: Long,
         val content: FavoriteCategoryContent,
         val lastReadMap: Map<Long, Long>,
-        val remoteFavoriteOrderMap: Map<Long, Long>,
         val loadedSortMode: FavoriteSortMode,
         val loadedSortDescending: Boolean,
         val loadGeneration: Long = 0L,
@@ -85,7 +82,6 @@ private data class FavoriteDeleteRequest(
     val categoryId: Long,
     val collectionId: Long?,
     val hasMultiPathItems: Boolean,
-    val hasRemoteSyncedItems: Boolean,
 )
 
 private data class FavoriteForumFilterOption(
@@ -139,8 +135,6 @@ fun FavoritePage() {
     val appSettingsRepository = LocalAppSettingsRepository.current
     val favoriteRepository = LocalFavoriteRepository.current
     val favoriteShareRepository = LocalFavoriteShareRepository.current
-    val favoriteSyncRepository = LocalFavoriteSyncRepository.current
-    val favoriteSyncRunner = LocalFavoriteSyncRunner.current
     val downloadRepository = LocalDownloadRepository.current
     val rssRepository = LocalRssSearchSubscriptionRepository.current
     val readHistoryRepository = LocalReadHistoryRepository.current
@@ -152,8 +146,6 @@ fun FavoritePage() {
     val favoriteGridMode = appSettingsRepository.favoriteGridMode.state()
     val sortMode = appSettingsRepository.favoriteSortMode.state()
     val sortDescending = appSettingsRepository.favoriteSortDescending.state()
-    val syncState by favoriteSyncRunner.state.collectAsState()
-    val hiddenFavoritePageRuns by favoriteSyncRunner.hiddenFavoritePageRuns.collectAsState()
     val favoriteRepositoryRevision by favoriteRepository.favoriteItemRevision.collectAsState()
 
     var state by remember { mutableStateOf<FavoritePageState>(FavoritePageState.Loading) }
@@ -175,10 +167,6 @@ fun FavoritePage() {
     var deleteRequest by remember { mutableStateOf<FavoriteDeleteRequest?>(null) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteScopeDialog by remember { mutableStateOf(false) }
-    var showDeleteRemoteSyncDialog by remember { mutableStateOf(false) }
-    var showSyncConfirmDialog by remember { mutableStateOf(false) }
-    var showSyncCategoryDialog by remember { mutableStateOf(false) }
-    var syncTargetCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchCategoryMatchCounts by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var showFavoriteFilterDialog by remember { mutableStateOf(false) }
@@ -264,13 +252,6 @@ fun FavoritePage() {
         }
     }
 
-    fun handleSyncRejected(result: me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Rejected) {
-        showSnackbarMessage(result.reason)
-        if (result.requiresBackgroundAccessSetup) {
-            navigator.navigate(IBackgroundAccessSetupScreen())
-        }
-    }
-
     suspend fun reload(preferredCategoryId: Long? = null) {
         val generation = loadGeneration.begin()
         favoriteHistoryLoadPerf("favorite", generation, "request_start", "preferredCategoryId=$preferredCategoryId")
@@ -281,12 +262,12 @@ fun FavoritePage() {
             favoriteRepository.ensureDefaults()
             val categories = favoriteRepository.getCategories()
             val savedCategoryId = appSettingsRepository.favoriteLastCategoryId.getValue().toLong()
-            val selectedCategoryId = listOfNotNull(
-                preferredCategoryId,
-                currentSelectedCategoryId,
-                savedCategoryId.takeIf { saved -> categories.any { it.id == saved } },
-                categories.firstOrNull()?.id,
-            ).firstOrNull() ?: 0L
+            // A reset or a deletion on another device can invalidate even the currently open tab.
+            val selectedCategoryId = listOfNotNull(preferredCategoryId, currentSelectedCategoryId, savedCategoryId)
+                .firstOrNull { candidate -> categories.any { it.id == candidate } }
+                ?: categories.firstOrNull { it.isDefault }?.id
+                ?: categories.firstOrNull()?.id
+                ?: 0L
             val content = if (selectedCategoryId == 0L) {
                 FavoriteCategoryContent(emptyList(), emptyList())
             } else {
@@ -302,22 +283,16 @@ fun FavoritePage() {
             } else {
                 emptyMap()
             }
-            val remoteFavoriteOrderMap = if (activeSortMode == FavoriteSortMode.FAVORITED_ORDER) {
-                favoriteSyncRepository.getRemoteFavoriteOrderMap(allSortItems.map { it.id }.toSet())
-            } else {
-                emptyMap()
-            }
             Triple(
                 FavoritePageState.Ready(
                     categories = categories,
                     selectedCategoryId = selectedCategoryId,
                     content = content,
                     lastReadMap = lastReadMap,
-                    remoteFavoriteOrderMap = remoteFavoriteOrderMap,
                     loadedSortMode = activeSortMode,
                     loadedSortDescending = activeSortDescending,
                     loadGeneration = generation,
-                    supplementaryLoading = true,
+                    supplementaryLoading = activeSortMode != FavoriteSortMode.LAST_READ,
                 ),
                 allSortItems,
                 isMangaMode,
@@ -333,24 +308,21 @@ fun FavoritePage() {
         if (openedCollectionId != null && content.collections.none { it.collection.id == openedCollectionId }) {
             openedCollectionId = null
         }
+        if (selectedItemIds.isNotEmpty()) {
+            selectedItemIds = selectedItemIds.intersect(primary.second.map { it.id }.toSet())
+        }
+        if (selectedCollectionIds.isNotEmpty()) {
+            selectedCollectionIds = selectedCollectionIds.intersect(content.collections.map { it.collection.id }.toSet())
+        }
         state = snapshot
         favoriteHistoryLoadPerf("favorite", generation, "primary_state_published", "items=${primary.second.size}")
+        if (!snapshot.supplementaryLoading) return
         // Let the primary state reach a frame before optional database enrichment competes for CPU.
         withFrameNanos { }
 
         val supplementary = try {
             withContext(Dispatchers.Default) {
-                val lastReadMap = if (activeSortMode == FavoriteSortMode.LAST_READ) {
-                    snapshot.lastReadMap
-                } else {
-                    favoriteLastReadMap(primary.second, readHistoryRepository, primary.third)
-                }
-                val remoteFavoriteOrderMap = if (activeSortMode == FavoriteSortMode.FAVORITED_ORDER) {
-                    snapshot.remoteFavoriteOrderMap
-                } else {
-                    favoriteSyncRepository.getRemoteFavoriteOrderMap(primary.second.map { it.id }.toSet())
-                }
-                lastReadMap to remoteFavoriteOrderMap
+                favoriteLastReadMap(primary.second, readHistoryRepository, primary.third)
             }
         } catch (error: Exception) {
             Logger.e("FavoritePage", "Supplementary favorite metadata failed", error)
@@ -366,8 +338,7 @@ fun FavoritePage() {
             return
         }
         state = snapshot.copy(
-            lastReadMap = supplementary.first,
-            remoteFavoriteOrderMap = supplementary.second,
+            lastReadMap = supplementary,
             supplementaryLoading = false,
         )
         favoriteHistoryLoadPerf("favorite", generation, "supplementary_state_published")
@@ -411,7 +382,7 @@ fun FavoritePage() {
     }
 
     LaunchedEffect(navigator.stack.size, favoriteRepositoryRevision, sortMode, sortDescending) {
-        if (state !is FavoritePageState.Loading) delay(50)
+        if (state !is FavoritePageState.Loading) delay(50.milliseconds)
         reload()
     }
 
@@ -458,51 +429,31 @@ fun FavoritePage() {
         }
     }
 
-    suspend fun performDeleteAllFavorites(request: FavoriteDeleteRequest, removeRemote: Boolean) {
-        val deleteResult = withContext(Dispatchers.Default) {
-            favoriteSyncRepository.removeLocalFavoriteItems(request.itemIds, removeRemote = removeRemote)
-        }
-        if (deleteResult.deletedCount > 0) {
-            selectedItemIds = emptySet()
-            selectedCollectionIds = emptySet()
-            reload(request.categoryId)
-        }
-        showSnackbarMessage(
-            when {
-                deleteResult.failedCount == 0 -> i18n("已刪除收藏")
-                deleteResult.deletedCount == 0 -> deleteResult.messages.firstOrNull() ?: i18n("刪除收藏失敗")
-                else -> i18n("已刪除 {} 項，{} 項失敗", deleteResult.deletedCount, deleteResult.failedCount)
-            }
-        )
+    suspend fun performDeleteAllFavorites(request: FavoriteDeleteRequest) {
+        favoriteRepository.deleteFavoriteItems(request.itemIds)
+        selectedItemIds = emptySet()
+        selectedCollectionIds = emptySet()
         deleteRequest = null
+        reload(request.categoryId)
+        showSnackbarMessage(i18n("已刪除收藏"))
     }
 
     fun requestDeleteFavorites(itemIds: Set<Long>, categoryId: Long, collectionId: Long?) {
         scope.launch {
-            val flags = withContext(Dispatchers.Default) {
-                val hasMultiPath = itemIds.any { favoriteRepository.getFavoritePaths(it).size > 1 }
-                val hasRemoteSynced = itemIds.any { favoriteSyncRepository.hasRemoteFavorite(it) }
-                hasMultiPath to hasRemoteSynced
+            val hasMultiPath = withContext(Dispatchers.Default) {
+                itemIds.any { favoriteRepository.getFavoritePaths(it).size > 1 }
             }
             deleteRequest = FavoriteDeleteRequest(
                 itemIds = itemIds,
                 categoryId = categoryId,
                 collectionId = collectionId,
-                hasMultiPathItems = flags.first,
-                hasRemoteSyncedItems = flags.second,
+                hasMultiPathItems = hasMultiPath,
             )
             if (appSettingsRepository.skipFavoriteRemovalConfirm.getValue()) {
-                if (flags.first) {
+                if (hasMultiPath) {
                     showDeleteScopeDialog = true
                 } else {
-                    if (flags.second && appSettingsRepository.favoriteRemoveSyncPromptEnabled.getValue()) {
-                        showDeleteRemoteSyncDialog = true
-                    } else {
-                        performDeleteAllFavorites(
-                            deleteRequest ?: return@launch,
-                            removeRemote = flags.second && appSettingsRepository.favoriteRemoveSyncDefault.getValue(),
-                        )
-                    }
+                    performDeleteAllFavorites(deleteRequest ?: return@launch)
                 }
             } else {
                 showDeleteConfirmDialog = true
@@ -536,10 +487,10 @@ fun FavoritePage() {
             )
         }
     }
-    LaunchedEffect(searchQuery, ready?.categories?.map { it.id }) {
+    LaunchedEffect(searchQuery, favoriteRepositoryRevision, ready?.categories?.map { it.id }) {
         refreshSearchCounts(searchQuery)
     }
-    LaunchedEffect(showFavoriteCounts, showFavoriteFilterDialog, ready?.categories?.map { it.id }) {
+    LaunchedEffect(showFavoriteCounts, showFavoriteFilterDialog, favoriteRepositoryRevision, ready?.categories?.map { it.id }) {
         favoriteCategoryCounts = if (showFavoriteCounts && ready != null) {
             withContext(Dispatchers.Default) {
                 readyFavoriteCounts(favoriteRepository)
@@ -548,7 +499,7 @@ fun FavoritePage() {
             emptyMap()
         }
     }
-    LaunchedEffect(showFavoriteFilterDialog) {
+    LaunchedEffect(showFavoriteFilterDialog, favoriteRepositoryRevision) {
         favoriteForumCounts = if (showFavoriteFilterDialog) {
             withContext(Dispatchers.Default) {
                 readyFavoriteForumCounts(favoriteRepository)
@@ -585,7 +536,6 @@ fun FavoritePage() {
             favoriteForumKey(item) in normalizedFavoriteForumFilterKeys
     }
     val resolvedLastReadMap = ready?.lastReadMap.orEmpty()
-    val resolvedRemoteFavoriteOrderMap = ready?.remoteFavoriteOrderMap.orEmpty()
     val loadedSortMode = ready?.loadedSortMode ?: sortMode
     val loadedSortDescending = ready?.loadedSortDescending ?: sortDescending
     val collections = sortCollections(
@@ -604,7 +554,6 @@ fun FavoritePage() {
         loadedSortMode,
         loadedSortDescending,
         resolvedLastReadMap,
-        resolvedRemoteFavoriteOrderMap,
     )
     val items = sortItems(
         visibleItems.filter {
@@ -613,7 +562,6 @@ fun FavoritePage() {
         loadedSortMode,
         loadedSortDescending,
         resolvedLastReadMap,
-        resolvedRemoteFavoriteOrderMap,
     )
     val gridEntries = buildList {
         if (openedCollection == null) addAll(collections.map(FavoriteGridEntry::Collection))
@@ -642,8 +590,6 @@ fun FavoritePage() {
                 selectedItemIds = selectedItemIds,
                 selectedCollectionIds = selectedCollectionIds,
                 lastReadMap = resolvedLastReadMap,
-                syncState = syncState,
-                hiddenFavoritePageRuns = hiddenFavoritePageRuns,
                 onCreateCategory = { navigator.navigate(IFavoriteCategoryEditorScreen()) },
                 onManageCategory = { navigator.navigate(IFavoriteCategoryManageScreen()) },
                 onEnterSearch = { searchActive = true },
@@ -673,43 +619,6 @@ fun FavoritePage() {
                     selectedItemIds = emptySet()
                     selectedCollectionIds = emptySet()
                     searchActive = false
-                },
-                onSyncFavorites = {
-                    val runId = currentSyncRunId(syncState)
-                    if (runId != null && syncState is FavoriteSyncState.Running) {
-                        navigator.navigate(IFavoriteSyncProgressScreen(runId))
-                    } else {
-                        syncTargetCategoryId = ready.selectedCategoryId
-                        showSyncConfirmDialog = true
-                    }
-                },
-                onOpenSyncProgress = {
-                    currentSyncRunId(syncState)?.let { navigator.navigate(IFavoriteSyncProgressScreen(it)) }
-                },
-                onHideSyncCard = {
-                    currentSyncRunId(syncState)?.let(favoriteSyncRunner::dismissFavoritePageCard)
-                },
-                onResumeSync = {
-                    scope.launch {
-                        when (val result = favoriteSyncRunner.resumeInterruptedImport()) {
-                            null -> Unit
-                            is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Started -> {
-                                navigator.navigate(IFavoriteSyncProgressScreen(result.runId))
-                            }
-                            is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Rejected -> {
-                                handleSyncRejected(result)
-                            }
-                        }
-                    }
-                },
-                onInterruptSync = {
-                    val runId = currentSyncRunId(syncState)
-                    if (runId != null) {
-                        scope.launch {
-                            favoriteSyncRunner.interruptImport(runId)
-                            showSnackbarMessage(i18n("已取消同步"))
-                        }
-                    }
                 },
                 onSelectCategory = { categoryId ->
                     appSettingsRepository.favoriteLastCategoryId.setValue(categoryId.toInt())
@@ -950,70 +859,6 @@ fun FavoritePage() {
         )
     }
 
-    if (showSyncConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showSyncConfirmDialog = false },
-            title = {
-                Text(
-                    i18n("同步百合會收藏"),
-                    color = colors.textStrong,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Text(
-                    i18n("你確定要將百合會收藏同步到本地嗎"),
-                    color = colors.textDark,
-                )
-            },
-            confirmButton = {
-                FavoriteDialogButton(
-                    text = i18n("確定"),
-                    background = colors.brownDeep,
-                    contentColor = Color.White,
-                    onClick = {
-                        showSyncConfirmDialog = false
-                        syncTargetCategoryId = ready?.selectedCategoryId
-                        showSyncCategoryDialog = true
-                    },
-                )
-            },
-            dismissButton = {
-                FavoriteDialogButton(
-                    text = i18n("取消"),
-                    background = colors.brownPrimary.copy(alpha = 0.1f),
-                    contentColor = colors.textStrong,
-                    onClick = { showSyncConfirmDialog = false },
-                )
-            },
-            containerColor = colors.creamSurface,
-            titleContentColor = colors.textStrong,
-            textContentColor = colors.textDark,
-        )
-    }
-
-    if (showSyncCategoryDialog && ready != null) {
-        FavoriteSyncCategoryDialog(
-            categories = ready.categories,
-            selectedCategoryId = syncTargetCategoryId ?: ready.selectedCategoryId,
-            onDismiss = { showSyncCategoryDialog = false },
-            onConfirm = { categoryId ->
-                showSyncCategoryDialog = false
-                scope.launch {
-                    when (val result = favoriteSyncRunner.startImport(categoryId)) {
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Started -> {
-                            navigator.navigate(IFavoriteSyncProgressScreen(result.runId))
-                        }
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Rejected -> {
-                            handleSyncRejected(result)
-                        }
-                    }
-                }
-            },
-            onSelect = { syncTargetCategoryId = it },
-        )
-    }
-
     if (showShareExportDialog) {
         FavoriteShareExportDialog(
             options = shareFolderOptions,
@@ -1232,6 +1077,10 @@ fun FavoritePage() {
 
     if (showDeleteConfirmDialog) {
         FavoriteRemovalConfirmDialog(
+            includesThread = visibleItems.any { item ->
+                item.id in deleteRequest?.itemIds.orEmpty() &&
+                    (item.targetType == FavoriteTargetType.ThreadNormal || item.targetType == FavoriteTargetType.ThreadNovel)
+            },
             onDismiss = {
                 showDeleteConfirmDialog = false
                 deleteRequest = null
@@ -1244,34 +1093,9 @@ fun FavoritePage() {
                     if (request.hasMultiPathItems) {
                         showDeleteScopeDialog = true
                     } else {
-                        if (request.hasRemoteSyncedItems && appSettingsRepository.favoriteRemoveSyncPromptEnabled.getValue()) {
-                            showDeleteRemoteSyncDialog = true
-                        } else {
-                            performDeleteAllFavorites(
-                                request,
-                                removeRemote = request.hasRemoteSyncedItems && appSettingsRepository.favoriteRemoveSyncDefault.getValue(),
-                            )
-                        }
+                        performDeleteAllFavorites(request)
                     }
                 }
-            },
-        )
-    }
-
-    if (showDeleteRemoteSyncDialog) {
-        FavoriteRemoveSyncConfirmDialog(
-            onDismiss = {
-                showDeleteRemoteSyncDialog = false
-                deleteRequest = null
-            },
-            onConfirm = { rememberChoice, syncRemote ->
-                if (rememberChoice) {
-                    appSettingsRepository.favoriteRemoveSyncPromptEnabled.setValue(false)
-                    appSettingsRepository.favoriteRemoveSyncDefault.setValue(syncRemote)
-                }
-                showDeleteRemoteSyncDialog = false
-                val request = deleteRequest ?: return@FavoriteRemoveSyncConfirmDialog
-                scope.launch { performDeleteAllFavorites(request, removeRemote = syncRemote) }
             },
         )
     }
@@ -1293,16 +1117,7 @@ fun FavoritePage() {
                     ActionChip(i18n("是")) {
                         val request = deleteRequest ?: return@ActionChip
                         showDeleteScopeDialog = false
-                        scope.launch {
-                            if (request.hasRemoteSyncedItems && appSettingsRepository.favoriteRemoveSyncPromptEnabled.getValue()) {
-                                showDeleteRemoteSyncDialog = true
-                            } else {
-                                performDeleteAllFavorites(
-                                    request,
-                                    removeRemote = request.hasRemoteSyncedItems && appSettingsRepository.favoriteRemoveSyncDefault.getValue(),
-                                )
-                            }
-                        }
+                        scope.launch { performDeleteAllFavorites(request) }
                     }
                     Surface(
                         onClick = {
@@ -1354,7 +1169,6 @@ internal fun sortCollections(
     mode: FavoriteSortMode,
     descending: Boolean,
     lastReadMap: Map<Long, Long>,
-    remoteFavoriteOrderMap: Map<Long, Long>,
 ): List<FavoriteCollectionWithItems> {
     val sorted = when (mode) {
         FavoriteSortMode.DEFAULT -> items.sortedWith(compareBy<FavoriteCollectionWithItems> { it.collection.sortOrder }.thenByDescending { it.collection.createdAt })
@@ -1362,10 +1176,10 @@ internal fun sortCollections(
             maxOf(it.collection.updatedAt, it.items.maxOfOrNull(::favoriteItemEffectiveUpdatedAt) ?: 0L)
         }
         FavoriteSortMode.FAVORITED_ORDER -> {
-            val itemComparator = compareFavoriteItemsByOrder(descending, remoteFavoriteOrderMap)
+            val itemComparator = compareFavoriteItemsByOrder(descending)
             items.sortedWith { left, right ->
-                val leftLead = left.items.sortedWith(itemComparator).firstOrNull()
-                val rightLead = right.items.sortedWith(itemComparator).firstOrNull()
+                val leftLead = left.items.minWithOrNull(itemComparator)
+                val rightLead = right.items.minWithOrNull(itemComparator)
                 when {
                     leftLead == null && rightLead == null -> left.collection.name.lowercase().compareTo(right.collection.name.lowercase())
                     leftLead == null -> 1
@@ -1395,12 +1209,11 @@ internal fun sortItems(
     mode: FavoriteSortMode,
     descending: Boolean,
     lastReadMap: Map<Long, Long>,
-    remoteFavoriteOrderMap: Map<Long, Long>,
 ): List<FavoriteItem> {
     val sorted = when (mode) {
         FavoriteSortMode.DEFAULT -> items.sortedByDescending(FavoriteItem::createdAt)
         FavoriteSortMode.UPDATED_AT -> items.sortedByDescending(::favoriteItemEffectiveUpdatedAt)
-        FavoriteSortMode.FAVORITED_ORDER -> items.sortedWith(compareFavoriteItemsByOrder(descending, remoteFavoriteOrderMap))
+        FavoriteSortMode.FAVORITED_ORDER -> items.sortedWith(compareFavoriteItemsByOrder(descending))
         FavoriteSortMode.NAME -> items.sortedBy { it.title.lowercase() }
         FavoriteSortMode.FORUM_NAME -> items.sortedWith(compareBy<FavoriteItem> { it.forumName?.lowercase().orEmpty() }.thenBy { it.title.lowercase() })
         FavoriteSortMode.LAST_READ -> items.sortedByDescending { lastReadMap[it.id] ?: 0L }
@@ -1408,34 +1221,10 @@ internal fun sortItems(
     return if (mode == FavoriteSortMode.FAVORITED_ORDER || descending) sorted else sorted.reversed()
 }
 
-private fun compareFavoriteItemsByOrder(
-    descending: Boolean,
-    remoteFavoriteOrderMap: Map<Long, Long>,
-): Comparator<FavoriteItem> {
-    return Comparator { left, right ->
-        val leftRemoteOrder = remoteFavoriteOrderMap[left.id]
-        val rightRemoteOrder = remoteFavoriteOrderMap[right.id]
-        when {
-            leftRemoteOrder != null && rightRemoteOrder != null -> {
-                if (descending) {
-                    rightRemoteOrder.compareTo(leftRemoteOrder)
-                } else {
-                    leftRemoteOrder.compareTo(rightRemoteOrder)
-                }
-            }
-
-            leftRemoteOrder == null && rightRemoteOrder == null -> {
-                if (descending) {
-                    right.createdAt.compareTo(left.createdAt)
-                } else {
-                    left.createdAt.compareTo(right.createdAt)
-                }
-            }
-
-            descending -> if (leftRemoteOrder != null) -1 else 1
-            else -> if (leftRemoteOrder == null) -1 else 1
-        }.takeIf { it != 0 } ?: left.title.lowercase().compareTo(right.title.lowercase())
-    }
+private fun compareFavoriteItemsByOrder(descending: Boolean): Comparator<FavoriteItem> {
+    val byFavoriteTime = compareBy<FavoriteItem> { it.lastFavoriteStatusUpdateAt }
+    return (if (descending) byFavoriteTime.reversed() else byFavoriteTime)
+        .thenBy { it.title.lowercase() }
 }
 
 private suspend fun readySearchCounts(
@@ -1537,13 +1326,3 @@ private fun openFavoriteItem(navigator: ComposableNavigator, threadOpener: Forum
 }
 
 private fun Set<Long>.toggle(id: Long): Set<Long> = if (id in this) this - id else this + id
-
-private fun currentSyncRunId(state: FavoriteSyncState): String? {
-    return when (state) {
-        FavoriteSyncState.Idle -> null
-        is FavoriteSyncState.Running -> state.snapshot.runId
-        is FavoriteSyncState.Interrupted -> state.snapshot.runId
-        is FavoriteSyncState.Failed -> state.snapshot.runId
-        is FavoriteSyncState.Completed -> state.snapshot.runId
-    }
-}

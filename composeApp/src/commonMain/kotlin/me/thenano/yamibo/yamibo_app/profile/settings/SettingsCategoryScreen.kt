@@ -30,8 +30,6 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.core.cache.CacheStorageBreakdown
 import me.thenano.yamibo.yamibo_app.core.cache.CacheStorageUsage
 import me.thenano.yamibo.yamibo_app.favorite.IFavoriteCategoryManageScreen
-import me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncStatusCard
-import me.thenano.yamibo.yamibo_app.favorite.sync.IFavoriteSyncProgressScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.i18n.localizedLabel
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
@@ -42,7 +40,6 @@ import me.thenano.yamibo.yamibo_app.profile.settings.bound.*
 import me.thenano.yamibo.yamibo_app.profile.settings.components.SettingsChipRow
 import me.thenano.yamibo.yamibo_app.profile.settings.components.SettingsToggleRow
 import me.thenano.yamibo.yamibo_app.profile.settings.components.ThemeSelectorContent
-import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadedContentSummary
 import me.thenano.yamibo.yamibo_app.repository.settings.*
 import me.thenano.yamibo.yamibo_app.util.formatStorageSize
@@ -250,21 +247,15 @@ private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo
     val colors = YamiboTheme.colors
     val navigator = LocalNavigator.current
     val appSettingsRepository = LocalAppSettingsRepository.current
-    val favoriteSyncRunner = LocalFavoriteSyncRunner.current
     val favoriteUpdateRunner = LocalFavoriteUpdateRunner.current
     val skipConfirm = appSettingsRepository.skipFavoriteRemovalConfirm.state()
-    val addSyncPromptEnabled = appSettingsRepository.favoriteAddSyncPromptEnabled.state()
     val addDownloadPromptEnabled = appSettingsRepository.favoriteAddDownloadPromptEnabled.state()
-    val addSyncDefault = appSettingsRepository.favoriteAddSyncDefault.state()
-    val removeSyncPromptEnabled = appSettingsRepository.favoriteRemoveSyncPromptEnabled.state()
-    val removeSyncDefault = appSettingsRepository.favoriteRemoveSyncDefault.state()
     val gridMode = appSettingsRepository.favoriteGridMode.state()
     val sortMode = appSettingsRepository.favoriteSortMode.state()
     val sortDescending = appSettingsRepository.favoriteSortDescending.state()
     val updateInterval = appSettingsRepository.favoriteUpdateInterval.state()
     val favoriteUpdateAutoDownload = appSettingsRepository.favoriteUpdateAutoDownload.state()
     val downloadedContentRefreshAutoUpdate = appSettingsRepository.downloadedContentRefreshAutoUpdate.state()
-    val syncState by favoriteSyncRunner.state.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     SectionLabel(i18n("收藏管理"))
@@ -361,7 +352,7 @@ private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo
 
     Spacer(Modifier.height(24.dp))
 
-    SectionLabel(i18n("收藏同步偏好"))
+    SectionLabel(i18n("收藏與下載"))
 
     SettingsToggleRow(
         title = i18n("收藏後顯示下載選項"),
@@ -372,8 +363,8 @@ private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo
 
     Spacer(Modifier.height(18.dp))
     SettingsActionRow(
-        title = i18n("通知與背景同步設定"),
-        subtitle = i18n("檢查通知權限、電池最佳化與背景同步所需的系統設定。"),
+        title = i18n("通知與背景更新設定"),
+        subtitle = i18n("檢查通知權限、電池最佳化與背景更新所需的系統設定。"),
         onClick = { navigator.navigate(IBackgroundAccessSetupScreen()) },
     )
 
@@ -419,94 +410,13 @@ private fun FavoriteSettingsContent(feedbackController: me.thenano.yamibo.yamibo
 
     Spacer(Modifier.height(18.dp))
 
-    SettingsToggleRow(
-        title = i18n("新增收藏時詢問同步"),
-        subtitle = i18n("開啟後，新建收藏時會詢問是否同步到百合會。"),
-        checked = addSyncPromptEnabled,
-        onCheckedChange = { appSettingsRepository.favoriteAddSyncPromptEnabled.setValue(it) },
-    )
-    Spacer(Modifier.height(10.dp))
-    Text(
-        text = i18n("新增收藏預設動作"),
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Medium,
-        color = colors.textDark,
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-    Spacer(Modifier.height(6.dp))
-    SettingsChipRow(
-        options = listOf(true to i18n("同步到百合會"), false to i18n("只存本地")),
-        selectedValue = addSyncDefault,
-        onSelect = { appSettingsRepository.favoriteAddSyncDefault.setValue(it) },
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-
-    Spacer(Modifier.height(18.dp))
-    SettingsToggleRow(
-        title = i18n("完全移除收藏時詢問同步刪除"),
-        subtitle = i18n("開啟後，收藏將完全消失時會詢問是否同步從百合會移除。"),
-        checked = removeSyncPromptEnabled,
-        onCheckedChange = { appSettingsRepository.favoriteRemoveSyncPromptEnabled.setValue(it) },
-    )
-    Spacer(Modifier.height(10.dp))
-    Text(
-        text = i18n("完全移除收藏預設動作"),
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Medium,
-        color = colors.textDark,
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-    Spacer(Modifier.height(6.dp))
-    SettingsChipRow(
-        options = listOf(true to i18n("同步移除"), false to i18n("只刪本地")),
-        selectedValue = removeSyncDefault,
-        onSelect = { appSettingsRepository.favoriteRemoveSyncDefault.setValue(it) },
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
-
-    Spacer(Modifier.height(24.dp))
-
     SectionLabel(i18n("收藏同步"))
-    if (syncState != FavoriteSyncState.Idle) {
-        FavoriteSyncStatusCard(
-            state = syncState,
-            modifier = Modifier.fillMaxWidth(),
-            onOpenProgress = {
-                settingsCurrentSyncRunId(syncState)?.let { navigator.navigate(IFavoriteSyncProgressScreen(it)) }
-            },
-            onResume = {
-                coroutineScope.launch {
-                    when (val result = favoriteSyncRunner.resumeInterruptedImport()) {
-                        null -> Unit
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Started -> {
-                            navigator.navigate(IFavoriteSyncProgressScreen(result.runId))
-                        }
-                        is me.thenano.yamibo.yamibo_app.favorite.sync.FavoriteSyncRunner.LaunchResult.Rejected -> {
-                            feedbackController.post(result.reason)
-                            if (result.requiresBackgroundAccessSetup) {
-                                navigator.navigate(IBackgroundAccessSetupScreen())
-                            }
-                        }
-                    }
-                }
-            },
-            onInterrupt = {
-                val runId = settingsCurrentSyncRunId(syncState)
-                if (runId != null) {
-                    coroutineScope.launch {
-                        favoriteSyncRunner.interruptImport(runId)
-                    }
-                }
-            },
-        )
-    } else {
-        Text(
-            text = i18n("這裡會顯示最近一次收藏同步的狀態與進度。同步開始後，你也可以從這裡重新打開進度畫面。"),
-            fontSize = 13.sp,
-            color = colors.textDark.copy(alpha = 0.68f),
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-    }
+    Text(
+        text = i18n("登入後自動同步書櫃。新增帖子或移除最後一個收藏位置時，網站收藏也會更新。"),
+        fontSize = 13.sp,
+        color = colors.textDark,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
 }
 
 @Composable
@@ -877,14 +787,4 @@ private fun SignSettingsContent() {
         checked = allowRepair,
         onCheckedChange = { appSettingsRepository.signInAllowRepair.setValue(it) },
     )
-}
-
-private fun settingsCurrentSyncRunId(state: FavoriteSyncState): String? {
-    return when (state) {
-        FavoriteSyncState.Idle -> null
-        is FavoriteSyncState.Running -> state.snapshot.runId
-        is FavoriteSyncState.Interrupted -> state.snapshot.runId
-        is FavoriteSyncState.Failed -> state.snapshot.runId
-        is FavoriteSyncState.Completed -> state.snapshot.runId
-    }
 }

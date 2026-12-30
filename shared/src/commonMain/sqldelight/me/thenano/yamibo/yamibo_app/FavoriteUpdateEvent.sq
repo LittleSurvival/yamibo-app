@@ -10,18 +10,6 @@ INSERT OR IGNORE INTO FavoriteUpdateEvent(
     coverUrl, detectedAt, readAt, dismissedAt, ambiguous, syncId, sourceFingerprint, sourceDiscriminator
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
-updateBySyncId:
-UPDATE FavoriteUpdateEvent
-SET fid = ?,
-    forumName = ?,
-    title = ?,
-    latestPostTitle = ?,
-    summary = ?,
-    coverUrl = ?,
-    readAt = ?,
-    dismissedAt = ?
-WHERE syncId = ?;
-
 setIdentity:
 UPDATE FavoriteUpdateEvent
 SET syncId = ?, sourceFingerprint = ?, sourceDiscriminator = ?
@@ -62,10 +50,6 @@ dismissAll:
 UPDATE FavoriteUpdateEvent
 SET dismissedAt = ?
 WHERE dismissedAt IS NULL;
-
-deleteBySyncId:
-DELETE FROM FavoriteUpdateEvent
-WHERE syncId = ?;
 
 deleteById:
 DELETE FROM FavoriteUpdateEvent

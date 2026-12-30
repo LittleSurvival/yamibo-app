@@ -1,7 +1,5 @@
 package me.thenano.yamibo.yamibo_app.repository.backup
 
-import me.thenano.yamibo.yamibo_app.repository.appsync.domain.stableAppSyncFingerprint
-
 internal data class FavoriteUpdateEventIdentity(
     val syncId: String,
     val sourceFingerprint: String,
@@ -36,10 +34,20 @@ internal fun favoriteUpdateEventIdentity(
         mode,
         discriminator,
     ).joinToString("|")
-    val fingerprint = stableAppSyncFingerprint(sourceMaterial)
+    val fingerprint = backupFingerprint(sourceMaterial)
     return FavoriteUpdateEventIdentity(
         syncId = "event:$fingerprint",
         sourceFingerprint = fingerprint,
         sourceDiscriminator = discriminator,
     )
+}
+
+/** FNV-1a 64-bit. Keep IDs compatible with existing local backups. */
+internal fun backupFingerprint(value: String): String {
+    var hash = -0x340d631b7bdddcdbL
+    value.encodeToByteArray().forEach { byte ->
+        hash = hash xor (byte.toLong() and 0xffL)
+        hash *= 0x100000001b3L
+    }
+    return hash.toULong().toString(16).padStart(16, '0')
 }
