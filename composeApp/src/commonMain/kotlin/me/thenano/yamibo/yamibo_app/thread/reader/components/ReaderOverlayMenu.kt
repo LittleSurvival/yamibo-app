@@ -27,6 +27,7 @@ internal fun ReaderOverlayMenu(
     isFavorited: Boolean,
     onBack: () -> Unit,
     onCatalog: () -> Unit,
+    onThreadTools: (() -> Unit)? = null,
     onFavorite: () -> Unit,
     onFavoriteLongPress: (() -> Unit)? = null,
     onShare: () -> Unit,
@@ -48,6 +49,7 @@ internal fun ReaderOverlayMenu(
             title = title,
             onBack = onBack,
             onCatalog = onCatalog,
+            onThreadTools = onThreadTools,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

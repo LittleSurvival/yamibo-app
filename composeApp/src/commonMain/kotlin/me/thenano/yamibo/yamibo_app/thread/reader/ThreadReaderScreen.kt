@@ -46,6 +46,7 @@ import io.github.littlesurvival.dto.model.Poll
 import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.page.ThreadPage
+import io.github.littlesurvival.dto.query.ThreadQuery
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -92,6 +93,7 @@ import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonDisplayMode
 import me.thenano.yamibo.yamibo_app.repository.settings.ReaderScrollButtonJumpTarget
 import me.thenano.yamibo.yamibo_app.repository.settings.ThreadReaderMode
+import me.thenano.yamibo.yamibo_app.repository.thread.PROTECTED_READER_IMAGE
 import me.thenano.yamibo.yamibo_app.repository.thread.TextReaderPageLoader
 import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
@@ -99,7 +101,7 @@ import me.thenano.yamibo.yamibo_app.repository.thread.readerImageSourceId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
 import me.thenano.yamibo.yamibo_app.repository.thread.readerPoll
-import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.withUnlockedComments
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.thread.components.hasProgress
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
@@ -112,10 +114,13 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderDownloadSheet
 import me.thenano.yamibo.yamibo_app.thread.reader.components.ReaderOverlayMenu
 import me.thenano.yamibo.yamibo_app.thread.reader.components.novel.NovelReaderSettingsPanel
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.*
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.LocalReaderPostAction
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostFooterSection
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberReaderPostActions
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostRenderer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.*
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostEditor
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostReply
 import me.thenano.yamibo.yamibo_app.thread.reader.components.tag.ITagListScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.components.thread.*
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -125,7 +130,6 @@ import me.thenano.yamibo.yamibo_app.thread.reader.debug.isThreadReaderReferenceP
 import me.thenano.yamibo.yamibo_app.util.*
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.util.time.epochMillisOrNull
-import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -643,6 +647,7 @@ internal fun ThreadReaderScreen(
     offlineOnly: Boolean = false,
     offlinePage: ThreadPageDownloadKey? = null,
     modeSwitchRequest: IThreadReaderScreen? = null,
+    viewQuery: ThreadQuery? = null,
 ) {
     val fromModeSwitch = modeSwitchRequest != null
     val errorMessages = LocalForumErrorMessageResolver.current
@@ -934,7 +939,7 @@ internal fun ThreadReaderScreen(
         surface = FavoriteActionSurface.Reader,
         currentThread = { favoriteTarget() },
     ) {
-        if (favoriteAddDownloadPromptEnabled) {
+        if (favoriteAddDownloadPromptEnabled && viewQuery == null) {
             downloadSheetOpenedAfterFavorite = true
             showDownloadSheet = true
         }
@@ -977,19 +982,6 @@ internal fun ThreadReaderScreen(
                 }
             }
         }
-    }
-
-    val handleReply: (PostId?) -> Unit = { pid ->
-        val replyPageUrl = if (pid == null) normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&reppost=0&page=${loadedPages.maxOrNull() ?: 1}&mobile=2")
-        else normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&repquote=${pid.value}&page=1&mobile=2")
-        navigator.navigate(
-            IActionWebView(
-                title = i18n("發表回復"),
-                initialUrl = replyPageUrl,
-                successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-                onSuccess = { feedbackController.post(i18n("回復已發表，請刷新頁面查看")) },
-            )
-        )
     }
 
     val chineseConversionRepository = LocalChineseConversionRepository.current
@@ -1127,7 +1119,9 @@ internal fun ThreadReaderScreen(
         }.takeIf { it >= 0 } ?: readerEntries.indexOfFirst {
             it.post.pid.value.toLong() == priorityPostId
         }.coerceAtLeast(0)
-        val urls = nearbyReaderImages(scrollImagePositions, anchorEntry, anchorEntry).all.filterNot(MissingThreadImage::isReaderUri)
+        val urls = nearbyReaderImages(scrollImagePositions, anchorEntry, anchorEntry).all.filterNot {
+            MissingThreadImage.isReaderUri(it) || it.startsWith(PROTECTED_READER_IMAGE)
+        }
         if (urls.isEmpty()) {
             activeImageGeometrySnapshot = imageAspectRatioCache.toMap()
             imageGeometryPreflightReady = true
@@ -1661,7 +1655,7 @@ internal fun ThreadReaderScreen(
     fun visibleAnchorEntryIndex(): Int? = centeredReaderEntryIndex(listState.layoutInfo, readerEntries)
 
     fun canWriteReadingState(): Boolean {
-        return canPersistReadingState && !preserveRestoredProgress && !isRestoringSavedPosition
+        return viewQuery == null && canPersistReadingState && !preserveRestoredProgress && !isRestoringSavedPosition
     }
 
     fun progressUpdateForVisiblePost(
@@ -2039,12 +2033,12 @@ internal fun ThreadReaderScreen(
     val pageLoader = remember(
         tid, threadType, authorId, initialPage, targetPid, offlineOnly, offlinePage, fromModeSwitch,
         catalogTagId, catalogRssSubscriptionId, openingImage, threadHistoryOrigin,
-        readHistoryRepo, downloadRepository, threadRepository,
+        readHistoryRepo, downloadRepository, threadRepository, viewQuery,
     ) {
         TextReaderPageLoader(
             tid, threadType, authorId, initialPage, targetPid, offlineOnly, offlinePage, fromModeSwitch,
             catalogTagId, catalogRssSubscriptionId, openingImage, threadHistoryOrigin,
-            readHistoryRepo, downloadRepository, threadRepository,
+            readHistoryRepo, downloadRepository, threadRepository, viewQuery,
         )
     }
 
@@ -2054,6 +2048,7 @@ internal fun ThreadReaderScreen(
         autoTriggered: Boolean = false,
         initialResult: YamiboResult<ThreadPage>? = null,
         openingProjection: ReaderPostsProjection? = null,
+        unlockedPid: PostId? = null,
     ): Boolean {
         if (!forceRefresh && page in loadedPages) {
             if (state is ReaderState.Loading) state = ReaderState.Success
@@ -2083,10 +2078,10 @@ internal fun ThreadReaderScreen(
 
         try {
             if (forceRefresh && !offlineOnly) {
-                when (val result = threadRepository.fetchThread(tid, authorId, page)
-                    .validatedThreadPage(tid, page = page, authorId = authorId)) {
+                when (val result = pageLoader.fetchPage(page)) {
                     is YamiboResult.Success -> {
-                        updatePage(pageLoader.displayPage(result.value, refresh = true))
+                        val refreshed = pageLoader.displayPage(result.value, refresh = true)
+                        updatePage(if (unlockedPid == null) refreshed else threadRepository.withUnlockedComments(refreshed, unlockedPid))
                         loadSucceeded = true
                     }
 
@@ -2141,11 +2136,62 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val handleEdit = rememberPostEditor(currentThreadPage.takeUnless { offlineOnly }) { pid ->
+    val handleReply = rememberPostReply(currentThreadPage.takeUnless { offlineOnly }) {
+        val last = loadedPages.maxOrNull() ?: return@rememberPostReply
+        loadPage(last, forceRefresh = true)
+    }
+
+    suspend fun refreshReaderPost(pid: PostId, unlocked: Boolean = false) {
         val id = pid.value.toLong()
-        val page = pageByPid[id] ?: return@rememberPostEditor
+        val page = pageByPid[id] ?: return
         postHeightCache.remove(id)
-        loadPage(page, forceRefresh = true)
+        catalogPostsByPage.remove(page)
+        loadPage(page, forceRefresh = true, unlockedPid = pid.takeIf { unlocked })
+    }
+
+    val handleEdit = rememberPostEditor(currentThreadPage.takeUnless { offlineOnly }) { pid ->
+        refreshReaderPost(pid)
+    }
+
+    val postActions = rememberReaderPostActions(
+        currentThreadPage.takeUnless { offlineOnly },
+        onUnlocked = { refreshReaderPost(it, unlocked = true) },
+        onDeleted = { post ->
+            if (viewQuery?.postId != null) {
+                navigator.pop()
+            } else {
+                val id = post.pid.value.toLong()
+                val page = pageByPid[id] ?: currentVisiblePageForAction()
+                val remaining = loadedPostsByPage[page].orEmpty().filterNot { it.pid == post.pid }
+                val destination = if (remaining.isEmpty() && page == totalPages && page > 1) page - 1 else page
+                postHeightCache.remove(id)
+                catalogPostsByPage.clear()
+                // Removing a reply shifts the start of every subsequent page.
+                loadedPageSnapshots = loadedPageSnapshots.filterKeys { it < page }
+                loadedPostsByPage.keys.filter { it >= page }.forEach { loadedPostsByPage.remove(it) }
+                state = ReaderState.Loading
+                loadPage(destination, forceRefresh = true)
+            }
+        },
+    )
+
+    var showThreadTools by remember { mutableStateOf(false) }
+    if (showThreadTools && !offlineOnly) {
+        (loadedPageSnapshots[1] ?: currentThreadPage)?.let { page ->
+            ThreadToolsDialog(
+                page, viewQuery, authorId,
+                onDismiss = { showThreadTools = false },
+                onOpen = { query, pid ->
+                    showThreadTools = false
+                    showMenu = false
+                    navigator.navigate(IThreadReaderScreen(tid, page.thread.title, targetPid = pid, viewQuery = query))
+                },
+                onTagsChanged = {
+                    showThreadTools = false
+                    scope.launch { loadPage(if (1 in loadedPages) 1 else currentVisiblePageForAction(), forceRefresh = true) }
+                },
+            )
+        }
     }
 
     suspend fun fallbackNearestPost(targetPidLong: Long, fallbackPage: Int) {
@@ -2772,7 +2818,9 @@ internal fun ThreadReaderScreen(
             val urls = if (isSinglePageMode) window.all else window.adjacent
             debugPerfLog { "image_prefetch_window|count=${urls.size}|ahead=3|behind=2" }
             for (imageUrl in urls) {
-                if (imageUrl in failedImageMessages || MissingThreadImage.isReaderUri(imageUrl)) continue
+                if (imageUrl in failedImageMessages || MissingThreadImage.isReaderUri(imageUrl) ||
+                    imageUrl.startsWith(PROTECTED_READER_IMAGE)
+                ) continue
                 prefetchJobs.getOrPut(imageUrl) {
                     this@LaunchedEffect.launch {
                         imagePrefetchSemaphore.withPermit {
@@ -2963,12 +3011,8 @@ internal fun ThreadReaderScreen(
                                 if (page in loadedPostsByPage || page in catalogPostsByPage) {
                                     true
                                 } else {
-                                    val downloaded = downloadRepository.getDownloadedPage(
-                                        ThreadPageDownloadKey(tid.value, page, authorId?.value),
-                                    )
-                                    val cached = downloaded ?: threadRepository.getCachedThread(tid, authorId, page)
-                                    val result = cached ?: (threadRepository.fetchThread(tid, authorId, page) as? YamiboResult.Success)?.value
-                                    if (result != null) catalogPostsByPage[page] = pageLoader.displayPage(result).posts
+                                    val result = (pageLoader.readPage(page) as? YamiboResult.Success)?.value
+                                    if (result != null) catalogPostsByPage[page] = result.posts
                                     result != null
                                 }
                             },
@@ -3000,6 +3044,10 @@ internal fun ThreadReaderScreen(
                             },
                             onDownload = {
                                 scope.launch {
+                                    if (viewQuery != null) {
+                                        feedbackController.post(i18n("請回到一般閱讀後下載主題。"))
+                                        return@launch
+                                    }
                                     downloadSheetPage = currentVisiblePageForAction()
                                     drawerState.close()
                                     withFrameNanos { }
@@ -3007,7 +3055,7 @@ internal fun ThreadReaderScreen(
                                     showDownloadSheet = true
                                 }
                             },
-                            downloadEntriesByPage = remember(threadDownloadEntries) {
+                            downloadEntriesByPage = if (viewQuery != null) emptyMap() else remember(threadDownloadEntries) {
                                 threadDownloadEntries.associate { (key, entry) -> key.page to entry }
                             },
                             onPostLongPress = { post -> catalogActionPost = post },
@@ -3045,6 +3093,7 @@ internal fun ThreadReaderScreen(
             }
 
             CompositionLocalProvider(
+                LocalReaderPostAction provides postActions,
                 readerPostSettingsProvider(
                     repository = novelSettingsRepository,
                     contentWidthFraction = readerContentWidthFraction,
@@ -3377,7 +3426,7 @@ internal fun ThreadReaderScreen(
                                                             page
                                                         )
                                                     },
-                                                    onReply = { handleReply(post.pid) },
+                                                    onReply = handleReply?.let { reply -> { reply(post) } },
                                                 )
                                             }
                                         }
@@ -3449,7 +3498,7 @@ internal fun ThreadReaderScreen(
                                                         page
                                                     )
                                                 },
-                                                onReply = { handleReply(post.pid) },
+                                                onReply = handleReply?.let { reply -> { reply(post) } },
                                             )
                                         }
                                     }
@@ -3576,7 +3625,7 @@ internal fun ThreadReaderScreen(
                                                             page
                                                         )
                                                     },
-                                                    onReply = { handleReply(post.pid) },
+                                                    onReply = handleReply?.let { reply -> { reply(post) } },
                                                     cachedHeightPx = if (hasTrackedImages) postHeightCache[postId] else null,
                                                     onHeightChanged = if (hasTrackedImages) {
                                                         { heightPx -> handlePostHeightChanged(post, heightPx) }
@@ -3813,7 +3862,7 @@ internal fun ThreadReaderScreen(
                                                                     page
                                                                 )
                                                             },
-                                                            onReply = { handleReply(post.pid) },
+                                                            onReply = handleReply?.let { reply -> { reply(post) } },
                                                         )
                                                     }
                                                 }
@@ -3892,7 +3941,7 @@ internal fun ThreadReaderScreen(
                                                                 page
                                                             )
                                                         },
-                                                        onReply = { handleReply(post.pid) },
+                                                        onReply = handleReply?.let { reply -> { reply(post) } },
                                                     )
                                                 }
                                             }
@@ -3987,7 +4036,7 @@ internal fun ThreadReaderScreen(
                                                             totalPages,
                                                             authorId?.value
                                                         )
-                                                        if (downloadRepository.getStatus(key) in setOf(
+                                                        if (viewQuery == null && downloadRepository.getStatus(key) in setOf(
                                                                 DownloadStatus.Downloaded,
                                                                 DownloadStatus.UpdateAvailable,
                                                             )
@@ -4162,6 +4211,7 @@ internal fun ThreadReaderScreen(
 
                     // Overlay menu
                     ReaderOverlayMenu(
+                        onThreadTools = if (!offlineOnly && currentThreadPage != null) ({ showThreadTools = true }) else null,
                         onReaderMode = { showReadingMode = true },
                         visible = showMenu,
                         title = threadInfo?.title ?: title,
@@ -4191,13 +4241,13 @@ internal fun ThreadReaderScreen(
                             val url = normalizeYamiboUrl("forum.php?mod=viewthread&tid=${tid.value}&mobile=2")
                             shareText(platformContext, url, title)
                         },
-                        onReply = if (currentThreadPage?.permissions?.canReplyThread == true && !offlineOnly) ({ handleReply(null) }) else null,
+                        onReply = handleReply?.let { reply -> { reply(null) } },
                         // Reload the current page
                         onRefresh = {
                             scope.launch {
                                 val page = currentVisiblePageForAction()
                                 val key = ThreadPageDownloadKey(tid.value, page, authorId?.value)
-                                if (downloadRepository.getStatus(key) in setOf(
+                                if (viewQuery == null && downloadRepository.getStatus(key) in setOf(
                                         DownloadStatus.Downloaded,
                                         DownloadStatus.UpdateAvailable,
                                     )

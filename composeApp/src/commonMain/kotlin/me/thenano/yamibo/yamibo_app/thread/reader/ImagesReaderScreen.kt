@@ -371,6 +371,7 @@ internal fun IImageReaderScreen.RenderImageReader() {
         try {
             val result = smartCatalog.load(fid, smartSeed, smartNeighbors, forumRepo, authRepository,
                 refresh = smartRevision > 0, onCached = ::display, onVerified = { catalogVerified = true },
+                reverse = smartDescending,
                 seedAuthorId = authorId)
             when (result) {
                 is YamiboResult.Success -> display(result.value)

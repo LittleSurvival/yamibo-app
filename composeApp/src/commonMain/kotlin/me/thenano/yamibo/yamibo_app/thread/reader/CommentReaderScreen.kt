@@ -38,16 +38,19 @@ import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkCont
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.ChapterCommentIndex
 import me.thenano.yamibo.yamibo_app.repository.thread.validatedThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.withUnlockedComments
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadErrorContent
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadLoadingSkeleton
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadTopBar
 import me.thenano.yamibo.yamibo_app.thread.reader.components.CommentBanner
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.ReaderBottomBar
 import me.thenano.yamibo.yamibo_app.thread.reader.components.overlay.ReaderFloatButtons
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.LocalReaderPostAction
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.PostRenderer
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostEditor
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberPostReply
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.rememberReaderPostActions
 import me.thenano.yamibo.yamibo_app.util.shareText
-import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
 private sealed interface CommentState {
     data object Loading : CommentState
@@ -100,19 +103,6 @@ internal fun CommentReaderScreen(
     var useCachedPages by remember(tid, authorId) { mutableStateOf(true) }
     var targetCommentHandled by remember(tid, oPostId, targetCommentPid) { mutableStateOf(false) }
 
-    val handleReply: (PostId?) -> Unit = { pid ->
-        val replyPageUrl = if (pid == null) normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&reppost=0&page=$currentFullPage&mobile=2")
-        else normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&repquote=${pid.value}&page=1&mobile=2")
-        navigator.navigate(
-            IActionWebView(
-                title = i18n("發表回復"),
-                initialUrl = replyPageUrl,
-                successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-                onSuccess = { feedbackController.post(i18n("回復已發表，請刷新頁面查看")) },
-            )
-        )
-    }
-
     suspend fun publishComments() {
         commentPosts = withContext(Dispatchers.Default) { commentIndex.commentsFor(oPostId) }
         isCommentComplete = commentIndex.complete
@@ -128,9 +118,10 @@ internal fun CommentReaderScreen(
                     commentIndex.clear()
                     useCachedPages = !refresh
                 }
-                if (edited == null || result.value.pagination.page == currentFullPage) chapterPage = result.value
-                withContext(Dispatchers.Default) { commentIndex.addPage(result.value) }
-                threadRepository.setCachedThread(tid, null, result.value.pagination.page, result.value)
+                val page = if (refresh && edited != null) threadRepository.withUnlockedComments(result.value, edited) else result.value
+                if (edited == null || page.pagination.page == currentFullPage) chapterPage = page
+                withContext(Dispatchers.Default) { commentIndex.addPage(page) }
+                threadRepository.setCachedThread(tid, null, page.pagination.page, page)
                 publishComments()
             }
             else -> {
@@ -141,7 +132,13 @@ internal fun CommentReaderScreen(
         }
     }
 
+    val handleReply = rememberPostReply(chapterPage) { reloadComments(refresh = true) }
     val handleEdit = rememberPostEditor(chapterPage) { reloadComments(edited = it) }
+    val postActions = rememberReaderPostActions(
+        chapterPage,
+        onUnlocked = { reloadComments(refresh = true, edited = it) },
+        onDeleted = { reloadComments(refresh = true) },
+    )
 
     suspend fun loadNextCommentPage() = scanMutex.withLock {
         val next = commentIndex.nextPage() ?: return@withLock
@@ -244,16 +241,18 @@ internal fun CommentReaderScreen(
                                 commentPosts,
                                 key = { _, post -> post.pid.value }
                             ) { index, post ->
-                                PostRenderer(
-                                    post = post,
-                                    viewer = chapterPage?.viewer,
-                                    onEdit = handleEdit,
-                                    threadTitle = postTitle,
-                                    linkContext = htmlLinkContext,
-                                    onLoadRateResults = { threadRepository.fetchRateResults(tid, post.pid) },
-                                    onLoadVoters = { optionId, page -> threadRepository.fetchVoters(tid, optionId, page) },
-                                    onReply = { handleReply(post.pid) }
-                                )
+                                CompositionLocalProvider(LocalReaderPostAction provides postActions) {
+                                    PostRenderer(
+                                        post = post,
+                                        viewer = chapterPage?.viewer,
+                                        onEdit = handleEdit,
+                                        threadTitle = postTitle,
+                                        linkContext = htmlLinkContext,
+                                        onLoadRateResults = { threadRepository.fetchRateResults(tid, post.pid) },
+                                        onLoadVoters = { optionId, page -> threadRepository.fetchVoters(tid, optionId, page) },
+                                        onReply = handleReply?.let { reply -> { reply(post) } }
+                                    )
+                                }
 
                                 if (index < commentPosts.size - 1) {
                                     HorizontalDivider(
@@ -337,7 +336,7 @@ internal fun CommentReaderScreen(
             ReaderBottomBar(
                 visible = true,
                 isFavorited = false,
-                onReply = if (chapterPage?.permissions?.canReplyThread == true) ({ handleReply(null) }) else null,
+                onReply = handleReply?.let { reply -> { reply(null) } },
                 onFavorite = {
                     scope.launch {
                         feedbackController.post(i18n("收藏功能開發中"))

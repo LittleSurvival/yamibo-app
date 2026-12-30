@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.ContentState
 import io.github.littlesurvival.dto.model.Poll
 import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.model.Viewer
@@ -191,6 +192,7 @@ fun PostRenderer(
 
     val readable = post.isReadable()
     val canOpenProfile = post.author.uid.value > 0 && post.author.anonymous != true
+    val postAction = LocalReaderPostAction.current.takeIf { networkActions }
     val canAct = networkActions && viewer?.isLoggedIn == true
     val canOpenManagement = canAct && (viewer.isModerator == true || viewer.isAdmin == true)
     val canRate = canAct && readable && post.permissions.canRate
@@ -301,6 +303,14 @@ fun PostRenderer(
                         Spacer(Modifier.width(8.dp))
                     }
 
+                    if (postAction != null) {
+                        if (canAct && post.contentState == ContentState.PasswordLocked) {
+                            YamiboActionChip(i18n("解鎖"), { postAction(post, ReaderPostAction.Unlock) })
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        YamiboActionChip(i18n("更多"), { postAction(post, ReaderPostAction.More) })
+                        Spacer(Modifier.width(6.dp))
+                    }
                     PostFloorLabel(
                         post = post,
                         color = YamiboTheme.colors.textDark.copy(alpha = if (post.isPinned) 0.55f else 0.5f),
@@ -382,13 +392,21 @@ fun PostRenderer(
                     val visibleComments = footerRenderOptions.commentRange
                         ?.let { range -> post.comments.filterIndexed { index, _ -> index in range } }
                         ?: post.comments
-                    CommentRenderer(visibleComments)
+                    CommentRenderer(
+                        visibleComments,
+                        onMore = postAction?.let { { it(post, ReaderPostAction.Comments) } },
+                    )
                 }
 
                 // Attachments
                 if (readable && PostFooterSection.Attachments in footerSections && post.attachments.isNotEmpty()) {
                     val files = remember(post.attachments) { post.attachments.filter { it.isReaderFile() } }
-                    if (files.isNotEmpty()) AttachmentRenderer(files)
+                    if (files.isNotEmpty()) {
+                        AttachmentRenderer(
+                            files,
+                            onOpen = postAction?.let { action -> { file -> action(post, ReaderPostAction.Files(file)) } },
+                        )
+                    }
                 }
 
                 // Action Buttons Row (Bottom)
