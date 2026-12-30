@@ -38,6 +38,7 @@ import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ForumSummary
 import io.github.littlesurvival.dto.page.HomePage
+import io.github.littlesurvival.dto.page.HotRecommendations
 import io.github.littlesurvival.dto.page.SwiperItem
 import io.github.littlesurvival.dto.value.ThreadId
 import io.ktor.http.Url
@@ -50,6 +51,7 @@ import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalForumRepository
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
+import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboDetailedErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.shimmer
 import me.thenano.yamibo.yamibo_app.components.layout.LocalMainSidebarVisible
@@ -280,7 +282,7 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
         /** header banner */
         item { HomeHeader(onSearch = onSearch) }
 
-        if (showSwiperImages && homePage.mobileSwiper.visible && banners.isNotEmpty()) {
+        if (showSwiperImages && homePage.mobileSwiper.available && homePage.mobileSwiper.visible && banners.isNotEmpty()) {
             item(key = "home_swiper") {
                 HomeSwiper(images = banners)
             }
@@ -292,11 +294,25 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
             }
         }
 
+        val hot = homePage.hotRecommendations
+        if (hot != null && hot.available && hot.visible && hot.items.any { it.tid.value > 0 }) {
+            item(key = "recommendations") { HomeRecommendations(hot) }
+        }
+
         /** categories */
         homePage.categories.forEachIndexed { index, category ->
             item(key = "cat_${category.fid.value}") {
                 CategorySection(category.title, category.forums, initialExpanded = index < 3)
             }
+        }
+        item("site_totals") {
+            val stats = homePage.stats
+            Text(
+                i18n("今日 {} 帖 · {} 主題 · 共 {} 帖", stats.todayPosts, stats.threads, stats.posts),
+                modifier = Modifier.centeredFeed().padding(horizontal = 20.dp, vertical = 14.dp),
+                color = YamiboTheme.colors.textOnBackground,
+                fontSize = 12.sp,
+            )
         }
     }
 }
@@ -470,6 +486,51 @@ private fun HomeHeader(onSearch: () -> Unit) {
 /** Category Section (collapsible) */
 @Composable
 private fun CategorySection(title: String, forums: List<ForumSummary>, initialExpanded: Boolean = true) {
+    HomeSection(title, initialExpanded) {
+        forums.forEach { forum -> ForumCard(forum = forum) }
+    }
+}
+
+@Composable
+private fun HomeRecommendations(block: HotRecommendations) {
+    val opener = rememberForumThreadOpener()
+    val colors = YamiboTheme.colors
+    val posts = remember(block) { block.items.filter { it.tid.value > 0 }.distinctBy { it.tid } }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    HomeSection(block.blockName.ifBlank { i18n("熱門推薦") }, true) {
+        (if (showAll) posts else posts.take(3)).forEach { post ->
+            Surface(
+                onClick = { opener.open(post.tid, post.title, fid = post.forum.fid, authorId = post.author.uid) },
+                color = colors.creamSurface,
+                contentColor = colors.textStrong,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(post.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        listOf(post.forum.name, post.author.name, i18n("{} 則回覆", post.replies))
+                            .filter(String::isNotBlank).joinToString(" · "),
+                        fontSize = 12.sp, color = colors.textOnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (posts.size > 3) {
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                YamiboActionChip(
+                    if (showAll) i18n("收合") else i18n("顯示全部 {} 篇", posts.size),
+                    onClick = { showAll = !showAll },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSection(title: String, initialExpanded: Boolean, content: @Composable () -> Unit) {
     val colors = YamiboTheme.colors
     var expanded by rememberSaveable { mutableStateOf(initialExpanded) }
 
@@ -537,7 +598,7 @@ private fun CategorySection(title: String, forums: List<ForumSummary>, initialEx
                     Modifier.fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 4.dp)
-            ) { forums.forEach { forum -> ForumCard(forum = forum) } }
+            ) { content() }
         }
     }
 }
