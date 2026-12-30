@@ -148,6 +148,14 @@ class FavoriteSyncRepositoryImpl(
         return taskQueries.getLatestRecoverable().executeAsOneOrNull()?.toSnapshot()
     }
 
+    override fun updateWebsiteMapping(tid: ThreadId, favoriteId: FavoriteId?, removed: Boolean) {
+        if (removed) mappingQueries.deleteByThreadId(tid.value.toLong())
+        else {
+            val existing = mappingQueries.getByThreadId(tid.value.toLong()).executeAsOneOrNull()
+            upsertRemoteMapping(tid, favoriteId, itemId = existing?.itemId)
+        }
+    }
+
     override suspend fun syncLocalFavoriteItem(itemId: Long): FavoriteSyncActionResult {
         val item = itemQueries.getById(itemId).executeAsOneOrNull()
             ?: return FavoriteSyncActionResult(false, i18n("找不到要同步的收藏。"))

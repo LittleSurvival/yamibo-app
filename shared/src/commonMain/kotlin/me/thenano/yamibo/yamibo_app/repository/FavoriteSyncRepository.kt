@@ -1,5 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository
 
+import io.github.littlesurvival.dto.value.FavoriteId
+import io.github.littlesurvival.dto.value.ThreadId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -77,6 +79,7 @@ interface FavoriteSyncRepository {
     suspend fun markRunInterrupted(runId: String, reason: String)
     suspend fun getLatestSnapshot(): FavoriteSyncSnapshot?
     suspend fun runImport(runId: String)
+    fun updateWebsiteMapping(tid: ThreadId, favoriteId: FavoriteId?, removed: Boolean)
     suspend fun syncLocalFavoriteItem(itemId: Long): FavoriteSyncActionResult
     suspend fun hasRemoteFavorite(itemId: Long): Boolean
     suspend fun getRemoteFavoriteOrderMap(itemIds: Set<Long>): Map<Long, Long>

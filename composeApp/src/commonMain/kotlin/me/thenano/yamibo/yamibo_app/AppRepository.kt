@@ -54,12 +54,14 @@ import me.thenano.yamibo.yamibo_app.repository.chapterstate.ChapterStateReposito
 import me.thenano.yamibo.yamibo_app.repository.contentcover.ContentCoverRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteShareRepositoryImpl
 import me.thenano.yamibo.yamibo_app.repository.favorite.FavoriteSyncRepositoryImpl
+import me.thenano.yamibo.yamibo_app.repository.favorite.ShelfRepository
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.ImageReaderModeOverrideRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.MangaReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.SettingsImageReaderModeOverrideRepository
+import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskManager
 
@@ -132,6 +134,11 @@ val LocalBookMarkRepository =
 val LocalChapterStateRepository =
     compositionLocalOf<ChapterStateRepository> { error("LocalChapterStateRepository not provided") }
 
+val LocalShelfRepository =
+    compositionLocalOf<ShelfRepository> { error("LocalShelfRepository not provided") }
+
+val LocalWebsiteFavoriteRepository =
+    compositionLocalOf<FavoriteRepository> { error("LocalWebsiteFavoriteRepository not provided") }
 val LocalFavoriteRepository =
     compositionLocalOf<FavoriteStoreRepository> { error("LocalFavoriteRepository not provided") }
 
@@ -220,8 +227,10 @@ internal class AppRepositories(
     val forumRepository: ForumRepository,
     val threadRepository: ThreadRepository,
     val tagRepository: TagRepository,
-    remoteFavoriteRepository: FavoriteRepository,
+    val remoteFavoriteRepository: FavoriteRepository,
+    forumFavoriteStore: ForumFavoriteStore,
 ) {
+    val shelfRepository = ShelfRepository(authRepository, forumFavoriteStore)
     val favoriteRepository = appSyncService.favoriteStoreRepository(appDatabase)
     val detailNoteRepository = appSyncService.detailNoteRepository(appDatabase)
     val bookMarkRepository = appSyncService.bookMarkRepository(appDatabase)
@@ -274,6 +283,8 @@ internal fun ProvideAppRepositories(
         LocalBookMarkRepository provides repositories.bookMarkRepository,
         LocalReadHistoryRepository provides repositories.readHistoryRepository,
         LocalChapterStateRepository provides repositories.chapterStateRepository,
+        LocalShelfRepository provides repositories.shelfRepository,
+        LocalWebsiteFavoriteRepository provides repositories.remoteFavoriteRepository,
         LocalFavoriteRepository provides repositories.favoriteRepository,
         LocalFavoriteShareRepository provides repositories.favoriteShareRepository,
         LocalFavoriteSyncRepository provides repositories.favoriteSyncRepository,

@@ -5,6 +5,9 @@ import me.thenano.yamibo.yamibo_app.components.navigation.NavigationBackSymbol
 
 
 import YamiboIcons
+import me.thenano.yamibo.yamibo_app.favorite.IShelfScreen
+import me.thenano.yamibo.yamibo_app.favorite.IWebsiteFavoritesScreen
+import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -131,6 +134,7 @@ private fun RowScopeMenuBox(
     onLoadFavorites: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
+    val navigator = LocalNavigator.current
     Box {
         YamiboMainTabIconAction(YamiboIcons.ThreeDots, i18n("收藏選單"), iconSize = 25, onClick = onShowMenu)
         DropdownMenu(
@@ -178,6 +182,20 @@ private fun RowScopeMenuBox(
                 onClick = {
                     onDismissMenu()
                     onToggleFavoriteCounts()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(i18n("網站收藏"), color = colors.textStrong) },
+                onClick = {
+                    onDismissMenu()
+                    navigator.navigate(IWebsiteFavoritesScreen())
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(i18n("雲端書架"), color = colors.textStrong) },
+                onClick = {
+                    onDismissMenu()
+                    navigator.navigate(IShelfScreen())
                 },
             )
             DropdownMenuItem(
