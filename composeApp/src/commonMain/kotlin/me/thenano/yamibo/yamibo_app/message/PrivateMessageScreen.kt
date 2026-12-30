@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.message
 
 import YamiboIcons
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,9 @@ import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.ListPagination
 import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.page.PrivateMessage
+import io.github.littlesurvival.dto.payload.DeletePrivateMessagePayload
+import io.github.littlesurvival.dto.value.ConversationId
+import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
@@ -39,6 +43,7 @@ import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.message.components.MailboxDeleteDialog
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageController
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageSendEffect
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageState
@@ -53,13 +58,14 @@ import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRende
 fun PrivateMessageScreen(
     toUser: UserId,
     titleHint: String? = null,
+    directPlid: ConversationId? = null,
 ) {
     val accountRevision by UserStore.accountRevisions.collectAsState()
-    key(accountRevision, toUser) { PrivateMessageContent(toUser, titleHint) }
+    key(accountRevision, toUser, directPlid) { PrivateMessageContent(toUser, titleHint, directPlid) }
 }
 
 @Composable
-private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
+private fun PrivateMessageContent(toUser: UserId, titleHint: String?, directPlid: ConversationId?) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
@@ -87,6 +93,20 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
     val sendTaskKey = controller.sendTaskKey
     val sendTaskState = sendTaskKey?.let(appTasks::get)
     val sending = sendTaskState?.isActive == true
+    var deleting by remember { mutableStateOf<PrivateMessageId?>(null) }
+    val selected = deleting
+    if (selected != null && directPlid != null) {
+        MailboxDeleteDialog(
+            title = i18n("刪除這則私訊"),
+            onDismiss = { deleting = null },
+            onDeleted = {
+                deleting = null
+                repository.clearPrivateMessagePages(toUser)
+                scope.launch { controller.refreshAfterDelete() }
+            },
+            payload = { DeletePrivateMessagePayload(it, directPlid, selected) },
+        )
+    }
 
     LaunchedEffect(controller) {
         if (controller.state is PrivateMessageState.Loading) controller.loadPage()
@@ -129,11 +149,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                             key = requireNotNull(sendTaskKey),
                         ) {
                             when (val result = repository.sendPrivateMessage(page.firstMessageId, page.target.uid, message, formHash)) {
-                                is YamiboResult.Success -> {
-                                    repository.clearPrivateMessagePages(toUser)
-                                    repository.clearMessagePages()
-                                    AppTaskResult.Success()
-                                }
+                                is YamiboResult.Success -> AppTaskResult.Success()
                                 else -> {
                                     val reason = i18n(errorMessages.resolve(result))
                                     AppTaskResult.Failure(
@@ -159,7 +175,13 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                 is PrivateMessageState.Error -> PrivateMessageError(i18n(state.message)) {
                     scope.launch { controller.loadPage(currentPage, preferCache = false) }
                 }
-                is PrivateMessageState.Success -> MessageHistory(state.page.messages, state.page.pagination) { target ->
+                is PrivateMessageState.Success -> MessageHistory(
+                    state.page.messages,
+                    state.page.pagination,
+                    onDelete = if (directPlid != null && !sending && !controller.refreshing) {
+                        { deleting = it }
+                    } else null,
+                ) { target ->
                     scope.launch { controller.loadPage(target) }
                 }
             }
@@ -183,7 +205,12 @@ internal fun PrivateMessageTopBar(title: String, onBack: () -> Unit, onRefresh: 
 }
 
 @Composable
-internal fun MessageHistory(messages: List<PrivateMessage>, pagination: ListPagination, onPageChange: (Int) -> Unit) {
+internal fun MessageHistory(
+    messages: List<PrivateMessage>,
+    pagination: ListPagination,
+    onDelete: ((PrivateMessageId) -> Unit)? = null,
+    onPageChange: (Int) -> Unit,
+) {
     val currentUser = LocalAuthRepository.current.currentUser()?.user
     val listState = rememberLazyListState()
     StatusBarScrollToTop { listState.scrollToItem(0) }
@@ -199,7 +226,7 @@ internal fun MessageHistory(messages: List<PrivateMessage>, pagination: ListPagi
             item { EmptyPrivateMessages() }
         } else {
             items(messages, key = { it.pmid.value }) { message ->
-                PrivateMessageBubble(message, currentUser)
+                PrivateMessageBubble(message, currentUser, onDelete)
             }
         }
         item { YamiboPageNavigation(pageNav = pagination, onPageChange = onPageChange) }
@@ -207,13 +234,19 @@ internal fun MessageHistory(messages: List<PrivateMessage>, pagination: ListPagi
 }
 
 @Composable
-private fun PrivateMessageBubble(message: PrivateMessage, currentUser: User?) {
+private fun PrivateMessageBubble(message: PrivateMessage, currentUser: User?, onDelete: ((PrivateMessageId) -> Unit)?) {
     val colors = YamiboTheme.colors
     val isSelf = message.isSelf
     val displayName = if (isSelf) currentUser?.name ?: message.author.name else message.author.name
     val avatarUrl = if (isSelf) currentUser?.avatarUrl ?: message.author.avatarUrl else message.author.avatarUrl
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().then(
+            if (onDelete != null && message.pmid.value > 0) Modifier.combinedClickable(
+                onLongClickLabel = i18n("刪除這則私訊"),
+                onLongClick = { onDelete(message.pmid) },
+                onClick = {},
+            ) else Modifier,
+        ).padding(vertical = 8.dp),
         horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {

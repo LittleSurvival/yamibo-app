@@ -84,6 +84,12 @@ internal class PrivateMessageController(
         }
     }
 
+    suspend fun refreshAfterDelete() {
+        // Never show a deleted message as a fallback when the subsequent read fails.
+        state = PrivateMessageState.Loading
+        loadPage(preferCache = false)
+    }
+
     suspend fun handleSendSuccess(succeeded: AppTaskState.Succeeded) {
         if (succeeded.key != sendTaskKey || handledSubmissionId == succeeded.submissionId) return
         handledSubmissionId = succeeded.submissionId

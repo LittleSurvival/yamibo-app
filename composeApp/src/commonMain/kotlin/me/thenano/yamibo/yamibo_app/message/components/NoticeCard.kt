@@ -28,6 +28,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
+import me.thenano.yamibo.yamibo_app.userspace.components.SmallBadge
 
 @Composable
 internal fun NoticeCard(
@@ -71,11 +72,20 @@ internal fun NoticeCard(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.timeCreate.text, color = colors.brownLight, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item.isNew) {
+                    SmallBadge(i18n("未讀"))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    listOf(item.type, item.category, item.timeCreate.text).filter(String::isNotBlank).distinct().joinToString(" · "),
+                    color = colors.textDark, fontSize = 12.sp,
+                )
+            }
             Spacer(Modifier.height(3.dp))
-            HtmlRenderer(html = item.contentHtml, modifier = Modifier.fillMaxWidth())
+            if (item.contentHtml.isBlank()) Text(item.contentText, color = colors.textOnBackground)
+            else HtmlRenderer(html = item.contentHtml, modifier = Modifier.fillMaxWidth())
         }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
 }
-
