@@ -38,6 +38,10 @@ internal fun yamiboMessageFieldColors() = with(YamiboTheme.colors) {
         focusedTextColor = textOnSurface,
         unfocusedTextColor = textOnSurface,
         disabledTextColor = textOnSurface.copy(alpha = 0.38f),
+        focusedLabelColor = brownPrimary,
+        unfocusedLabelColor = textDark,
+        disabledLabelColor = textDark.copy(alpha = 0.55f),
+        errorLabelColor = redAccent,
         cursorColor = brownDeep,
         selectionColors = TextSelectionColors(
             handleColor = brownDeep,
