@@ -302,16 +302,29 @@ abstract class GenerateI18nResourcesTask : DefaultTask() {
             appendLine()
             appendLine("fun $apiName(source: String): String = $apiName(source, *emptyArray<Any?>())")
             appendLine()
-            appendLine("fun $apiName(source: String, vararg args: Any?): String = when (source) {")
-            entries.forEach { entry ->
-                val args = entry.placeholders.indices.joinToString(separator = "") { index ->
-                    ",\n        args.getOrNull($index) ?: \"{}\""
-                }
-                appendLine("    \"${escapeKotlin(entry.call.source)}\" -> appString(Res.string.${entry.key}$args)")
+            // A single generated switch can exceed the JVM's 64 KiB method limit.
+            // generate() sorts by source before chunking, including on non-English hosts.
+            val chunks = entries.chunked(256)
+            appendLine("fun $apiName(source: String, vararg args: Any?): String = when {")
+            chunks.forEachIndexed { index, chunk ->
+                val upper = escapeKotlin(chunk.last().call.source)
+                appendLine("    source <= \"$upper\" -> translate$index(source, args)")
             }
             appendLine("    else -> formatI18nFallback(source, args)")
             appendLine("}")
             appendLine()
+            chunks.forEachIndexed { index, chunk ->
+                appendLine("private fun translate$index(source: String, args: Array<out Any?>): String = when (source) {")
+                chunk.forEach { entry ->
+                    val args = entry.placeholders.indices.joinToString(separator = "") { position ->
+                        ",\n        args.getOrNull($position) ?: \"{}\""
+                    }
+                    appendLine("    \"${escapeKotlin(entry.call.source)}\" -> appString(Res.string.${entry.key}$args)")
+                }
+                appendLine("    else -> formatI18nFallback(source, args)")
+                appendLine("}")
+                appendLine()
+            }
             appendLine("private val I18nPlaceholderRegex = Regex(\"\\\\{\\\\}\")")
             appendLine()
             appendLine("private fun formatI18nFallback(source: String, args: Array<out Any?>): String {")
