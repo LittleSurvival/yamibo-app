@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.favorite.WebsiteFavoriteDialog
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.websiteFavoriteLink
 
 @Composable
 fun WebViewTopBar(
@@ -31,7 +33,12 @@ fun WebViewTopBar(
     useBackIcon: Boolean = false,
 ) {
     val colors = YamiboTheme.colors
-    var showMenu by remember { mutableStateOf(false) }
+    var showMenu by remember(url) { mutableStateOf(false) }
+    var favoriteOpen by remember(url) { mutableStateOf(false) }
+    val favorite = remember(url, showNavigation) { if (showNavigation) websiteFavoriteLink(url) else null }
+    if (favoriteOpen && favorite != null) {
+        WebsiteFavoriteDialog(favorite.target, favorite.spaceUserId, title = title, onDismiss = { favoriteOpen = false })
+    }
 
     Box(
         modifier = Modifier
@@ -125,6 +132,15 @@ fun WebViewTopBar(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false }
                             ) {
+                                if (favorite != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(i18n("網站收藏"), color = colors.textStrong) },
+                                        onClick = {
+                                            showMenu = false
+                                            favoriteOpen = true
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(i18n("重新整理"), fontWeight = FontWeight.Bold) },
                                     onClick = {

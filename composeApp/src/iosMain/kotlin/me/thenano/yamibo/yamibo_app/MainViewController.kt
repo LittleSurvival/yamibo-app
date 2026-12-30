@@ -239,7 +239,7 @@ fun MainViewController() = ComposeUIViewController {
     }
     val backgroundAccessRepository = remember { IOSBackgroundAccessRepository() }
     val inAppLinkNavigationRepository = remember {
-        DefaultInAppLinkNavigationRepository(threadRepository) { fid ->
+        DefaultInAppLinkNavigationRepository(threadRepository, userStore::currentUid) { fid ->
             appSettingsRepository.forumReadingMode(fid).getValue()
         }
     }
