@@ -12,13 +12,10 @@ import io.github.littlesurvival.dto.payload.FavoritePayload
 import io.github.littlesurvival.dto.payload.SearchPayload
 import io.github.littlesurvival.dto.query.AddFavoriteQuery
 import io.github.littlesurvival.dto.query.DeleteFavoriteTargetQuery
-import io.github.littlesurvival.dto.query.ForumFilter
-import io.github.littlesurvival.dto.query.ForumOrder
 import io.github.littlesurvival.dto.query.ForumQuery
 import io.github.littlesurvival.dto.query.SearchQuery
 import io.github.littlesurvival.dto.response.FavoriteResponse
 import io.github.littlesurvival.dto.value.FormHash
-import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +27,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
@@ -67,25 +67,26 @@ class ForumRepositoryImpl(
         )
     }
 
-    override suspend fun fetchForum(
-        fid: ForumId,
-        page: Int,
-        filterType: ForumFilterTypeId?,
-        orderType: ForumOrder?,
-    ): YamiboResult<ForumPage> {
+    private val revisions = MutableStateFlow<Map<ForumId, Long>>(emptyMap())
+    override val forumRevisions = revisions.asStateFlow()
+
+    override fun invalidateForum(fid: ForumId) {
+        forumCache.invalidate(fid)
+        revisions.update { it + (fid to ((it[fid] ?: 0) + 1)) }
+    }
+
+    override suspend fun fetchForum(query: ForumQuery): YamiboResult<ForumPage> {
+        val fid = query.forumId
+        val revision = forumRevisions.value[fid]
         val session = cookieStore.load().orEmpty()
         yamiboClient.setNativeCookies(session)
-        if (fid.value <= 0 || page < 1) return invalidRequest()
-        val filter = when {
-            filterType != null -> ForumFilter.Type
-            orderType != null -> ForumFilter.Order
-            else -> null
-        }
-        val result = yamiboClient.forum.forumdisplay.get(ForumQuery(fid, page, filter, orderType, filterType))
+        val result = yamiboClient.forum.forumdisplay.get(query)
         if (readerAccessScope(session) != readerAccessScope(cookieStore.load().orEmpty())) return loginRequired()
-        if (result !is YamiboResult.Success) return result
-        val actualPage = result.value.pagination.page
-        return forumCache.store(forumCache.key(fid, actualPage, filterType, orderType), fid, session, result)
+        if (result !is YamiboResult.Success || revision != forumRevisions.value[fid]) return result
+        val actual = query.copy(page = result.value.pagination.page.coerceAtLeast(1))
+        val stored = forumCache.store(forumCache.key(actual), fid, session, result)
+        if (revision != forumRevisions.value[fid]) forumCache.invalidate(fid)
+        return stored
     }
 
     override suspend fun fetchSearch(
@@ -137,13 +138,8 @@ class ForumRepositoryImpl(
 
     override fun getCachedHomePage(): HomePage? = homeLoader.cached()
 
-    override fun getCachedForumPage(
-        fid: ForumId,
-        page: Int,
-        filterType: ForumFilterTypeId?,
-        orderType: ForumOrder?,
-    ): ForumPage? =
-        forumCache.get(forumCache.key(fid, page, filterType, orderType), fid, cookieStore.load().orEmpty())
+    override fun getCachedForumPage(query: ForumQuery): ForumPage? =
+        forumCache.get(forumCache.key(query), query.forumId, cookieStore.load().orEmpty())
 }
 
 // Ktor Android closes a partially read response synchronously on the cancelling thread.

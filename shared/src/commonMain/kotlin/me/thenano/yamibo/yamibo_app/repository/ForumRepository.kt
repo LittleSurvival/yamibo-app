@@ -4,11 +4,10 @@ import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.page.ForumPage
 import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.query.ForumOrder
+import io.github.littlesurvival.dto.query.ForumQuery
 import io.github.littlesurvival.dto.response.FavoriteResponse
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
-import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.flow.StateFlow
@@ -19,12 +18,9 @@ interface ForumRepository {
     val favoriteForums: StateFlow<Map<ForumId, FavoriteId?>>
 
     suspend fun fetchHomePage(): YamiboResult<HomePage>
-    suspend fun fetchForum(
-        fid: ForumId,
-        page: Int = 1,
-        filterType: ForumFilterTypeId? = null,
-        orderType: ForumOrder? = null,
-    ): YamiboResult<ForumPage>
+    val forumRevisions: StateFlow<Map<ForumId, Long>>
+    fun invalidateForum(fid: ForumId)
+    suspend fun fetchForum(query: ForumQuery): YamiboResult<ForumPage>
     suspend fun fetchSearch(
         query: String,
         forumId: ForumId? = null,
@@ -40,10 +36,5 @@ interface ForumRepository {
     suspend fun removeFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<String>
 
     fun getCachedHomePage(): HomePage?
-    fun getCachedForumPage(
-        fid: ForumId,
-        page: Int = 1,
-        filterType: ForumFilterTypeId? = null,
-        orderType: ForumOrder? = null,
-    ): ForumPage?
+    fun getCachedForumPage(query: ForumQuery): ForumPage?
 }

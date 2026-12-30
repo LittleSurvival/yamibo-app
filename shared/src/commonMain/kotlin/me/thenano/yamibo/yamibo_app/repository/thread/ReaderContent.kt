@@ -3,6 +3,7 @@ package me.thenano.yamibo.yamibo_app.repository.thread
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.TextNode
+import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.Attachment
 import io.github.littlesurvival.dto.model.ContentState
@@ -12,12 +13,15 @@ import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.model.RateBlock
 import io.github.littlesurvival.dto.model.TimeInfo
 import io.github.littlesurvival.dto.page.ThreadPage
+import io.github.littlesurvival.dto.query.ForumImageType
+import io.github.littlesurvival.dto.query.ThreadOrder
+import io.github.littlesurvival.dto.query.ThreadQuery
 import io.github.littlesurvival.dto.response.RateCredit
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
 import kotlin.math.abs
 import kotlin.time.Instant
+import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
 
 fun String.readerText(): String =
     if ('<' in this || '&' in this) Ksoup.parseBodyFragment(this).body().text().trim() else trim()
@@ -47,11 +51,23 @@ internal fun invalidReaderPage() = YamiboResult.Failure("[THREAD_INVALID_CONTENT
 
 /** Keep the SDK page and its server order. Only prepare the display HTML, text and allowed actions. */
 internal fun ThreadPage.readerPage(
-    tid: ThreadId, author: UserId?, reverse: Boolean, voted: Boolean,
+    tid: ThreadId, author: UserId?, reverse: Boolean, voted: Boolean, client: YamiboClient, query: ThreadQuery? = null,
 ): YamiboResult<ThreadPage> {
-    if (!isValidThreadPage(tid, authorId = author) || pagination.authorId != author ||
-        pagination.orderType != (if (reverse) 1 else 0)
-    ) return invalidReaderPage()
+    val single = query?.postId
+    val correctOrder = when (query?.orderType) {
+        ThreadOrder.Inherit -> pagination.orderType in 0..2
+        ThreadOrder.NativeAscending -> pagination.orderType == 0 || pagination.orderType == 2
+        ThreadOrder.Ascending -> pagination.orderType == 0
+        ThreadOrder.Descending -> pagination.orderType == 1
+        null -> pagination.orderType == (if (reverse) 1 else 0)
+    }
+    if (!correctOrder || pagination.authorId != author) return invalidReaderPage()
+    if (single != null) {
+        if (thread.tid != tid || thread.fid != forum.fid || !pagination.isSinglePost ||
+            pagination.postId != single || posts.singleOrNull()?.pid != single ||
+            posts.first().tid != tid || (author != null && posts.first().author.uid != author)
+        ) return invalidReaderPage()
+    } else if (!isValidThreadPage(tid, page = query?.page, authorId = author)) return invalidReaderPage()
 
     val poll = readerPoll()
     val canReply = viewer.isLoggedIn && permissions.canReplyThread
@@ -65,9 +81,13 @@ internal fun ThreadPage.readerPage(
             val document = Ksoup.parseBodyFragment(post.contentHtml.replace("\r", ""))
             document.outputSettings().prettyPrint(false)
             val body = document.body()
+            val protectedPrefix = ProtectedReaderPosts.imagePrefix(post)
+            val files = if (!readable) emptyList() else post.attachments.map { file ->
+                if (protectedPrefix != null) file else file.withReaderUrls(client)
+            }
             if (readable) {
                 // Resolve IDs before removing hidden nodes so their images are never appended as unplaced files.
-                post.resolveImages(body)
+                post.resolveImages(body, protectedPrefix, files)
             } else {
                 body.select("img, video, audio, source, ul.post_attlist").remove()
                 val publicNotice = when (post.contentState) {
@@ -83,7 +103,7 @@ internal fun ThreadPage.readerPage(
                 contentHtml = body.html(),
                 tags = if (post.isFirst && post.tags.value.isEmpty()) thread.tags else post.tags,
                 comments = if (!readable) emptyList() else post.comments.filter { it.pid == post.pid && it.tid == tid },
-                attachments = if (!readable) emptyList() else post.attachments.filter { it.canDownload },
+                attachments = files.filter { it.canDownload },
                 permissions = post.permissions.copy(
                     canRate = mayInteract && post.permissions.canRate,
                     canReply = mayInteract && post.permissions.canReply && canReply,
@@ -94,11 +114,28 @@ internal fun ThreadPage.readerPage(
     ))
 }
 
+/** Preserve server-provided (including signed) sources before filling missing public URL fields. */
+private fun Attachment.withReaderUrls(client: YamiboClient): Attachment {
+    if (!canDownload || aid.value <= 0) return this
+    val missingDownload = apiDownloadUrl.isBlank() && downloadUrl.isBlank()
+    val missingSource = isImage && apiSourceUrl.isBlank() && sourceUrl.isBlank() && missingDownload
+    val missingThumbnail = isImage && apiThumbnailUrl.isBlank() && thumbnailUrl.isBlank()
+    if (!missingDownload && !missingSource && !missingThumbnail) return this
+    return copy(
+        apiDownloadUrl = if (missingDownload) client.forum.attachment.url(aid, noThumb = true) else apiDownloadUrl,
+        apiSourceUrl = if (missingSource) client.forum.image.url(aid, 0, 0) else apiSourceUrl,
+        apiThumbnailUrl = if (missingThumbnail) {
+            client.forum.image.url(aid, 300, 300, ForumImageType.FixNone, noCache = null)
+        } else apiThumbnailUrl,
+    )
+}
+
 /** Keep every inline occurrence and append unplaced images in the server's imageIds order. */
-private fun Post.resolveImages(body: Element) {
-    val byId = attachments.filter { it.isImage && it.canDownload }.associateBy { it.aid.value }
+private fun Post.resolveImages(body: Element, protectedPrefix: String?, files: List<Attachment>) {
+    fun Attachment.readerSource() = if (protectedPrefix != null) protectedPrefix + aid.value else imageSource()
+    val byId = files.filter { it.isImage && it.canDownload }.associateBy { it.aid.value }
     val bySource = buildMap {
-        for (file in attachments) if (file.isImage) {
+        for (file in files) if (file.isImage) {
             for (url in listOf(file.apiSourceUrl, file.sourceUrl, file.thumbnailUrl, file.apiThumbnailUrl, file.apiDownloadUrl, file.downloadUrl)) {
                 if (url.isNotBlank()) put(normalizeDownloadImageUrl(url), file.aid.value)
             }
@@ -106,13 +143,18 @@ private fun Post.resolveImages(body: Element) {
     }
     val inlineIds = mutableSetOf<Int>()
     for (image in body.getElementsByTag("img")) {
+        // Reader-local image addresses may only be minted here, never supplied by post HTML.
+        if (image.attr(image.readerImageAttribute()).startsWith(PROTECTED_READER_IMAGE, ignoreCase = true)) {
+            image.remove()
+            continue
+        }
         val declaredId = image.attr("aid")
         val aid = if (declaredId.isNotBlank()) declaredId.toIntOrNull() ?: 0 else
             image.attr("id").takeIf { it.startsWith("aimg_") }?.substringAfter('_')?.substringBefore('_')?.toIntOrNull()
                 ?: bySource[normalizeDownloadImageUrl(image.attr(image.readerImageAttribute()))]
                 ?: continue
         val file = byId[aid]
-        val url = file?.imageSource()
+        val url = file?.readerSource()
         if (url == null) {
             image.remove()
             continue
@@ -125,7 +167,7 @@ private fun Post.resolveImages(body: Element) {
     for (id in unplaced) {
         if (!inlineIds.add(id)) continue
         val file = byId[id] ?: continue
-        val url = file.imageSource() ?: continue
+        val url = file.readerSource() ?: continue
         body.appendElement("img").attr("src", url).attr("alt", file.filename)
     }
 }

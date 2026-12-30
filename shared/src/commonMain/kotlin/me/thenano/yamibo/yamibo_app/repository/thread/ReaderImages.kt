@@ -44,13 +44,14 @@ suspend fun ThreadRepository.fetchChapterImages(
     beforePage: suspend () -> Unit = {},
     onPage: suspend (List<ComicImage>) -> Unit = {},
     fetchPostPage: (suspend (Int) -> YamiboResult<ThreadPage>)? = null,
+    reverse: Boolean = false,
 ): YamiboResult<List<ComicImage>> = withContext(Dispatchers.Default) {
     val images = mutableListOf<ComicImage>()
     var number = 1
     var expected: Int? = null
     while (true) {
         beforePage()
-        val result = fetchComicPages(tid, number)
+        val result = fetchComicPages(tid, number, reverse)
         if (number == 1 && result is YamiboResult.ApiFailure && result.code == "comic_thread_unsupported") {
             // Ordinary threads may also be in a tag. Permission, payment and visibility failures are final.
             val seen = mutableSetOf<PostId>()
@@ -78,14 +79,19 @@ suspend fun ThreadRepository.fetchChapterImages(
             is YamiboResult.WafChallenge -> return@withContext result
         }
         val nav = page.pagination
-        if (page.tid != tid || nav.page != number || nav.totalItems < 0 ||
+        if (page.tid != tid || page.orderType != (if (reverse) 1 else 0) ||
+            nav.page != number || nav.totalItems < 0 || nav.pageSize <= 0 ||
+            nav.totalItems > 0 && nav.totalPages != (nav.totalItems - 1) / nav.pageSize + 1 ||
+            page.images.size != minOf(nav.pageSize, nav.totalItems - images.size) ||
             expected != null && expected != nav.totalItems
         ) return@withContext invalidReaderPage()
         expected = nav.totalItems
         val batch = ArrayList<ComicImage>(page.images.size)
         for (image in page.images) {
             val url = visibleReaderImageSource(image.url)
-            if (image.number != images.size + batch.size + 1 || url == null ||
+            val offset = images.size + batch.size
+            val expectedNumber = if (reverse) nav.totalItems - offset else offset + 1
+            if (image.number != expectedNumber || url == null ||
                 !(url.startsWith("https://") || url.startsWith("http://"))
             ) return@withContext invalidReaderPage()
             batch.add(if (image.url == url) image else image.copy(url = url))
@@ -99,6 +105,8 @@ suspend fun ThreadRepository.fetchChapterImages(
         if (page.images.isEmpty() || images.size >= nav.totalItems) return@withContext invalidReaderPage()
         number++
     }
+    // The end of the previous chapter arrives first. Keep history and offline positions in book order.
+    if (reverse && expected != null) images.reverse()
     YamiboResult.Success(images)
 }
 

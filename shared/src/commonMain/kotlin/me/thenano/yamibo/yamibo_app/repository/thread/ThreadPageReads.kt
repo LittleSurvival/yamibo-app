@@ -99,6 +99,7 @@ internal class ThreadPageReads(factory: DiskCacheFactory, private val cookies: C
             author?.value?.toLong() ?: 0L, pid.value.toLong()).executeAsOneOrNull()?.toInt()
 
     private fun store(tid: ThreadId, author: UserId?, page: Int, scope: String, value: ThreadPage) {
+        if (ProtectedReaderPosts.contains(value)) return
         val thread = tid.value.toLong()
         val authorScope = author?.value?.toLong() ?: 0L
         val pageNumber = page.toLong()

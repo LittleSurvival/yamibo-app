@@ -11,6 +11,8 @@ import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import kotlin.concurrent.Volatile
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,7 @@ import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.TagRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
+import me.thenano.yamibo.yamibo_app.repository.thread.ProtectedReaderPosts
 import me.thenano.yamibo.yamibo_app.repository.thread.fetchChapterImages
 import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.isReadable
@@ -57,8 +60,6 @@ import okio.Path
 import okio.buffer
 import okio.use
 import okio.utf8Size
-import kotlin.concurrent.Volatile
-import kotlin.uuid.Uuid
 
 class DownloadRepositoryImpl(
     threadRepository: ThreadRepository,
@@ -649,6 +650,9 @@ class DownloadRepositoryImpl(
             val result = sources.threads.fetchThread(ThreadId(key.tid), key.authorId?.let(::UserId), page = key.page)
             if (result is YamiboResult.Success) {
                 quota.charge(result.value.posts.sumOf { it.contentHtml.utf8Size() })
+                if (ProtectedReaderPosts.contains(result.value)) {
+                    return@read YamiboResult.Failure(i18n("此頁含密碼保護內容，無法離線儲存。"))
+                }
             }
             result
         }.also { activeOwner() }
