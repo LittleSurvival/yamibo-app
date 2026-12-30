@@ -313,29 +313,3 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
 fun InAppLinkTarget.canOpenInApp(): Boolean {
     return this !is InAppLinkTarget.WebOnlyTarget && this !is InAppLinkTarget.UnsupportedTarget
 }
-
-fun looksLikeSupportedYamiboInAppLink(rawUrl: String): Boolean {
-    val url = rawUrl.trim().replace("&amp;", "&")
-    val lower = url.lowercase()
-    val path = lower
-        .removePrefix("http://bbs.yamibo.com/")
-        .removePrefix("https://bbs.yamibo.com/")
-        .removePrefix("http://yamibo.com/")
-        .removePrefix("https://yamibo.com/")
-    val yamibo = lower.startsWith("http://bbs.yamibo.com/") ||
-        lower.startsWith("https://bbs.yamibo.com/") ||
-        lower.startsWith("http://yamibo.com/") ||
-        lower.startsWith("https://yamibo.com/") ||
-        !lower.startsWith("http")
-    return yamibo && (path.contains("mod=forumdisplay") ||
-        path.startsWith("forum-") ||
-        path.contains("mod=viewthread") ||
-        path.contains("mod=post") ||
-        path.startsWith("thread-") ||
-        path.contains("goto=findpost") ||
-        path.contains("mod=space") ||
-        path.startsWith("space-uid-") ||
-        path.contains("do=blog") ||
-        path.startsWith("blog-") ||
-        (path.contains("misc.php") && path.contains("mod=tag")))
-}

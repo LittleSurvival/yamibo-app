@@ -1,9 +1,9 @@
 package me.thenano.yamibo.yamibo_app.repository.servernotice
 
 import io.github.littlesurvival.core.YamiboResult
-import io.ktor.http.Url
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ServerNoticeRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.yamiboLink
 
 internal val YamiboResult.ApiFailure.isLoginRequired: Boolean
     get() = statusCode == 401 || code == "login_required"
@@ -18,10 +18,7 @@ internal fun invalidRequest() = YamiboResult.Failure(i18n("請求參數無效"))
 /** Recognizes yamibo-api's HTTP envelope, never arbitrary response body text. */
 fun isForum524Failure(message: String): Boolean {
     val match = HTTP_ENVELOPE.find(message) ?: return false
-    if (match.groupValues[1] != "524") return false
-    val url = runCatching { Url(match.groupValues[2]) }.getOrNull() ?: return false
-    return url.protocol.name == "https" && url.host.equals("bbs.yamibo.com", ignoreCase = true) &&
-        url.port == 443 && url.user == null && url.password == null
+    return match.groupValues[1] == "524" && yamiboLink(match.groupValues[2]) != null
 }
 
 private val HTTP_ENVELOPE = Regex(

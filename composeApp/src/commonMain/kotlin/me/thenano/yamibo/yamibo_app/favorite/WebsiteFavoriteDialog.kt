@@ -35,6 +35,7 @@ import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.input.YamiboTextField
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 
@@ -229,7 +230,7 @@ internal fun ShelfCardEditor(
     var locations by remember(item) { mutableStateOf(placement.containerIds.toSet()) }
     val validTitle = title.isNotBlank() && title.encodeToByteArray().size <= 512
     val validCover = cover.isEmpty() || cover.encodeToByteArray().size <= 2048 &&
-        cover.none(Char::isWhitespace) && (cover.startsWith("https://") || cover.startsWith("http://")) &&
+        cover.none(Char::isWhitespace) && cover.hasHttpScheme() &&
         runCatching { Url(cover).let { it.host.isNotEmpty() && it.user == null && it.password == null } }.getOrDefault(false)
     val forum = fid.toIntOrNull()?.takeIf { it > 0 }?.let(::ForumId)
     val validForum = fid.isEmpty() || forum != null

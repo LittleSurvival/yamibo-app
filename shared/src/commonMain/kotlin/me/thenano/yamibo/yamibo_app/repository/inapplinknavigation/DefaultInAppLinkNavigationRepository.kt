@@ -32,40 +32,66 @@ class DefaultInAppLinkNavigationRepository(
     ): InAppLinkResolveResult {
         onProgress(i18n("解析連結"))
         val normalized = normalizeYamiboUrl(url)
-        if (!isYamiboUrl(normalized)) {
-            return InAppLinkResolveResult.Resolved(InAppLinkTarget.WebOnlyTarget(normalized))
-        }
-
-        val link = runCatching { Url(normalized) }.getOrNull() ?: return unsupported(normalized, "invalid URL")
+        val link = yamiboLink(normalized)
+            ?: return InAppLinkResolveResult.Resolved(InAppLinkTarget.WebOnlyTarget(normalized))
         resolveSdkLink(link, currentUid())?.let { return InAppLinkResolveResult.Resolved(it) }
-        val pathAndQuery = stripYamiboHost(normalized)
-        return when {
-            isFindPostUrl(pathAndQuery) -> resolveFindPost(pathAndQuery, normalized, context, onProgress)
-            isForumUrl(pathAndQuery) -> resolveForum(pathAndQuery, normalized)
-            isThreadUrl(pathAndQuery) -> resolveThread(pathAndQuery, normalized, context, onProgress)
-            isUserSpaceUrl(pathAndQuery) -> resolveUserSpace(pathAndQuery, normalized)
-            isBlogUrl(pathAndQuery) -> resolveBlog(pathAndQuery, normalized)
-            else -> InAppLinkResolveResult.Resolved(InAppLinkTarget.WebOnlyTarget(normalized))
+        val action = link.linkAction()
+        val params = link.parameters
+        val pid = params.id("pid") ?: link.fragment.takeIf { it.startsWith("pid") }
+            ?.removePrefix("pid")?.toIntOrNull()?.takeIf { it > 0 }
+        if (action == "findpost" || (action == "viewthread" && pid != null)) {
+            if (pid == null) return unsupported(normalized, "missing pid")
+            return resolveFindPost(link, PostId(pid), context, onProgress)
         }
+        val target = when (action) {
+            "forumdisplay" -> {
+                val slug = forumPath.matchEntire(link.encodedPath)
+                val fid = params.id("fid") ?: slug?.groupValues?.get(1)?.toIntOrNull()
+                    ?: return unsupported(normalized, "missing fid")
+                val forum = ForumId(fid)
+                val page = params.id("page") ?: slug?.groupValues?.get(2)?.toIntOrNull()
+                InAppLinkTarget.ForumTarget(forum, YamiboForum.toForumName(forum), page)
+            }
+            "viewthread" -> {
+                val tid = link.threadId() ?: return unsupported(normalized, "missing tid")
+                val current = context.takeIf { it.currentTid == tid }
+                InAppLinkTarget.ForumThreadTarget(
+                    tid, current?.currentTitle ?: "Thread ${tid.value}",
+                    current?.currentFid ?: params.id("fid")?.let(::ForumId),
+                    current?.currentAuthorId, link.threadPage(),
+                )
+            }
+            "space" -> {
+                val uid = params.id("uid") ?: spacePath.matchEntire(link.encodedPath)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: return unsupported(normalized, "missing uid")
+                InAppLinkTarget.UserSpaceTarget(UserId(uid))
+            }
+            "blog" -> {
+                val slug = blogPath.matchEntire(link.encodedPath)
+                val blogId = params.id("id") ?: params.id("blogid") ?: slug?.groupValues?.get(2)?.toIntOrNull()
+                    ?: return unsupported(normalized, "missing blog id")
+                val uid = params.id("uid") ?: slug?.groupValues?.get(1)?.toIntOrNull()
+                InAppLinkTarget.BlogReaderTarget(BlogId(blogId), uid?.let(::UserId))
+            }
+            else -> InAppLinkTarget.WebOnlyTarget(normalized)
+        }
+        return InAppLinkResolveResult.Resolved(target)
     }
 
     private suspend fun resolveFindPost(
-        pathAndQuery: String,
-        fullUrl: String,
+        link: Url,
+        pid: PostId,
         context: InAppLinkContext,
         onProgress: (String) -> Unit,
     ): InAppLinkResolveResult {
         onProgress(i18n("讀取 findpost 定位頁"))
-        val requested = (extractInt(pathAndQuery, "ptid", "tid") ?: extractThreadId(pathAndQuery))
-            ?.takeIf { it > 0 }?.let(::ThreadId)
-        val pid = extractPostId(pathAndQuery)?.takeIf { it.value > 0 }
-            ?: return unsupported(fullUrl, "missing pid")
-        val author = extractInt(pathAndQuery, "authorid")?.takeIf { it > 0 }?.let(::UserId)
-        val reverse = extractInt(pathAndQuery, "ordertype") == 1
+        val requested = (link.parameters.id("ptid") ?: link.parameters.id("tid"))?.let(::ThreadId) ?: link.threadId()
+        val author = link.parameters.id("authorid")?.let(::UserId)
+        val reverse = link.parameters["ordertype"] == "1"
         val result = threadRepository.fetchFindPost(FindPostQuery(pid, requested, author, reverse))
         val fullPage = when (result) {
             is YamiboResult.Success -> result.value
-            else -> return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), result.message())
+            else -> return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(link.toString()), result.message())
         }
         val tid = fullPage.thread.tid
         val targetContext = context.takeIf { it.currentTid == tid }
@@ -98,7 +124,7 @@ class DefaultInAppLinkNavigationRepository(
 
         onProgress(i18n("取得小說作者資訊"))
         val authorId = fullPage.thread.author.uid.takeIf { it.value > 0 } ?: targetContext?.currentAuthorId
-            ?: return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(fullUrl), "missing author id")
+            ?: return InAppLinkResolveResult.Failed(InAppLinkTarget.WebOnlyTarget(link.toString()), "missing author id")
         val targetPost = fullPage.posts.firstOrNull { it.pid == pid }
             ?: return InAppLinkResolveResult.Failed(
                 InAppLinkTarget.NovelDetailTarget(tid, title, authorId, i18n("無法精準定位，已開啟小說頁")),
@@ -256,55 +282,6 @@ class DefaultInAppLinkNavigationRepository(
         )
     }
 
-    private suspend fun resolveThread(
-        pathAndQuery: String,
-        fullUrl: String,
-        context: InAppLinkContext,
-        onProgress: (String) -> Unit,
-    ): InAppLinkResolveResult {
-        val tid = extractThreadId(pathAndQuery)?.let(::ThreadId)
-            ?: return unsupported(fullUrl, "missing tid")
-        val pid = extractPostId(pathAndQuery)
-        if (pid != null) {
-            return resolveFindPost(pathAndQuery, fullUrl, context, onProgress)
-        }
-
-        val page = extractInt(pathAndQuery, "page") ?: extractDashPage(pathAndQuery) ?: 1
-        val targetContext = context.takeIf { it.currentTid == tid }
-        return InAppLinkResolveResult.Resolved(
-            InAppLinkTarget.ForumThreadTarget(
-                tid, targetContext?.currentTitle ?: "Thread ${tid.value}",
-                targetContext?.currentFid ?: threadLinkForumId(pathAndQuery), targetContext?.currentAuthorId, page,
-            ),
-        )
-    }
-
-    private fun resolveForum(pathAndQuery: String, fullUrl: String): InAppLinkResolveResult {
-        val fid = extractForumId(pathAndQuery)?.let(::ForumId)
-            ?: return unsupported(fullUrl, "missing fid")
-        return InAppLinkResolveResult.Resolved(
-            InAppLinkTarget.ForumTarget(fid, YamiboForum.toForumName(fid), extractInt(pathAndQuery, "page") ?: extractDashPage(pathAndQuery)),
-        )
-    }
-
-    private fun resolveUserSpace(pathAndQuery: String, fullUrl: String): InAppLinkResolveResult {
-        val uid = extractInt(pathAndQuery, "uid")
-            ?: Regex("""space-uid-(\d+)""").find(pathAndQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            ?: return unsupported(fullUrl, "missing uid")
-        return InAppLinkResolveResult.Resolved(InAppLinkTarget.UserSpaceTarget(UserId(uid)))
-    }
-
-    private fun resolveBlog(pathAndQuery: String, fullUrl: String): InAppLinkResolveResult {
-        val blogId = extractInt(pathAndQuery, "id", "blogid")
-            ?: Regex("""blog-(\d+)-(\d+)""").find(pathAndQuery)?.groupValues?.getOrNull(2)?.toIntOrNull()
-            ?: return unsupported(fullUrl, "missing blog id")
-        val userId = extractInt(pathAndQuery, "uid")
-            ?: Regex("""blog-(\d+)-(\d+)""").find(pathAndQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        return InAppLinkResolveResult.Resolved(
-            InAppLinkTarget.BlogReaderTarget(BlogId(blogId), userId?.let(::UserId)),
-        )
-    }
-
     private fun unsupported(url: String, reason: String): InAppLinkResolveResult {
         return InAppLinkResolveResult.Failed(InAppLinkTarget.UnsupportedTarget(url), reason)
     }
@@ -314,42 +291,9 @@ class DefaultInAppLinkNavigationRepository(
         const val AUTHOR_FORWARD_VERIFY_RADIUS = 2
         const val COMMENT_BACK_SCAN_LIMIT = 2
 
-        fun stripYamiboHost(url: String): String {
-            return url
-                .removePrefix("https://bbs.yamibo.com/")
-                .removePrefix("http://bbs.yamibo.com/")
-                .removePrefix("https://yamibo.com/")
-                .removePrefix("http://yamibo.com/")
-        }
-
-        fun isFindPostUrl(path: String): Boolean = path.contains("goto=findpost") || path.contains("findpost")
-        fun isForumUrl(path: String): Boolean = path.contains("mod=forumdisplay") || path.startsWith("forum-")
-        fun isThreadUrl(path: String): Boolean = path.contains("mod=viewthread") || path.startsWith("thread-")
-        fun isUserSpaceUrl(path: String): Boolean = path.startsWith("space-uid-") ||
-            (Regex("""[?&]mod=space(?:&|$)""").containsMatchIn(path) && !path.contains("do=blog"))
-        fun isBlogUrl(path: String): Boolean = path.contains("do=blog") || path.startsWith("blog-")
-
-        fun extractInt(text: String, vararg names: String): Int? {
-            names.forEach { name ->
-                Regex("""(?:[?&]|^)$name=(\d+)""").find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
-            }
-            return null
-        }
-
-        fun extractPostId(path: String): PostId? =
-            (extractInt(path, "pid") ?: Regex("""#pid(\d+)$""").find(path)?.groupValues?.get(1)?.toIntOrNull())?.let(::PostId)
-
-        fun extractForumId(path: String): Int? {
-            return extractInt(path, "fid") ?: Regex("""forum-(\d+)""").find(path)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        }
-
-        fun extractThreadId(path: String): Int? {
-            return extractInt(path, "tid", "ptid") ?: Regex("""thread-(\d+)""").find(path)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        }
-
-        fun extractDashPage(path: String): Int? {
-            return Regex("""(?:forum|thread)-\d+-(\d+)""").find(path)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        }
+        val forumPath = Regex("""/forum-(\d+)(?:-(\d+))?(?:-\d+)*\.html""")
+        val spacePath = Regex("""/space-uid-(\d+)\.html""")
+        val blogPath = Regex("""/blog-(\d+)-(\d+)\.html""")
 
         fun ThreadPage.pidRange(): IntRange? {
             val values = posts.filterNot { it.isPinned || it.isFirst }.map { it.pid.value }
@@ -367,11 +311,4 @@ class DefaultInAppLinkNavigationRepository(
             return page.posts.take(targetIndex).lastOrNull { it.author.uid == authorId }
         }
     }
-}
-
-internal fun isYamiboUrl(url: String): Boolean {
-    return url.startsWith("https://bbs.yamibo.com/") ||
-        url.startsWith("http://bbs.yamibo.com/") ||
-        url.startsWith("https://yamibo.com/") ||
-        url.startsWith("http://yamibo.com/")
 }

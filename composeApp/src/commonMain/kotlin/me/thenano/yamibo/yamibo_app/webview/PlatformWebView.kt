@@ -19,6 +19,7 @@ import me.thenano.yamibo.yamibo_app.profile.LoadingOverlay
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.Navigatable
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 
 /** Platform-specific WebView content implementation */
 @Composable
@@ -145,7 +146,7 @@ internal fun PlatformWebViewScreen(
 }
 
 class IPlatformWebView(
-    private val link: String = "https://bbs.yamibo.com/",
+    private val link: String = YAMIBO_SITE,
     private val title: String = "WebView",
     private val showNavigation: Boolean = true,
     private val useBackIcon: Boolean = false,

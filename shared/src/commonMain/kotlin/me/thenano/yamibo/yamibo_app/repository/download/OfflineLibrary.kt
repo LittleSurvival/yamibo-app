@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.CancellationException
@@ -663,7 +664,7 @@ internal class OfflineLibrary(
                     is ThreadPageDownloadKey -> snapshot.threadImageUrls().toList()
                     else -> snapshot.readerImageUrls(otherKey.pageKey.authorId?.let(::UserId)).toList()
                 }
-                val urls = order.distinct().filter { it.startsWith("https://") || it.startsWith("http://") }
+                val urls = order.distinct().filter(String::hasHttpScheme)
                 val assets = urls.mapNotNull(available::get)
                 val missing = urls.size - assets.size
                 check(missing == 0 || other.item.missingImageCount > 0) { "更新缺少圖片，已保留完整下載" }

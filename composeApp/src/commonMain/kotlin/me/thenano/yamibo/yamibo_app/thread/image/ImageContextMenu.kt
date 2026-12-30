@@ -40,6 +40,7 @@ import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalThreadRepository
 import me.thenano.yamibo.yamibo_app.components.input.rememberDocumentExport
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.repository.thread.PROTECTED_READER_IMAGE
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -147,7 +148,6 @@ private fun ContextMenuContainer(
     var actionInProgress by remember(imageUrl) { mutableStateOf(false) }
     
     val cookie = if (imageUrl.startsWith(PROTECTED_READER_IMAGE)) "" else authRepo.cookieStore.load().orEmpty()
-    val referer = "https://bbs.yamibo.com/"
 
     fun handleResult(result: ImageActionResult) {
         val message = result.errorMessage ?: result.successMessage ?: return
@@ -180,21 +180,21 @@ private fun ContextMenuContainer(
             icon = YamiboIcons.Copy,
             label = i18n("複製"),
             onClick = {
-                runAction { copyImageToClipboard(context, imageUrl, cookie, referer) }
+                runAction { copyImageToClipboard(context, imageUrl, cookie, YAMIBO_SITE) }
             },
         )
         ContextMenuItem(
             icon = YamiboIcons.Share,
             label = i18n("分享"),
             onClick = {
-                runAction { shareImageToApp(context, imageUrl, cookie, referer) }
+                runAction { shareImageToApp(context, imageUrl, cookie, YAMIBO_SITE) }
             },
         )
         ContextMenuItem(
             icon = YamiboIcons.Save,
             label = i18n("儲存"),
             onClick = {
-                runAction { saveImageToGallery(context, imageUrl, cookie, referer) }
+                runAction { saveImageToGallery(context, imageUrl, cookie, YAMIBO_SITE) }
             },
         )
         if (onSetAsCover != null) {

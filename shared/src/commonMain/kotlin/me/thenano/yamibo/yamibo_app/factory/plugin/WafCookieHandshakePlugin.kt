@@ -7,12 +7,11 @@ import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.http.Cookie
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
-import io.ktor.http.URLProtocol
 import io.ktor.http.parseClientCookiesHeader
 import io.ktor.http.parseServerSetCookieHeader
 import io.ktor.http.renderCookieHeader
-import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import io.ktor.util.AttributeKey
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.isYamiboOrigin
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
 
 private const val WAF_COOKIE_NAME = "abymg_id"
@@ -41,16 +40,12 @@ internal class WafCookieHandshakeConfig {
  */
 internal val WafCookieHandshakePlugin = createClientPlugin("WafCookieHandshake", ::WafCookieHandshakeConfig) {
     val storage = WafCookieStorage()
-    val yamiboOrigin = Url(YAMIBO_SITE)
     val platformCookieHeader = pluginConfig.platformCookieHeader
     val userAgent = pluginConfig.userAgent
     val platform = pluginConfig.platform
 
-    fun isForumUrl(url: Url): Boolean = url.protocol == URLProtocol.HTTPS &&
-        url.host == yamiboOrigin.host && url.port == yamiboOrigin.port
-
     onRequest { request, _ ->
-        if (isForumUrl(request.url.build())) request.attributes.put(forumCookieRequest, true)
+        if (request.url.build().isYamiboOrigin()) request.attributes.put(forumCookieRequest, true)
     }
 
     on(SendingRequest) { request, _ ->
@@ -58,7 +53,7 @@ internal val WafCookieHandshakePlugin = createClientPlugin("WafCookieHandshake",
         // Re-evaluate on redirects too. Neither app header belongs on a CDN or website request.
         request.headers.remove("Yamibo-Client")
         request.headers.remove("Yamibo-Platform")
-        if (!isForumUrl(requestUrl)) {
+        if (!requestUrl.isYamiboOrigin()) {
             // Ktor's redirect plugin retains Cookie headers across authorities.
             if (request.attributes.contains(forumCookieRequest)) request.headers.remove(HttpHeaders.Cookie)
             return@on
@@ -90,7 +85,7 @@ internal val WafCookieHandshakePlugin = createClientPlugin("WafCookieHandshake",
     }
 
     onResponse { response ->
-        if (isForumUrl(response.call.request.url)) {
+        if (response.call.request.url.isYamiboOrigin()) {
             response.headers.getAll(HttpHeaders.SetCookie)
                 .orEmpty()
                 .mapNotNull { header -> runCatching { parseServerSetCookieHeader(header) }.getOrNull() }

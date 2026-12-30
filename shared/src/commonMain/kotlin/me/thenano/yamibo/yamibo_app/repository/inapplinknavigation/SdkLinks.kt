@@ -108,7 +108,7 @@ internal fun resolveSdkLink(url: Url, currentUid: Int): InAppLinkTarget? {
     return null
 }
 
-private fun Parameters.id(name: String) = this[name]?.toIntOrNull()?.takeIf { it > 0 }
+internal fun Parameters.id(name: String) = this[name]?.toIntOrNull()?.takeIf { it > 0 }
 
 private fun Parameters.editorLink(): InAppLinkTarget? {
     // The mobile site adds reppost=0 to plain replies. A real reppost is not a quote.
@@ -168,8 +168,7 @@ private fun Parameters.threadOptions(page: Int): ThreadQuery? {
 
 /** Portal article and other members' album contents still need the website. Their favorite actions do not. */
 fun websiteFavoriteLink(url: String): AddFavoriteQuery? {
-    if (!isYamiboUrl(url)) return null
-    val link = runCatching { Url(url) }.getOrNull() ?: return null
+    val link = yamiboLink(url) ?: return null
     val params = link.parameters
     return when {
         link.encodedPath == "/portal.php" && params["mod"] == "view" ->

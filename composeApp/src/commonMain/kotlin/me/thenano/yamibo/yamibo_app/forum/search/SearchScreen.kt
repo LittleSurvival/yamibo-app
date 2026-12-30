@@ -61,6 +61,7 @@ import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.ScreenId
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
 import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.thread.detail.rss.IRssSearchSubscriptionDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagBrowseScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
@@ -167,8 +168,7 @@ fun SearchScreen(fid: ForumId?, screenId: ScreenId, initialQuery: String = "") {
         state = SearchState.Loading
         currentPage = page
         searchJob = scope.launch {
-            val looksLikeUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
-            if (page == 1 && looksLikeUrl) {
+            if (page == 1 && trimmed.hasHttpScheme()) {
                 state = SearchState.Idle
                 navigator.navigate(IInAppLinkResolvingScreen(trimmed))
                 return@launch

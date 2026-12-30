@@ -31,6 +31,8 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadId
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.yamiboLink
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.thread.editor.components.EditorFields
 import me.thenano.yamibo.yamibo_app.thread.editor.components.EditorReview
@@ -103,10 +105,10 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
             title = target.title,
             initialUrl = path,
             successCondition = { url ->
-                val tid = target.tid
-                if (tid == null) url.contains("mod=forumdisplay") || url.contains("mod=viewthread")
-                else url.substringBefore('#').split('?', '&').contains("tid=${tid.value}") && url.contains("mod=viewthread") ||
-                    url.startsWith(normalizeYamiboUrl("thread-${tid.value}-"))
+                val link = yamiboLink(url)
+                val tid = link?.threadId()
+                if (target.tid == null) tid != null || link?.parameters?.get("mod") == "forumdisplay"
+                else tid == target.tid
             },
             onSuccess = {
                 if (active()) {

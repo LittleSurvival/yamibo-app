@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.repository.ContentCoverRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
+import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.ContentCover
 
@@ -94,28 +95,15 @@ class ContentCoverRepositoryImpl(
 }
 
 internal fun normalizeCoverUrl(rawUrl: String): String? {
-    val url = repairDomainPrefixedLocalCoverUri(rawUrl.trim())
-    if (url.isEmpty() || MissingThreadImage.isReaderUri(url)) return null
+    if (rawUrl.isBlank()) return null
+    val url = normalizeDownloadImageUrl(rawUrl)
+    if (MissingThreadImage.isReaderUri(url)) return null
     val lower = url.lowercase()
     if (lower.startsWith("data:") || lower.startsWith("blob:")) return null
     if (lower.contains("none.gif") || lower.contains("static/image/") ||
         lower.contains("/smiley/") || lower.contains("/face/")) return null
-    return when {
-        lower.startsWith("https://") || lower.startsWith("http://") -> url
-        lower.contains("://") -> url
-        url.startsWith("//") -> "https:$url"
-        url.startsWith("/") -> "https://bbs.yamibo.com$url"
-        else -> "https://bbs.yamibo.com/$url"
-    }
+    return url
 }
-
-private fun repairDomainPrefixedLocalCoverUri(url: String): String =
-    when {
-        url.startsWith("https://bbs.yamibo.com/yamibo-image://") -> url.removePrefix("https://bbs.yamibo.com/")
-        url.startsWith("https://bbs.yamibo.com/content://") -> url.removePrefix("https://bbs.yamibo.com/")
-        url.startsWith("https://bbs.yamibo.com/file://") -> url.removePrefix("https://bbs.yamibo.com/")
-        else -> url
-    }
 
 private fun ContentCoverRepository.TargetType.toStorageValue(): String = name
 

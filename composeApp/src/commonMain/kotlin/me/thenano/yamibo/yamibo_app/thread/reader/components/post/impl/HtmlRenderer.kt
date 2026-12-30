@@ -61,8 +61,8 @@ import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
-import me.thenano.yamibo.yamibo_app.navigation.looksLikeSupportedYamiboInAppLink
 import me.thenano.yamibo.yamibo_app.repository.FontRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.looksLikeSupportedYamiboInAppLink
 import me.thenano.yamibo.yamibo_app.repository.settings.NovelReaderSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
@@ -1029,10 +1029,8 @@ private fun HtmlBlockRenderer(
         }
 
         is HtmlBlock.Attachment -> {
-            val fullUrl = if (block.url.startsWith("http")) block.url else "https://bbs.yamibo.com/${block.url.removePrefix("/")}"
-            val iconUrl = block.iconUrl?.let {
-                if (it.startsWith("http")) it else "https://bbs.yamibo.com/${it.removePrefix("/")}"
-            }
+            val fullUrl = normalizeYamiboUrl(block.url)
+            val iconUrl = block.iconUrl?.let(::normalizeImageUrl)
             var showAttachmentMenu by remember { mutableStateOf(false) }
 
             Surface(
