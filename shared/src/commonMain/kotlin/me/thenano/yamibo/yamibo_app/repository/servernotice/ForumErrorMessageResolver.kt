@@ -28,21 +28,19 @@ private val HTTP_ENVELOPE = Regex(
     """^\[HTTP (\d{3})][^\r\n]*\r?\n[ \t]*url[ \t]*:[ \t]*(\S+)[ \t]*\r?\n[ \t]*body[ \t]*:""",
 )
 
-internal fun sdkFailureMessage(reason: String): String = when (reason) {
-    "Login changed during request" -> i18n("登入帳號已變更，請重新整理")
-    "Unexpected favorite operation or target. Refresh the list.",
-    "Unexpected friend operation result. Refresh the current relationship.",
-    "Unexpected message receipt. Refresh the conversation before sending again.",
-    "Unexpected blog comment result" -> i18n("無法確認操作結果，請先重新整理並確認目前狀態。")
-    "Unexpected forum in search result",
-    "Unexpected mailbox target",
-    "Unexpected friend list type",
-    "Unexpected friend form viewer or target",
-    "Unexpected guest friend requests",
-    "Unexpected blog target",
-    "Unexpected blog source",
-    "Unexpected hidden comment content" -> i18n("伺服器回傳的資料格式有誤，請稍後重試。")
-    "No supported forum captcha on this form" -> i18n("驗證碼載入失敗")
+internal fun sdkFailureMessage(reason: String): String = when {
+    reason == "Login changed during request" -> i18n("登入帳號已變更，請重新整理")
+    reason == "Missing, expired or superseded session cookie" -> i18n("登入狀態已失效，請重新登入")
+    reason == "No supported forum captcha on this form" || reason.startsWith("Invalid captcha ") ->
+        i18n("驗證碼載入失敗")
+    // An unconfirmed write may already have succeeded. Never advise blindly resubmitting it.
+    (reason.startsWith("Unexpected ") && ". Refresh " in reason) ||
+        reason == "Unexpected blog comment result" || reason == "Unexpected blog class deletion result" ||
+        reason == "Unexpected blog class result" || reason == "Unexpected mailbox removal result" ||
+        reason.startsWith("Avatar change not confirmed.") || reason.startsWith("Private draft not confirmed.") ->
+        i18n("無法確認操作結果，請先重新整理並確認目前狀態。")
+    reason.startsWith("Unexpected ") || reason == "Expected a binary response" ->
+        i18n("伺服器回傳的資料格式有誤，請稍後重試。")
     else -> reason
 }
 
