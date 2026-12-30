@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -17,9 +16,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.page.BlogComment
 import io.github.littlesurvival.dto.page.BlogPage
+import io.github.littlesurvival.dto.response.requiresBlogPassword
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
@@ -28,13 +29,15 @@ import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalBlogRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboPrimaryButton
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboSmallActionButton
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboStatBadge
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboLoadingContent
-import me.thenano.yamibo.yamibo_app.components.input.yamiboMessageFieldColors
+import me.thenano.yamibo.yamibo_app.components.input.YamiboTextField
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -52,10 +55,15 @@ import me.thenano.yamibo.yamibo_app.task.AppTaskState
 import me.thenano.yamibo.yamibo_app.task.isActive
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
+import me.thenano.yamibo.yamibo_app.userspace.blog.components.BlogActions
+import me.thenano.yamibo.yamibo_app.userspace.blog.components.BlogCommentActions
+import me.thenano.yamibo.yamibo_app.userspace.blog.components.BlogPasswordPrompt
+import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.webview.IPlatformWebView
 
 private sealed interface BlogReaderState {
     data object Loading : BlogReaderState
+    data object Locked : BlogReaderState
     data class Success(val page: BlogPage) : BlogReaderState
     data class Error(val message: String) : BlogReaderState
 }
@@ -81,14 +89,16 @@ private fun BlogReaderContent(
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val repository = LocalBlogRepository.current
+    val userSpace = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val appTasks by appTaskManager.tasks.collectAsState()
+    val revision = remember { UserStore.accountRevision }
     val commentTaskKey = remember(blogId) {
-        AppTaskKey("blog-comment:${UserStore.accountRevision}:$blogId")
+        AppTaskKey("blog-comment:$revision:$blogId")
     }
     var currentPage by remember(blogId, userId) { mutableIntStateOf(1) }
     var state by remember(blogId, userId) {
@@ -115,8 +125,14 @@ private fun BlogReaderContent(
                 currentPage = result.value.pagination.page
                 BlogReaderState.Success(result.value)
             }
+            is YamiboResult.ApiFailure -> if (result.requiresBlogPassword) BlogReaderState.Locked
+                else BlogReaderState.Error(i18n(errorMessages.resolve(result)))
             else -> BlogReaderState.Error(i18n(errorMessages.resolve(result)))
         }
+    }
+
+    fun refresh() {
+        scope.launch { loadPage(currentPage, preferCache = false) }
     }
 
     LaunchedEffect(blogId, userId) {
@@ -152,6 +168,7 @@ private fun BlogReaderContent(
         ) {
             when (val current = state) {
                 BlogReaderState.Loading -> BlogReaderLoading()
+                BlogReaderState.Locked -> BlogPasswordPrompt(blogId, ::refresh)
                 is BlogReaderState.Error -> BlogReaderError(current.message) {
                     scope.launch { loadPage(currentPage, preferCache = false) }
                 }
@@ -171,6 +188,7 @@ private fun BlogReaderContent(
                                 },
                             )
                         }
+                        item { BlogActions(page, ::refresh) }
                         item { BlogCommentSectionTitle() }
                         if (page.comments.isEmpty()) {
                             item { BlogEmptyComments() }
@@ -178,6 +196,7 @@ private fun BlogReaderContent(
                             items(page.comments, key = { it.commentId.value }) { comment ->
                                 BlogCommentCard(
                                     comment = comment,
+                                    actions = { BlogCommentActions(page, comment, ::refresh) },
                                     onUserClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
                                 )
                             }
@@ -190,14 +209,13 @@ private fun BlogReaderContent(
                         if (page.permissions.canComment) item {
                             BlogCommentEditor(
                                 value = commentText,
-                                enabled = authRepository.currentFormHash() != null && !submitting,
+                                enabled = !submitting,
                                 submitting = submitting,
                                 onValueChange = { commentText = it },
                                 onSubmit = {
-                                    val formHash = authRepository.currentFormHash()
                                     val message = commentText.trim()
                                     when {
-                                        formHash == null -> {
+                                        !page.viewer.isLoggedIn -> {
                                             feedbackController.post(i18n("請先登入後再評論"), duration = AppFeedbackDuration.Short)
                                         }
                                         message.isBlank() -> {
@@ -206,9 +224,15 @@ private fun BlogReaderContent(
                                         else -> appTaskManager.submit(
                                             key = commentTaskKey,
                                         ) {
-                                            when (val result = repository.postBlogComment(blogId, message, formHash)) {
+                                            if (revision != UserStore.accountRevision) return@submit AppTaskResult.Failure()
+                                            val result = authRepository.refreshFormHash().flatMapSuccess { hash ->
+                                                if (revision == UserStore.accountRevision) {
+                                                    repository.postBlogComment(blogId, message, hash)
+                                                } else YamiboResult.Failure(i18n("登入帳號已變更"))
+                                            }
+                                            when (result) {
                                                 is YamiboResult.Success -> {
-                                                    repository.clearCachedBlog(blogId)
+                                                    userSpace.clearBlogPages()
                                                     AppTaskResult.Success(
                                                         feedback = AppFeedbackEvent(
                                                             if (result.value.moderated == true) i18n("留言已送出，等待審核")
@@ -300,6 +324,7 @@ private fun BlogCommentSectionTitle() {
 @Composable
 private fun BlogCommentCard(
     comment: BlogComment,
+    actions: @Composable () -> Unit,
     onUserClick: (User) -> Unit,
 ) {
     val colors = YamiboTheme.colors
@@ -327,6 +352,7 @@ private fun BlogCommentCard(
         } else {
             HtmlRenderer(html = comment.contentHtml, modifier = Modifier.fillMaxWidth())
         }
+        actions()
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
 }
@@ -340,13 +366,13 @@ private fun BlogCommentEditor(
     onSubmit: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp)) {
-        OutlinedTextField(
+        YamiboTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth().height(142.dp),
             enabled = enabled,
-            colors = yamiboMessageFieldColors(),
-            placeholder = { Text(i18n("內容區")) },
+            label = i18n("內容區"),
+            singleLine = false,
         )
         Spacer(Modifier.height(12.dp))
         YamiboPrimaryButton(
@@ -354,7 +380,7 @@ private fun BlogCommentEditor(
             busyText = i18n("評論中..."),
             enabled = enabled,
             busy = submitting,
-            onClick = onSubmit,
+            onClick = afterKeyboardDismiss(onSubmit),
             modifier = Modifier.fillMaxWidth(),
             fillContentWidth = true,
         )
@@ -378,4 +404,3 @@ private fun BlogReaderLoading() {
 private fun BlogReaderError(message: String, onRetry: () -> Unit) {
     YamiboErrorContent(message = message, onRetry = onRetry)
 }
-

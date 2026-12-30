@@ -3,7 +3,12 @@ package me.thenano.yamibo.yamibo_app.repository.userspace
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
+import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.model.FriendSubmitField
+import io.github.littlesurvival.dto.model.ProfileSection
+import io.github.littlesurvival.dto.page.AnnouncementListPage
+import io.github.littlesurvival.dto.page.AnnouncementPage
+import io.github.littlesurvival.dto.page.FriendRequestPage
 import io.github.littlesurvival.dto.page.GroupMessagePage
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
@@ -13,12 +18,25 @@ import io.github.littlesurvival.dto.page.UserSpaceFriendPage
 import io.github.littlesurvival.dto.page.UserSpaceNoticePage
 import io.github.littlesurvival.dto.page.UserSpaceThreadPage
 import io.github.littlesurvival.dto.payload.AddFriendPayload
+import io.github.littlesurvival.dto.payload.AvatarUploadPayload
+import io.github.littlesurvival.dto.payload.BlockUserPayload
+import io.github.littlesurvival.dto.payload.ChangeFriendGroupPayload
+import io.github.littlesurvival.dto.payload.DeleteAvatarPayload
+import io.github.littlesurvival.dto.payload.DeleteMailboxItemPayload
+import io.github.littlesurvival.dto.payload.EditFriendNotePayload
+import io.github.littlesurvival.dto.payload.FriendActionPayload
 import io.github.littlesurvival.dto.payload.SendPrivateMessagePayload
+import io.github.littlesurvival.dto.payload.UpdateProfilePayload
 import io.github.littlesurvival.dto.query.AddFriendQuery
+import io.github.littlesurvival.dto.query.AnnouncementListQuery
+import io.github.littlesurvival.dto.query.AnnouncementQuery
 import io.github.littlesurvival.dto.query.BlogListQuery
 import io.github.littlesurvival.dto.query.BlogOrder
 import io.github.littlesurvival.dto.query.BlogView
+import io.github.littlesurvival.dto.query.EditProfileQuery
 import io.github.littlesurvival.dto.query.FriendQuery
+import io.github.littlesurvival.dto.query.FriendRequestQuery
+import io.github.littlesurvival.dto.query.FriendTargetQuery
 import io.github.littlesurvival.dto.query.FriendView
 import io.github.littlesurvival.dto.query.GroupMessageQuery
 import io.github.littlesurvival.dto.query.PageQuery
@@ -28,9 +46,15 @@ import io.github.littlesurvival.dto.query.SendPrivateMessageQuery
 import io.github.littlesurvival.dto.query.SpaceThreadQuery
 import io.github.littlesurvival.dto.query.SpaceThreadType
 import io.github.littlesurvival.dto.response.AddFriendResponse
+import io.github.littlesurvival.dto.response.AvatarFormResponse
+import io.github.littlesurvival.dto.response.AvatarWriteResponse
+import io.github.littlesurvival.dto.response.DeleteMailboxItemResponse
 import io.github.littlesurvival.dto.response.FriendResponse
+import io.github.littlesurvival.dto.response.ProfileFormResponse
+import io.github.littlesurvival.dto.response.ProfileWriteResponse
 import io.github.littlesurvival.dto.response.SendPrivateMessageResponse
 import io.github.littlesurvival.dto.response.UnreadFlags
+import io.github.littlesurvival.dto.value.AnnouncementId
 import io.github.littlesurvival.dto.value.ConversationId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
@@ -66,6 +90,45 @@ class UserSpaceRepositoryImpl(
             session.cache(profile.viewer, profileCache, profileKey(userId), profile)
         }
 
+    /** Never persist editor form hashes or pending profile fields. */
+    private suspend fun <T> memberRequest(
+        block: suspend YamiboClient.() -> YamiboResult<T>,
+    ): YamiboResult<T> = session.request {
+        if (session.currentUid() <= 0) loginRequired() else block()
+    }
+
+    private fun <T> YamiboResult<T>.forViewer(uid: (T) -> UserId): YamiboResult<T> =
+        flatMapSuccess { value ->
+            if (uid(value).value == session.currentUid()) YamiboResult.Success(value) else loginRequired()
+        }
+
+    override suspend fun fetchProfileForm(section: ProfileSection?): YamiboResult<ProfileFormResponse> =
+        memberRequest { home.spacecp.profile.get(EditProfileQuery(section)) }.forViewer { it.viewer.uid }
+
+    override suspend fun updateProfile(payload: UpdateProfilePayload, section: ProfileSection?): YamiboResult<ProfileWriteResponse> =
+        memberRequest {
+            if (section == null) home.spacecp.profile.post(payload)
+            else home.spacecp.profile.post(EditProfileQuery(section), payload)
+        }.also { if (it is YamiboResult.Success) clearOwnProfile() }
+
+    override suspend fun fetchAvatarForm(): YamiboResult<AvatarFormResponse> =
+        memberRequest { home.spacecp.avatar.get() }.forViewer { it.uid }.flatMapSuccess {
+            if (it.formHash.value.isBlank()) invalidRequest() else YamiboResult.Success(it)
+        }
+
+    override suspend fun uploadAvatar(payload: AvatarUploadPayload): YamiboResult<AvatarWriteResponse> =
+        memberRequest { home.spacecp.avatar.post(payload) }.forViewer { it.uid }
+            .also { if (it is YamiboResult.Success) clearOwnProfile() }
+
+    override suspend fun deleteAvatar(formHash: FormHash): YamiboResult<AvatarWriteResponse> =
+        memberRequest { home.spacecp.avatar.delete(DeleteAvatarPayload(formHash)) }.forViewer { it.uid }
+            .also { if (it is YamiboResult.Success) clearOwnProfile() }
+
+    private fun clearOwnProfile() {
+        profileCache.remove(session.key(profileKey(null)))
+        profileCache.remove(session.key(profileKey(UserId(session.currentUid()))))
+    }
+
     override suspend fun fetchThreads(userId: UserId?, page: Int): YamiboResult<UserSpaceThreadPage> =
         session.request { home.space.thread.get(SpaceThreadQuery(userId, page = page)) }.flatMapSuccess { response ->
             if (response.user.uid != (userId ?: response.viewer.uid)) return@flatMapSuccess invalidRequest()
@@ -96,12 +159,26 @@ class UserSpaceRepositoryImpl(
     ): YamiboResult<UserSpaceBlogPage> = session.request {
         home.space.blog.get(BlogListQuery(userId = userId, view = view, order = order, page = page))
     }.flatMapSuccess { response ->
-        session.cache(response.viewer, blogCache, typedPageKey(type, userId, page), response)
+        // A password grant belongs only to the live session.
+        val snapshot = response.copy(blogs = response.blogs.map { blog ->
+            if (blog.isPasswordProtected == true || blog.privacy == 4 || blog.contentVisible == false) {
+                blog.copy(description = "", coverUrl = "", contentVisible = false)
+            } else blog
+        })
+        session.cache(response.viewer, blogCache, typedPageKey(type, userId, page), snapshot).mapSuccess { response }
     }
 
     override suspend fun fetchFriends(type: FriendView, page: Int): YamiboResult<UserSpaceFriendPage> =
-        session.request { home.space.friend.get(FriendQuery(type, page)) }.flatMapSuccess { response ->
-            session.cache(response.viewer, friendCache, typedPageKey(type.name, null, page), response)
+        if (type == FriendView.Friends || type == FriendView.Blacklist) {
+            // Owner notes, block lists and live form hashes stay in the current screen.
+            memberRequest { home.space.friend.get(FriendQuery(type, page)) }.flatMapSuccess {
+                if (it.viewer.isLoggedIn && it.viewer.uid.value == session.currentUid()) YamiboResult.Success(it)
+                else loginRequired()
+            }
+        } else {
+            session.request { home.space.friend.get(FriendQuery(type, page)) }.flatMapSuccess { response ->
+                session.cache(response.viewer, friendCache, typedPageKey(type.name, null, page), response)
+            }
         }
 
     override suspend fun fetchUnread(): YamiboResult<UnreadFlags> =
@@ -116,6 +193,57 @@ class UserSpaceRepositoryImpl(
             if (!response.viewer.isLoggedIn) return@flatMapSuccess loginRequired()
             session.cache(response.viewer, messageCache, page.toString(), response)
         }
+
+    override suspend fun fetchAnnouncements(page: Int): YamiboResult<AnnouncementListPage> =
+        memberRequest { home.space.pm.get(AnnouncementListQuery(page)) }.forViewer { it.viewer.uid }
+
+    override suspend fun fetchAnnouncement(id: AnnouncementId): YamiboResult<AnnouncementPage> =
+        memberRequest { home.space.pm.get(AnnouncementQuery(id)) }.forViewer { it.viewer.uid }
+
+    override suspend fun deleteMailboxItem(payload: DeleteMailboxItemPayload): YamiboResult<DeleteMailboxItemResponse> =
+        memberRequest { home.spacecp.pm.delete(payload) }.also { result ->
+            if (result is YamiboResult.Success) {
+                clearMessagePages()
+                result.value.userId?.let(::clearPrivateMessagePages)
+            }
+        }
+
+    override suspend fun fetchFriendRequests(page: Int): YamiboResult<FriendRequestPage> =
+        memberRequest { home.spacecp.friend.get(FriendRequestQuery(page)) }.forViewer { it.viewer.uid }
+
+    private suspend fun changeFriend(
+        submit: suspend YamiboClient.() -> YamiboResult<FriendResponse>,
+    ): YamiboResult<FriendResponse> = memberRequest(submit).also { result ->
+        if (result is YamiboResult.Success) {
+            clearFriendPages()
+            clearOwnProfile()
+            profileCache.remove(session.key(profileKey(result.value.userId)))
+        }
+    }
+
+    override suspend fun declineFriend(userId: UserId, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.decline(FriendTargetQuery(userId), FriendActionPayload(formHash))
+    }
+
+    override suspend fun removeFriend(userId: UserId, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.remove(FriendTargetQuery(userId), FriendActionPayload(formHash))
+    }
+
+    override suspend fun changeFriendGroup(userId: UserId, groupId: Int, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.changeGroup(FriendTargetQuery(userId), ChangeFriendGroupPayload(formHash, groupId))
+    }
+
+    override suspend fun editFriendNote(userId: UserId, note: String, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.editNote(FriendTargetQuery(userId), EditFriendNotePayload(formHash, note))
+    }
+
+    override suspend fun blockUser(username: String, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.block(BlockUserPayload(formHash, username))
+    }
+
+    override suspend fun unblockUser(userId: UserId, formHash: FormHash) = changeFriend {
+        home.spacecp.friend.unblock(FriendTargetQuery(userId), FriendActionPayload(formHash))
+    }
 
     override suspend fun fetchAddFriendForm(userId: UserId): YamiboResult<AddFriendResponse> =
         session.request { home.spacecp.friend.get(AddFriendQuery(userId)) }.flatMapSuccess { form ->
@@ -132,9 +260,9 @@ class UserSpaceRepositoryImpl(
         formHash: FormHash,
         note: String,
         groupId: Int,
-    ): YamiboResult<FriendResponse> = session.request {
-        if (!form.viewer.isLoggedIn || form.viewer.uid.value != session.currentUid()) return@request loginRequired()
-        val action = form.friendAction ?: return@request invalidRequest()
+    ): YamiboResult<FriendResponse> = changeFriend {
+        if (!form.viewer.isLoggedIn || form.viewer.uid.value != session.currentUid()) return@changeFriend loginRequired()
+        val action = form.friendAction ?: return@changeFriend invalidRequest()
         val payload = AddFriendPayload(
             formHash = formHash,
             note = if (action == FriendSubmitField.Request) note else "",
@@ -174,11 +302,17 @@ class UserSpaceRepositoryImpl(
         toUser: UserId,
         message: String,
         formHash: FormHash,
-    ): YamiboResult<SendPrivateMessageResponse> = session.request {
+    ): YamiboResult<SendPrivateMessageResponse> = memberRequest {
+        if (toUser.value <= 0 || toUser.value == session.currentUid()) return@memberRequest invalidRequest()
         home.spacecp.pm.post(
             SendPrivateMessageQuery(toUser, replyTo = replyTo?.takeIf { it.value > 0 }),
             SendPrivateMessagePayload(formHash, message),
         )
+    }.also {
+        if (it is YamiboResult.Success) {
+            clearPrivateMessagePages(toUser)
+            clearMessagePages()
+        }
     }
 
     override suspend fun fetchNotices(page: Int): YamiboResult<UserSpaceNoticePage> =
@@ -212,6 +346,8 @@ class UserSpaceRepositoryImpl(
         blogCache.removeByPrefix(session.key(typedPagePrefix("my", userId)))
         profileCache.remove(session.key(profileKey(userId)))
     }
+
+    override fun clearBlogPages() = blogCache.removeByPrefix(session.key())
 
     override fun clearFriendPages(type: FriendView?) {
         friendCache.removeByPrefix(session.key(type?.let { "${it.name}_" }.orEmpty()))
