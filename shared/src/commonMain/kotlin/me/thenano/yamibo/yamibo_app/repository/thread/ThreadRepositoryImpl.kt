@@ -5,10 +5,12 @@ import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.model.FavoriteTarget
+import io.github.littlesurvival.dto.model.PostCaptcha
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.payload.CreditScore
 import io.github.littlesurvival.dto.payload.FavoritePayload
 import io.github.littlesurvival.dto.payload.PostCommentPayload
+import io.github.littlesurvival.dto.payload.PostVerification
 import io.github.littlesurvival.dto.payload.RatePayload
 import io.github.littlesurvival.dto.payload.VotePayload
 import io.github.littlesurvival.dto.query.AddFavoriteQuery
@@ -20,6 +22,7 @@ import io.github.littlesurvival.dto.query.ReaderQuery
 import io.github.littlesurvival.dto.query.ThreadQuery
 import io.github.littlesurvival.dto.query.VoteQuery
 import io.github.littlesurvival.dto.query.VotersQuery
+import io.github.littlesurvival.dto.response.PostCommentFormResponse
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PollOptionId
@@ -146,8 +149,18 @@ class ThreadRepositoryImpl(
         forum.misc.rate.post(RateQuery(tId, pId), RatePayload(formHash, scores, reason, noticeAuthor))
     }
 
-    override suspend fun commentPost(tId: ThreadId, pId: PostId, message: String, formHash: FormHash) = request {
-        forum.post.reply.post(PostCommentQuery(tId, pId), PostCommentPayload(formHash, message))
+    override suspend fun fetchCommentForm(tId: ThreadId, pId: PostId) = request {
+        forum.misc.comment.get(PostCommentQuery(tId, pId))
+    }
+
+    override suspend fun fetchCommentCaptcha(captcha: PostCaptcha) = request {
+        misc.seccode.get(captcha)
+    }
+
+    override suspend fun commentPost(form: PostCommentFormResponse, message: String, verification: PostVerification?) = request {
+        val hash = form.formHash ?: return@request loginRequired()
+        if (!form.canSubmit || !form.viewer.isLoggedIn) return@request invalidRequest()
+        forum.post.reply.post(PostCommentQuery(form.tid, form.pid), PostCommentPayload(hash, message, verification))
     }
 
     private suspend fun <T> request(block: suspend YamiboClient.(String) -> YamiboResult<T>) = withContext(Dispatchers.Default) {

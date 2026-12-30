@@ -34,6 +34,7 @@ import me.thenano.yamibo.yamibo_app.components.controls.YamiboStatBadge
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboErrorContent
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboLoadingContent
+import me.thenano.yamibo.yamibo_app.components.input.yamiboMessageFieldColors
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -209,7 +210,10 @@ private fun BlogReaderContent(
                                                 is YamiboResult.Success -> {
                                                     repository.clearCachedBlog(blogId)
                                                     AppTaskResult.Success(
-                                                        feedback = AppFeedbackEvent(result.value.message),
+                                                        feedback = AppFeedbackEvent(
+                                                            if (result.value.moderated == true) i18n("留言已送出，等待審核")
+                                                            else result.value.message,
+                                                        ),
                                                     )
                                                 }
                                                 else -> {
@@ -314,11 +318,15 @@ private fun BlogCommentCard(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(comment.timeCreate.text, color = colors.brownLight, fontSize = 12.sp)
+                Text(comment.timeCreate.text, color = colors.textOnBackground.copy(alpha = 0.75f), fontSize = 12.sp)
             }
         }
         Spacer(Modifier.height(10.dp))
-        HtmlRenderer(html = comment.contentHtml, modifier = Modifier.fillMaxWidth())
+        if (comment.contentVisible == false) {
+            Text(i18n("沒有權限存取此內容。"), color = colors.textOnBackground.copy(alpha = 0.8f))
+        } else {
+            HtmlRenderer(html = comment.contentHtml, modifier = Modifier.fillMaxWidth())
+        }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
 }
@@ -337,6 +345,7 @@ private fun BlogCommentEditor(
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth().height(142.dp),
             enabled = enabled,
+            colors = yamiboMessageFieldColors(),
             placeholder = { Text(i18n("內容區")) },
         )
         Spacer(Modifier.height(12.dp))

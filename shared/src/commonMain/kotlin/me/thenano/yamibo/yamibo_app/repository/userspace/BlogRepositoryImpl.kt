@@ -29,7 +29,9 @@ class BlogRepositoryImpl(
     override suspend fun fetchBlogPage(blogId: BlogId, userId: UserId?, page: Int): YamiboResult<BlogPage> =
         session.request { home.space.blog.get(BlogDetailQuery(blogId, userId, page)) }.flatMapSuccess { response ->
             if (response.blog.blogId != blogId) return@flatMapSuccess invalidRequest()
-            session.cache(response.viewer, blogPageCache, blogPageKey(blogId, userId, page), response)
+            // Editors receive raw source too. The reader only needs rendered content.
+            val readable = response.copy(blog = response.blog.copy(messageRaw = null))
+            session.cache(response.viewer, blogPageCache, blogPageKey(blogId, userId, page), readable)
         }
 
     override suspend fun postBlogComment(

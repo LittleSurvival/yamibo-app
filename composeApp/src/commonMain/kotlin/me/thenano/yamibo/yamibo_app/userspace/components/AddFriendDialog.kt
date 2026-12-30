@@ -136,7 +136,7 @@ private fun FriendForm(form: AddFriendResponse, submitting: Boolean, onSubmit: (
     val accepting = form.friendAction == FriendSubmitField.Accept
     var note by remember(form) { mutableStateOf("") }
     var selected by remember(form) {
-        mutableStateOf(form.friendGroups.firstOrNull { it.groupId == 1 } ?: form.friendGroups.first())
+        mutableStateOf(form.friendGroups.firstOrNull { it.groupId == 0 } ?: form.friendGroups.first())
     }
     var selecting by remember { mutableStateOf(false) }
     if (accepting) {

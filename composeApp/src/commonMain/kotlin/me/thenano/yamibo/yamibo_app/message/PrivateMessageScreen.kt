@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.ListPagination
 import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.page.PrivateMessage
 import io.github.littlesurvival.dto.value.UserId
@@ -63,14 +64,11 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
     val authRepository = LocalAuthRepository.current
-    val currentUser = authRepository.currentUser()?.user
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
     val appTaskManager = LocalAppTaskManager.current
     val appTasks by appTaskManager.tasks.collectAsState()
-    val listState = rememberLazyListState()
-    StatusBarScrollToTop { listState.scrollToItem(0) }
     val controller = remember(toUser, repository, feedbackController) {
         PrivateMessageController(
             errorMessages = errorMessages,
@@ -92,10 +90,6 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
 
     LaunchedEffect(controller) {
         if (controller.state is PrivateMessageState.Loading) controller.loadPage()
-    }
-    LaunchedEffect((state as? PrivateMessageState.Success)?.page?.messages?.size) {
-        val size = (state as? PrivateMessageState.Success)?.page?.messages?.size ?: return@LaunchedEffect
-        if (size > 0) listState.animateScrollToItem(size - 1)
     }
     PrivateMessageSendEffect(controller, sendTaskState)
 
@@ -165,25 +159,8 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
                 is PrivateMessageState.Error -> PrivateMessageError(i18n(state.message)) {
                     scope.launch { controller.loadPage(currentPage, preferCache = false) }
                 }
-                is PrivateMessageState.Success -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
-                    ) {
-                        if (state.page.messages.isEmpty()) {
-                            item { EmptyPrivateMessages() }
-                        } else {
-                            items(state.page.messages, key = { it.pmid.value }) { message ->
-                                PrivateMessageBubble(message, currentUser)
-                            }
-                        }
-                        item {
-                            YamiboPageNavigation(pageNav = state.page.pagination) { target ->
-                                scope.launch { controller.loadPage(target) }
-                            }
-                        }
-                    }
+                is PrivateMessageState.Success -> MessageHistory(state.page.messages, state.page.pagination) { target ->
+                    scope.launch { controller.loadPage(target) }
                 }
             }
             if (controller.refreshing) {
@@ -194,7 +171,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?) {
 }
 
 @Composable
-private fun PrivateMessageTopBar(title: String, onBack: () -> Unit, onRefresh: () -> Unit) {
+internal fun PrivateMessageTopBar(title: String, onBack: () -> Unit, onRefresh: () -> Unit) {
     YamiboTopBar(
         title = title,
         titleAlign = TextAlign.Center,
@@ -202,6 +179,30 @@ private fun PrivateMessageTopBar(title: String, onBack: () -> Unit, onRefresh: (
         onBack = onBack,
     ) {
         YamiboTopBarIconAction(YamiboIcons.Reload, i18n("刷新"), onRefresh, iconSize = 22)
+    }
+}
+
+@Composable
+internal fun MessageHistory(messages: List<PrivateMessage>, pagination: ListPagination, onPageChange: (Int) -> Unit) {
+    val currentUser = LocalAuthRepository.current.currentUser()?.user
+    val listState = rememberLazyListState()
+    StatusBarScrollToTop { listState.scrollToItem(0) }
+    LaunchedEffect(pagination.page, messages.lastOrNull()?.pmid) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+    ) {
+        if (messages.isEmpty()) {
+            item { EmptyPrivateMessages() }
+        } else {
+            items(messages, key = { it.pmid.value }) { message ->
+                PrivateMessageBubble(message, currentUser)
+            }
+        }
+        item { YamiboPageNavigation(pageNav = pagination, onPageChange = onPageChange) }
     }
 }
 
@@ -226,7 +227,7 @@ private fun PrivateMessageBubble(message: PrivateMessage, currentUser: User?) {
         ) {
             Text(
                 text = displayName,
-                color = colors.brownDeep,
+                color = colors.textStrong,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -251,7 +252,7 @@ private fun PrivateMessageBubble(message: PrivateMessage, currentUser: User?) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = message.timeCreate.text,
-                color = colors.brownLight,
+                color = colors.textOnBackground.copy(alpha = 0.75f),
                 fontSize = 12.sp,
                 textAlign = if (isSelf) TextAlign.End else TextAlign.Start,
             )

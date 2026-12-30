@@ -1,6 +1,8 @@
 ﻿package me.thenano.yamibo.yamibo_app.message
 
 import androidx.compose.runtime.Composable
+import io.github.littlesurvival.dto.page.Conversation
+import io.github.littlesurvival.dto.value.ConversationId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.navigation.RestorableNavigatable
@@ -12,36 +14,53 @@ import me.thenano.yamibo.yamibo_app.navigation.restoreSnapshot
 
 @Serializable
 private data class PrivateMessageRestorePayload(
-    val toUser: Int,
+    val toUser: Int? = null,
     val titleHint: String? = null,
+    val plid: Int? = null,
 )
+
+/** Older servers omit pmType. Only a direct conversation has a peer or accepts replies. */
+internal fun Conversation.messageScreen(): IPrivateMessageScreen? = when (pmType) {
+    null, 1 -> target.uid.takeIf { it.value > 0 }?.let { IPrivateMessageScreen(it, target.name) }
+    2 -> plid.takeIf { it.value > 0 }?.let { IPrivateMessageScreen(toUser = null, plid = it) }
+    else -> null
+}
+
 @RestorableScreenEntry
 class IPrivateMessageScreen(
-    val toUser: UserId,
+    val toUser: UserId?,
     val titleHint: String? = null,
+    val plid: ConversationId? = null,
 ) : RestorableNavigatable {
-    override val id = buildId(toUser.value)
+    init {
+        require(if (plid == null) toUser != null && toUser.value > 0 else toUser == null && plid.value > 0)
+    }
+
+    override val id = if (plid != null) buildId("group", plid.value) else buildId(toUser?.value)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(
         decoder = restoreDecoder,
         payload = PrivateMessageRestorePayload(
-            toUser = toUser.value,
+            toUser = toUser?.value,
             titleHint = titleHint,
+            plid = plid?.value,
         ),
     )
 
     @Composable
     override fun Content() {
-        PrivateMessageScreen(toUser = toUser, titleHint = titleHint)
+        if (plid != null) GroupMessageScreen(plid)
+        else PrivateMessageScreen(toUser = requireNotNull(toUser), titleHint = titleHint)
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IPrivateMessageScreen>(IPrivateMessageScreen::class) {
         override fun decode(payload: String): RestorableNavigatable {
             val data = decodeRestorePayload<PrivateMessageRestorePayload>(payload)
             return IPrivateMessageScreen(
-                toUser = UserId(data.toUser),
+                toUser = data.toUser?.let(::UserId),
                 titleHint = data.titleHint,
+                plid = data.plid?.let(::ConversationId),
             )
         }
     }
