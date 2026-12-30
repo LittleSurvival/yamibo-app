@@ -22,22 +22,32 @@ import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalInAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+import me.thenano.yamibo.yamibo_app.favorite.IWebsiteFavoritesScreen
 import me.thenano.yamibo.yamibo_app.forum.ForumThreadOpener
 import me.thenano.yamibo.yamibo_app.forum.IForumScreen
 import me.thenano.yamibo.yamibo_app.forum.rememberForumThreadOpener
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
+import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
+import me.thenano.yamibo.yamibo_app.message.MessageCenterTab
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkResolveResult
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarget
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.INovelThreadDetailScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.novel.components.ThreadTopBar
+import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagBrowseScreen
 import me.thenano.yamibo.yamibo_app.thread.detail.tag.ITagDetailScreen
+import me.thenano.yamibo.yamibo_app.thread.editor.IForumEditorScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.ICommentReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
+import me.thenano.yamibo.yamibo_app.userspace.album.IAlbumScreen
+import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogEditorScreen
+import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
+import me.thenano.yamibo.yamibo_app.userspace.blog.ISpaceCommentScreen
 import me.thenano.yamibo.yamibo_app.webview.IPlatformWebView
 
 @Serializable
@@ -237,7 +247,7 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
     }
     when (target) {
         is InAppLinkTarget.ForumTarget -> open(
-            IForumScreen(target.fid, target.title ?: "Forum ${target.fid.value}"),
+            IForumScreen(target.fid, target.title ?: "Forum ${target.fid.value}", target.page ?: 1),
         )
 
         is InAppLinkTarget.ForumThreadTarget -> threadOpener.open(
@@ -260,6 +270,7 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
                 authorId = target.authorId,
                 initialPage = target.initialPage,
                 targetPid = target.targetPid,
+                viewQuery = target.query,
             ),
         )
 
@@ -280,6 +291,19 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
         is InAppLinkTarget.UserSpaceTarget -> open(IUserSpaceScreen(target.userId, target.titleHint))
         is InAppLinkTarget.BlogReaderTarget -> open(IBlogReaderScreen(target.blogId, target.userId, target.titleHint))
         is InAppLinkTarget.TagDetailTarget -> open(ITagDetailScreen(target.tagId, target.title, target.page))
+        is InAppLinkTarget.Tags -> open(ITagBrowseScreen(target.id, target.name, target.type, target.page))
+        is InAppLinkTarget.ForumEditor -> open(
+            IForumEditorScreen(target.forum, target.thread, target.quote, target.edit, target.poll)
+        )
+        is InAppLinkTarget.WebsiteFavorites -> open(IWebsiteFavoritesScreen(target.type))
+        is InAppLinkTarget.PrivateMessage -> open(
+            if (target.uid == null) IMessageCenterScreen() else IPrivateMessageScreen(target.uid)
+        )
+        InAppLinkTarget.Notices -> open(IMessageCenterScreen(MessageCenterTab.Notices))
+        is InAppLinkTarget.BlogEditor -> open(IBlogEditorScreen(target.id))
+        InAppLinkTarget.BlogManager -> open(IBlogManagerScreen())
+        is InAppLinkTarget.Albums -> open(IAlbumScreen(target.album, target.picture))
+        is InAppLinkTarget.SpaceComment -> open(ISpaceCommentScreen(target.target, target.replyTo))
         is InAppLinkTarget.WebOnlyTarget -> open(IPlatformWebView(target.url))
         is InAppLinkTarget.UnsupportedTarget -> return false
     }
@@ -306,6 +330,7 @@ fun looksLikeSupportedYamiboInAppLink(rawUrl: String): Boolean {
     return yamibo && (path.contains("mod=forumdisplay") ||
         path.startsWith("forum-") ||
         path.contains("mod=viewthread") ||
+        path.contains("mod=post") ||
         path.startsWith("thread-") ||
         path.contains("goto=findpost") ||
         path.contains("mod=space") ||

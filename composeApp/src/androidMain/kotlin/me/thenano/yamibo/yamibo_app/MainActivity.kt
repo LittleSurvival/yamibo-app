@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
             }
             val backgroundAccessRepository = remember { AndroidBackgroundAccessRepository(context) }
             val inAppLinkNavigationRepository = remember {
-                DefaultInAppLinkNavigationRepository(threadRepository) { fid ->
+                DefaultInAppLinkNavigationRepository(threadRepository, userStore::currentUid) { fid ->
                     appSettingsRepository.forumReadingMode(fid).getValue()
                 }
             }

@@ -1,6 +1,13 @@
 package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
+import io.github.littlesurvival.dto.model.FavoriteType
+import io.github.littlesurvival.dto.model.SpaceCommentTarget
 import io.github.littlesurvival.dto.page.ThreadInfo
+import io.github.littlesurvival.dto.query.TagContentType
+import io.github.littlesurvival.dto.query.ThreadQuery
+import io.github.littlesurvival.dto.value.AlbumId
+import io.github.littlesurvival.dto.value.AlbumPictureId
+import io.github.littlesurvival.dto.value.BlogCommentId
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PostId
@@ -23,6 +30,7 @@ sealed interface InAppLinkTarget {
         val authorId: UserId? = null,
         val initialPage: Int = 1,
         val targetPid: PostId? = null,
+        val query: ThreadQuery? = null,
     ) : InAppLinkTarget
 
     data class NovelDetailTarget(
@@ -43,6 +51,18 @@ sealed interface InAppLinkTarget {
     data class UserSpaceTarget(val userId: UserId, val titleHint: String? = null) : InAppLinkTarget
     data class BlogReaderTarget(val blogId: BlogId, val userId: UserId? = null, val titleHint: String? = null) : InAppLinkTarget
     data class TagDetailTarget(val tagId: TagId, val title: String, val page: Int? = null) : InAppLinkTarget
+    data class ForumEditor(
+        val forum: ForumId?, val thread: ThreadId? = null, val quote: PostId? = null,
+        val edit: PostId? = null, val poll: Boolean = false,
+    ) : InAppLinkTarget
+    data class Tags(val id: TagId?, val name: String?, val type: TagContentType?, val page: Int) : InAppLinkTarget
+    data class WebsiteFavorites(val type: FavoriteType) : InAppLinkTarget
+    data class PrivateMessage(val uid: UserId?) : InAppLinkTarget
+    data object Notices : InAppLinkTarget
+    data class BlogEditor(val id: BlogId?) : InAppLinkTarget
+    data object BlogManager : InAppLinkTarget
+    data class Albums(val album: AlbumId?, val picture: AlbumPictureId?) : InAppLinkTarget
+    data class SpaceComment(val target: SpaceCommentTarget, val replyTo: BlogCommentId?) : InAppLinkTarget
     data class WebOnlyTarget(val url: String) : InAppLinkTarget
     data class UnsupportedTarget(val url: String) : InAppLinkTarget
 }
