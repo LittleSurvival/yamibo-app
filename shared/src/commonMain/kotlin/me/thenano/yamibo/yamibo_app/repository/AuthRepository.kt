@@ -6,12 +6,14 @@ import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.servernotice.invalidRequest
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isLoginRequired
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isMaintenance
 import me.thenano.yamibo.yamibo_app.repository.servernotice.loginRequired
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.util.auth.completeAuthenticationCookies
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 
 interface AuthRepository {
     val cookieStore: CookieStore
@@ -35,6 +37,24 @@ interface AuthRepository {
         const val SALT_KEY_COOKIE_KEY = "EeqY_2132_saltkey"
         const val PERSISTENT_COOKIE_MAX_AGE_SECONDS = 400L * 24 * 60 * 60
     }
+}
+
+/** Use one SDK session for the operation and discard results from a previous account. */
+internal suspend fun <T> AuthRepository.withSdkSession(
+    block: suspend YamiboClient.() -> YamiboResult<T>,
+): YamiboResult<T> {
+    val revision = UserStore.accountRevision
+    val cookies = cookieStore.load()
+    yamiboClient.setNativeCookies(cookies)
+    val result = try {
+        yamiboClient.block()
+    } catch (_: IllegalArgumentException) {
+        return invalidRequest()
+    }
+    if (revision != UserStore.accountRevision ||
+        completeAuthenticationCookies(cookies) != completeAuthenticationCookies(cookieStore.load())
+    ) return YamiboResult.Failure(i18n("登入帳號已變更"))
+    return result
 }
 
 /** The profile describes the account. Only the matching active session supplies a form hash. */
