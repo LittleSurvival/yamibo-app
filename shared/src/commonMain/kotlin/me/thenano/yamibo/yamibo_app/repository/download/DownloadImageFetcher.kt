@@ -20,6 +20,8 @@ import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import me.thenano.yamibo.yamibo_app.factory.HttpClientFactory
 import me.thenano.yamibo.yamibo_app.factory.IMAGE_ACCEPT
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.isYamiboOrigin
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.resolveYamiboUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 import me.thenano.yamibo.yamibo_app.util.time.deviceLocalDay
@@ -93,15 +95,14 @@ open class DownloadImageFetcher(
 
     open suspend fun fetch(url: String): ByteArray {
         val normalized = normalizeDownloadImageUrl(url)
-        val forum = Url(YAMIBO_SITE)
         val target = Url(normalized)
         val response = client.get(target) {
             header(HttpHeaders.UserAgent, FORUM_MOBILE_USER_AGENT)
             header(HttpHeaders.Accept, IMAGE_ACCEPT)
-            if (target.protocol == forum.protocol && target.host == forum.host && target.port == forum.port) {
+            if (target.isYamiboOrigin()) {
                 val cookie = cookieProvider()
                 if (cookie.isNotBlank()) header(HttpHeaders.Cookie, cookie)
-                header(HttpHeaders.Referrer, forum.toString())
+                header(HttpHeaders.Referrer, YAMIBO_SITE)
             }
         }
         check(response.status.isSuccess() && response.status.value != 206) { "HTTP ${response.status.value}" }
@@ -130,25 +131,16 @@ internal expect fun isReadableDownloadedBitmap(bytes: ByteArray): Boolean
 fun normalizeDownloadImageUrl(url: String): String {
     val trimmed = url.trim()
     if (trimmed.startsWith("data:")) return trimmed
-    val source = repairMalformedImageUri(trimmed)
-    return when {
-        source.startsWith("//") -> "https:$source"
-        source.startsWith("data:", ignoreCase = true) || source.contains("://") -> source
-        else -> "${YAMIBO_SITE.trimEnd('/')}/${source.removePrefix("/")}"
-    }
+    return resolveYamiboUrl(repairMalformedImageUri(trimmed))
 }
 
 private fun repairMalformedImageUri(url: String): String {
-    val domain = YAMIBO_SITE.trimEnd('/')
-    val offset = domain.length + 1
+    val path = url.removePrefix(YAMIBO_SITE)
     val repaired = when {
-        url.startsWith("http://data:image/", ignoreCase = true) -> url.substring("http://".length)
-        url.startsWith("https://data:image/", ignoreCase = true) -> url.substring("https://".length)
-        url.getOrNull(domain.length) != '/' -> url
-        url.startsWith(domain, ignoreCase = true) && url.startsWith("data:", offset, ignoreCase = true) ->
-            url.substring(offset)
-        url.startsWith(domain) && (url.startsWith("yamibo-image://", offset) ||
-            url.startsWith("content://", offset) || url.startsWith("file://", offset)) -> url.substring(offset)
+        url.startsWith("http://data:image/", ignoreCase = true) ||
+            url.startsWith("https://data:image/", ignoreCase = true) -> url.substringAfter("://")
+        url.startsWith(YAMIBO_SITE + "data:", ignoreCase = true) -> url.substring(YAMIBO_SITE.length)
+        path.startsWith("yamibo-image://") || path.startsWith("content://") || path.startsWith("file://") -> path
         else -> url
     }
     return if (repaired.startsWith("data:", ignoreCase = true) && !repaired.startsWith("data:")) {

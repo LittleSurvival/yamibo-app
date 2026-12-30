@@ -4,6 +4,8 @@ import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.isYamiboOrigin
 import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.repository.thread.PROTECTED_READER_IMAGE
 import coil3.SingletonImageLoader
@@ -51,7 +53,7 @@ internal fun buildImageNetworkHeaders(
     cookie: String,
     referer: String,
 ): NetworkHeaders = NetworkHeaders.Builder().apply {
-    if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) return@apply
+    if (!normalizedUrl.hasHttpScheme()) return@apply
     add("User-Agent", FORUM_MOBILE_USER_AGENT)
     add("Accept", IMAGE_ACCEPT)
     val target = try {
@@ -59,8 +61,7 @@ internal fun buildImageNetworkHeaders(
     } catch (_: Exception) {
         return@apply
     }
-    val forum = Url(YAMIBO_SITE)
-    if (target.protocol == forum.protocol && target.host == forum.host && target.port == forum.port) {
+    if (target.isYamiboOrigin()) {
         if (cookie.isNotBlank()) add("Cookie", cookie)
         add("Referer", referer)
     }
@@ -93,7 +94,7 @@ internal fun imageErrorForDiagnostics(errorMessage: String, url: String): String
 }
 
 private fun readerImageCacheKey(url: String, cookie: String): String =
-    if (url.startsWith("https://") || url.startsWith("http://")) readerAccessScope(cookie) + "|" + url else url
+    if (url.hasHttpScheme()) readerAccessScope(cookie) + "|" + url else url
 
 internal fun readerDownloadImageFetcher(context: PlatformContext, cookieProvider: suspend () -> String) =
     DownloadImageFetcher(cookieProvider) { url, cookie -> readFreshReaderImage(context, url, cookie) }
@@ -151,7 +152,7 @@ fun rememberImageRequest(url: String, retryKey: Int = 0, enableCrossfade: Boolea
     val context = LocalPlatformContext.current
     val authRepo = LocalAuthRepository.current
     val fullUrl = remember(url) { normalizeImageUrl(url) }
-    val cookie = if (fullUrl.startsWith("http://") || fullUrl.startsWith("https://")) {
+    val cookie = if (fullUrl.hasHttpScheme()) {
         authRepo.cookieStore.load().orEmpty()
     } else ""
 

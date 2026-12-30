@@ -41,7 +41,6 @@ import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.page.HotRecommendations
 import io.github.littlesurvival.dto.page.SwiperItem
 import io.github.littlesurvival.dto.value.ThreadId
-import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -69,7 +68,10 @@ import me.thenano.yamibo.yamibo_app.forum.search.ISearchScreen
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadId
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.yamiboLink
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 import me.thenano.yamibo.yamibo_app.util.state
 import org.jetbrains.compose.resources.painterResource
@@ -317,25 +319,17 @@ private fun HomeContent(homePage: HomePage, onSearch: () -> Unit) {
     }
 }
 
-private val bannerThread = Regex("""/thread-(\d+)(?:-\d+)*\.html""")
-
 private fun SwiperItem.linkedThread(): ThreadId? {
     if (tid.value > 0) return tid
     val link = linkUrl?.takeIf { hasLink && it.isNotBlank() } ?: return null
-    val url = runCatching { Url(normalizeYamiboUrl(link)) }.getOrNull() ?: return null
-    if (url.host != "bbs.yamibo.com") return null
-    val raw = if (url.encodedPath == "/forum.php" && url.parameters["mod"] == "viewthread") {
-        url.parameters["tid"]
-    } else bannerThread.matchEntire(url.encodedPath)?.groupValues?.get(1)
-    return raw?.toIntOrNull()?.takeIf { it > 0 }?.let(::ThreadId)
+    return yamiboLink(normalizeYamiboUrl(link))?.threadId()
 }
 
 private fun SwiperItem.bannerUrl(): String {
     val image = normalizeYamiboUrl(imageUrl.orEmpty())
     // Discuz block paths are relative to the attachment directory.
-    return if (image.startsWith("https://bbs.yamibo.com/block/") || image.startsWith("http://bbs.yamibo.com/block/")) {
-        normalizeYamiboUrl("data/attachment/block/" + image.substringAfter("/block/"))
-    } else image
+    val path = image.removePrefix(YAMIBO_SITE)
+    return if (path.startsWith("block/")) YAMIBO_SITE + "data/attachment/" + path else image
 }
 
 @Composable

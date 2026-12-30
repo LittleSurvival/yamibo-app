@@ -17,6 +17,7 @@ import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.download.ArchivedImage
 import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import okio.ByteString.Companion.encodeUtf8
 
 fun readerImageSourceId(url: String): String {
@@ -92,7 +93,7 @@ suspend fun ThreadRepository.fetchChapterImages(
             val offset = images.size + batch.size
             val expectedNumber = if (reverse) nav.totalItems - offset else offset + 1
             if (image.number != expectedNumber || url == null ||
-                !(url.startsWith("https://") || url.startsWith("http://"))
+                !url.hasHttpScheme()
             ) return@withContext invalidReaderPage()
             batch.add(if (image.url == url) image else image.copy(url = url))
         }

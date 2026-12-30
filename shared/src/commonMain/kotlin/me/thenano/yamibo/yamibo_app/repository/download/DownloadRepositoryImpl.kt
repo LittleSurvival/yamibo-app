@@ -34,6 +34,8 @@ import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.TagRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.YAMIBO_SITE
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
 import me.thenano.yamibo.yamibo_app.repository.thread.ProtectedReaderPosts
 import me.thenano.yamibo.yamibo_app.repository.thread.fetchChapterImages
@@ -1847,7 +1849,7 @@ class DownloadRepositoryImpl(
             val queries = database.contentCoverQueries
             for ((url) in queries.localImageReferences().executeAsList()) {
                 if (url == null) continue
-                val replacement = aliases[url.removePrefix("https://bbs.yamibo.com/")] ?: continue
+                val replacement = aliases[url.removePrefix(YAMIBO_SITE)] ?: continue
                 queries.remapLocalImage(newUrl = replacement, oldUrl = url)
             }
         }
@@ -1870,7 +1872,7 @@ class DownloadRepositoryImpl(
         if (manifest == null || manifest.missingImageCount > 0) return false
         val expected = when (val key = manifest.key) {
             is ThreadPageDownloadKey -> readOriginalPage(key)?.threadImageUrls() ?: return false
-            else -> manifest.orderedSources().filter { it.startsWith("https://") || it.startsWith("http://") }.toSet()
+            else -> manifest.orderedSources().filter(String::hasHttpScheme).toSet()
         }
         val uris = imageUris(storage, manifest)
         val available = manifest.images.filter { it.fileName in uris }.mapTo(hashSetOf()) { it.sourceUrl }
@@ -1949,7 +1951,7 @@ class DownloadRepositoryImpl(
             val task = currentCoroutineContext()[DownloadAccount]
             check(task == null || task.storage == storage) { "儲存資料夾已變更" }
             val old = readManifest(key)
-            val urls = order.distinct().filter { it.startsWith("http://") || it.startsWith("https://") }
+            val urls = order.distinct().filter(String::hasHttpScheme)
             val revised = if (page == null) emptySet() else {
                 val previous = library.covered(key.pageKey)?.first?.posts.orEmpty().associateBy { it.pid }
                 page.posts.filter { post ->
@@ -2328,7 +2330,7 @@ private fun threadImageFileName(source: String): String {
 private fun threadImageSource(raw: String): String? {
     if (raw.startsWith("data:", ignoreCase = true) || raw.startsWith("yamibo-image://")) return null
     if (raw.isBlank() || raw.contains("none.gif", ignoreCase = true) || raw.contains("/smiley/", ignoreCase = true)) return null
-    return normalizeDownloadImageUrl(raw).takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    return normalizeDownloadImageUrl(raw).takeIf(String::hasHttpScheme)
 }
 
 /** HTML readers prefer Discuz lazy-image attributes over the placeholder src. */
@@ -2340,9 +2342,7 @@ private fun ThreadPage.imageSources(): Sequence<String> = sequence {
     readerPoll()?.options?.forEach { option -> option.readerImageUrl()?.let { yield(it) } }
 }
 
-internal fun ThreadPage.threadImageUrls(): Set<String> = imageSources().filterTo(linkedSetOf()) {
-    it.startsWith("https://") || it.startsWith("http://")
-}
+internal fun ThreadPage.threadImageUrls(): Set<String> = imageSources().filterTo(linkedSetOf(), String::hasHttpScheme)
 
 /** Only the read-time copy contains local URIs and manual retry references. */
 private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPage {

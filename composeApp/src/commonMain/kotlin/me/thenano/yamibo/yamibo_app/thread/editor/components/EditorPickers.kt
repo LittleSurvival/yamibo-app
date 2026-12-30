@@ -33,6 +33,7 @@ import me.thenano.yamibo.yamibo_app.components.feedback.YamiboLoadingContent
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.util.rememberImageRequest
 
 @Composable
@@ -156,7 +157,7 @@ internal fun EditorAlbumDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) 
                 }) { page ->
                     val available = page.photos.filter { item ->
                         val url = item.url.orEmpty()
-                        (url.startsWith("https://") || url.startsWith("http://")) &&
+                        url.hasHttpScheme() &&
                             url.none { it == '[' || it == ']' || it.isISOControl() }
                     }
                     Column {

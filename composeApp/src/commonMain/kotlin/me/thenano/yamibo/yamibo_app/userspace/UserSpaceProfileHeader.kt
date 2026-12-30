@@ -34,6 +34,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.userspace.album.IAlbumScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
@@ -233,7 +234,7 @@ private fun ProfileInfoTable(profile: ProfilePage, onOpenHomepage: (String) -> U
     val birthplace = field("birthplace") ?: listOfNotNull(
         field("birthprovince"), field("birthcity"), field("birthdist"), field("birthcommunity"),
     ).joinToString(" ").ifBlank { null }
-    val homepage = field("site")?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+    val homepage = field("site")?.takeIf(String::hasHttpScheme)
     val basicFields = setOf(
         "gender", "birthday", "birthplace", "birthprovince", "birthcity", "birthdist", "birthcommunity", "education",
     )
