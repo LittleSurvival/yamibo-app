@@ -4,7 +4,6 @@ import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.model.FavoriteTarget
-import io.github.littlesurvival.dto.model.FavoriteType
 import io.github.littlesurvival.dto.page.ForumPage
 import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.page.SearchPage
@@ -12,8 +11,7 @@ import io.github.littlesurvival.dto.payload.DeleteFavoritePayload
 import io.github.littlesurvival.dto.payload.FavoritePayload
 import io.github.littlesurvival.dto.payload.SearchPayload
 import io.github.littlesurvival.dto.query.AddFavoriteQuery
-import io.github.littlesurvival.dto.query.DeleteFavoriteQuery
-import io.github.littlesurvival.dto.query.FavoriteQuery
+import io.github.littlesurvival.dto.query.DeleteFavoriteTargetQuery
 import io.github.littlesurvival.dto.query.ForumFilter
 import io.github.littlesurvival.dto.query.ForumOrder
 import io.github.littlesurvival.dto.query.ForumQuery
@@ -54,9 +52,6 @@ class ForumRepositoryImpl(
     private val homeCache = diskCacheFactory.create<HomePage>("home_page", maxSize = 1, expiration = 12.hours)
     private val homeLoader = HomePageLoader(homeCache, cookieStore)
     private val forumCache = ForumPageCache(diskCacheFactory)
-    private val favoriteSynchronizer = ForumFavoriteSynchronizer(forumFavoriteStore) { page ->
-        yamiboClient.home.space.favorite.get(FavoriteQuery(FavoriteType.Forum, page))
-    }
 
     override val favoriteForums = forumFavoriteStore.favorites
 
@@ -66,7 +61,9 @@ class ForumRepositoryImpl(
         return homeLoader.fetch(
             session = session,
             request = { awaitHomeRequest { yamiboClient.forum.index.get() } },
-            onValidated = favoriteSynchronizer::applyHomePage,
+            onValidated = { page ->
+                forumFavoriteStore.replaceMembership(page.favoriteForums.mapTo(linkedSetOf()) { it.fid })
+            },
         )
     }
 
@@ -98,7 +95,12 @@ class ForumRepositoryImpl(
     ): YamiboResult<SearchPage> {
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
         if (query.isBlank() || formHash.value.isBlank() || (forumId != null && forumId.value <= 0)) return invalidRequest()
-        return yamiboClient.search.forum.post(SearchPayload(formHash, query, forumId))
+        val payload = SearchPayload(formHash, query, forumId)
+        return if (forumId == null) {
+            yamiboClient.search.forum.post(payload)
+        } else {
+            yamiboClient.search.curforum.post(payload)
+        }
     }
 
     override suspend fun fetchSearchById(
@@ -124,11 +126,12 @@ class ForumRepositoryImpl(
 
     override suspend fun removeFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<String> {
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
-        if (formHash.value.isBlank()) return invalidRequest()
-        return favoriteSynchronizer.removeFavorite(forumId) { favoriteId ->
-            yamiboClient.home.spacecp.favorite.post(
-                DeleteFavoriteQuery(favoriteId), DeleteFavoritePayload(formHash),
-            ).mapSuccess { it.message }
+        if (forumId.value <= 0 || formHash.value.isBlank()) return invalidRequest()
+        return yamiboClient.home.spacecp.favorite.post(
+            DeleteFavoriteTargetQuery(FavoriteTarget.Forum(forumId)), DeleteFavoritePayload(formHash),
+        ).mapSuccess {
+            forumFavoriteStore.remove(forumId)
+            it.message
         }
     }
 

@@ -18,7 +18,6 @@ import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ThreadPage
-import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -28,7 +27,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
-import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalThreadRepository
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -75,7 +73,6 @@ internal fun CommentReaderScreen(
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val threadRepository = LocalThreadRepository.current
-    val authRepo = LocalAuthRepository.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val feedbackController = LocalAppFeedbackController.current
@@ -102,10 +99,6 @@ internal fun CommentReaderScreen(
     val scanMutex = remember(tid, authorId) { Mutex() }
     var useCachedPages by remember(tid, authorId) { mutableStateOf(true) }
     var targetCommentHandled by remember(tid, oPostId, targetCommentPid) { mutableStateOf(false) }
-
-    fun getFormHash(): FormHash? {
-        return authRepo.currentFormHash()
-    }
 
     val handleReply: (PostId?) -> Unit = { pid ->
         val replyPageUrl = if (pid == null) normalizeYamiboUrl("forum.php?mod=post&action=reply&tid=${tid.value}&reppost=0&page=$currentFullPage&mobile=2")
@@ -257,35 +250,8 @@ internal fun CommentReaderScreen(
                                     onEdit = handleEdit,
                                     threadTitle = postTitle,
                                     linkContext = htmlLinkContext,
-                                    onLoadRateOptions = { threadRepository.fetchRatePopoutPage(tid, post.pid) },
                                     onLoadRateResults = { threadRepository.fetchRateResults(tid, post.pid) },
                                     onLoadVoters = { optionId, page -> threadRepository.fetchVoters(tid, optionId, page) },
-                                    onRate = { scores, reason, noticeAuthor ->
-                                        val formHash = getFormHash()
-                                        if (formHash == null) {
-                                            feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
-                                            return@PostRenderer
-                                        }
-                                        scope.launch {
-                                            when (val res = threadRepository.ratePost(tid, post.pid, scores, reason, formHash, noticeAuthor)) {
-                                                is YamiboResult.Success -> feedbackController.post(i18n("評分成功，刷新後更新評分/點評狀態"))
-                                                else -> feedbackController.post(i18n("評分失敗: {}", i18n(errorMessages.resolve(res))))
-                                            }
-                                        }
-                                    },
-                                    onComment = { message ->
-                                        val formHash = getFormHash()
-                                        if (formHash == null) {
-                                            feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
-                                            return@PostRenderer
-                                        }
-                                        scope.launch {
-                                            when (val res = threadRepository.commentPost(tid, post.pid, message, formHash)) {
-                                                is YamiboResult.Success -> feedbackController.post(i18n("點評成功，刷新後更新評分/點評狀態"))
-                                                else -> feedbackController.post(i18n("點評失敗: {}", i18n(errorMessages.resolve(res))))
-                                            }
-                                        }
-                                    },
                                     onReply = { handleReply(post.pid) }
                                 )
 

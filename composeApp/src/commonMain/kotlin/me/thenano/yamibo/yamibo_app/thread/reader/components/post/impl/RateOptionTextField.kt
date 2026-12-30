@@ -49,6 +49,7 @@ internal fun RateOptionTextField(
                 if (options.isNotEmpty()) {
                     TextButton(
                         onClick = { showPicker = true },
+                        enabled = enabled,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.textButtonColors(contentColor = YamiboTheme.colors.brownPrimary),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

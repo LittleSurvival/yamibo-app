@@ -5,6 +5,7 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isLoginRequired
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isMaintenance
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
+import me.thenano.yamibo.yamibo_app.repository.servernotice.sdkFailureMessage
 
 internal data class FavoriteSyncFailureMessages(
     val notLoggedIn: String,
@@ -32,7 +33,7 @@ internal fun YamiboResult<*>.favoriteSyncFailureMessage(
         else -> message()
     }
     is YamiboResult.WafChallenge -> message()
-    is YamiboResult.Failure -> truncateFavoriteMessage(message())
+    is YamiboResult.Failure -> truncateFavoriteMessage(sdkFailureMessage(reason))
     is YamiboResult.Success -> error("Success result has no failure message")
 }
 
@@ -57,7 +58,7 @@ internal fun YamiboResult<*>.favoriteUpdateFailureReason(
         else -> message()
     }
     is YamiboResult.WafChallenge -> message()
-    is YamiboResult.Failure -> message()
+    is YamiboResult.Failure -> sdkFailureMessage(reason)
     is YamiboResult.Success -> error("Success result has no failure reason")
 }
 

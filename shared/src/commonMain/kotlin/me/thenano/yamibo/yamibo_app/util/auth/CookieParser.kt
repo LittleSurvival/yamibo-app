@@ -32,4 +32,4 @@ fun composeYamiboClientCookieHeader(
     }.joinToString("; ")
 }
 
-private const val NOX_COOKIE_NAME = "nox_jst_v1"
+internal const val NOX_COOKIE_NAME = "nox_jst_v1"

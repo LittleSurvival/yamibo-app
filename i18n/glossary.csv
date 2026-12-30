@@ -663,7 +663,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 "載入失敗, 可選擇直接填寫",Failed to load; you can enter manually,"載入失敗, 可選擇直接填寫","载入失败, 可选择直接填写"
 正在載入選項,Loading options,正在載入選項,正在载入选项
 本帖評分,Rate this post,本帖評分,本帖評分
-評分成功，刷新後更新評分/點評狀態,"Rating successful, update rating/review status after refreshing",評分成功，刷新後更新評分/點評狀態,評分成功，刷新後更新評分/點評狀態
+評分成功，刷新後更新評分/點評狀態,Rating submitted. Refresh to see it.,評分成功，刷新後更新評分/點評狀態,評分成功，刷新後更新評分/點評狀態
 補簽,Re-signing,補簽,補簽
 补签,Re-signing,补签,补签
 已讀完所有章節,Read all chapters,已讀完所有章節,已讀完所有章節
@@ -784,7 +784,7 @@ Tag 漫畫,Tag comics,Tag 漫畫,Tag 漫畫
 前天,the day before yesterday,前天,前天
 目前背景同步所需的主要存取都已就緒。,The main access required for background synchronization is now in place.,目前背景同步所需的主要存取都已就緒。,目前背景同步所需的主要存取都已就緒。
 通知欄可正常顯示背景同步進度與完成結果。,The notification bar can display the background synchronization progress and completion results normally.,通知欄可正常顯示背景同步進度與完成結果。,通知欄可正常顯示背景同步進度與完成結果。
-點評成功，刷新後更新評分/點評狀態,"The review is successful, and the rating/review status will be updated after refreshing.",點評成功，刷新後更新評分/點評狀態,點評成功，刷新後更新評分/點評狀態
+點評成功，刷新後更新評分/點評狀態,Comment posted. Refresh to see it.,點評成功，刷新後更新評分/點評狀態,點評成功，刷新後更新評分/點評狀態
 智能更新策略尚未接入，暫停週期背景檢查。,"The smart update policy has not been accessed yet, and the periodic background check is suspended.",智能更新策略尚未接入，暫停週期背景檢查。,智能更新策略尚未接入，暫停週期背景檢查。
 找不到指定的樓層，已跳轉至最接近的樓層,The specified floor cannot be found. Jumped to the nearest floor.,找不到指定的樓層，已跳轉至最接近的樓層,找不到指定的樓層，已跳轉至最接近的樓層
 星星按鈕可直接收藏，長按可指定小集合,"The star button can be directly collected, and a long press can be used to specify a small favorite.",星星按鈕可直接收藏，長按可指定小集合,星星按鈕可直接收藏，長按可指定小集合
@@ -986,3 +986,18 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 伺服器回傳的資料格式有誤，請稍後重試。,The server returned invalid data. Try again later.,伺服器回傳的資料格式有誤，請稍後重試。,服务器返回的数据格式有误，请稍后重试。
 推薦,Recommended,推薦,推荐
 熱門,Popular,熱門,热门
+群聊,Group chat,群聊,群聊
+留言已送出，等待審核,Comment submitted for review,留言已送出，等待審核,留言已送出，等待审核
+目前無法評分,Rating is unavailable right now,目前無法評分,目前无法评分
+評分理由（必填）,Reason for rating (required),評分理由（必填）,评分理由（必填）
+目前無法點評,Commenting is unavailable right now,目前無法點評,目前无法点评
+驗證碼,Verification code,驗證碼,验证码
+更換驗證碼,Get a new code,更換驗證碼,更换验证码
+請輸入答案,Enter your answer,請輸入答案,请输入答案
+請完成驗證後再發布,Complete verification before posting,請完成驗證後再發布,请完成验证后再发布
+驗證碼載入失敗,Could not load the verification code,驗證碼載入失敗,验证码加载失败
+無法確認操作結果，請先重新整理並確認目前狀態。,Could not confirm the result. Refresh and check the current status before trying again.,無法確認操作結果，請先重新整理並確認目前狀態。,无法确认操作结果，请先刷新并确认当前状态。
+送出評分,Submit rating,送出評分,提交评分
+送出點評,Post comment,送出點評,提交点评
+私訊服務暫時無法使用，請稍後再試。,Private messages are temporarily unavailable. Please try again later.,私訊服務暫時無法使用，請稍後再試。,私信服务暂时无法使用，请稍后再试。
+重新載入表單,Reload form,重新載入表單,重新加载表单

@@ -2,6 +2,7 @@ package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.FriendSubmitField
+import io.github.littlesurvival.dto.page.GroupMessagePage
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
 import io.github.littlesurvival.dto.page.ProfilePage
@@ -15,6 +16,7 @@ import io.github.littlesurvival.dto.response.AddFriendResponse
 import io.github.littlesurvival.dto.response.FriendResponse
 import io.github.littlesurvival.dto.response.SendPrivateMessageResponse
 import io.github.littlesurvival.dto.response.UnreadFlags
+import io.github.littlesurvival.dto.value.ConversationId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
@@ -49,9 +51,10 @@ interface UserSpaceRepository {
         form: AddFriendResponse,
         formHash: FormHash,
         note: String = "",
-        groupId: Int = 1,
+        groupId: Int = 0,
     ): YamiboResult<FriendResponse>
     suspend fun fetchPrivateMessagePage(toUser: UserId, page: Int? = null): YamiboResult<PrivateMessagePage>
+    suspend fun fetchGroupMessagePage(plid: ConversationId, page: Int? = null): YamiboResult<GroupMessagePage>
     suspend fun sendPrivateMessage(
         replyTo: PrivateMessageId?,
         toUser: UserId,

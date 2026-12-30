@@ -1,12 +1,10 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.post
 
 import YamiboIcons
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,18 +12,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.Poll
@@ -33,9 +28,8 @@ import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.model.Viewer
 import io.github.littlesurvival.dto.page.RatingPage
 import io.github.littlesurvival.dto.page.VotersPage
-import io.github.littlesurvival.dto.payload.CreditScore
-import io.github.littlesurvival.dto.response.RateFormResponse
 import io.github.littlesurvival.dto.value.PollOptionId
+import kotlinx.coroutines.flow.first
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboActionChip
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -47,6 +41,7 @@ import me.thenano.yamibo.yamibo_app.repository.thread.hasRatings
 import me.thenano.yamibo.yamibo_app.repository.thread.isReadable
 import me.thenano.yamibo.yamibo_app.repository.thread.isReaderFile
 import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.*
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.debugPerfLog
@@ -113,10 +108,7 @@ fun PostRenderer(
     poll: Poll? = null,
     onVote: (suspend (List<PollOptionId>) -> Boolean)? = null,
     onLoadVoters: (suspend (PollOptionId?, Int) -> YamiboResult<VotersPage>)? = null,
-    onLoadRateOptions: (suspend () -> YamiboResult<RateFormResponse>)? = null,
     onLoadRateResults: (suspend () -> YamiboResult<RatingPage>)? = null,
-    onRate: ((List<CreditScore>, String, Boolean) -> Unit)? = null,
-    onComment: ((String) -> Unit)? = null,
     onReply: (() -> Unit)? = null,
     onEdit: ((Post) -> Unit)? = null,
     networkActions: Boolean = true,
@@ -201,12 +193,12 @@ fun PostRenderer(
     val canOpenProfile = post.author.uid.value > 0 && post.author.anonymous != true
     val canAct = networkActions && viewer?.isLoggedIn == true
     val canOpenManagement = canAct && (viewer.isModerator == true || viewer.isAdmin == true)
-    val canRate = networkActions && readable && post.permissions.canRate && onRate != null && onLoadRateOptions != null
-    val canComment = networkActions && readable && post.permissions.canComment && onComment != null
+    val canRate = canAct && readable && post.permissions.canRate
+    val canComment = canAct && readable && post.permissions.canComment
     val canReply = networkActions && readable && post.permissions.canReply && onReply != null
-    var showRateDialog by remember(post.pid) { mutableStateOf(false) }
+    var showRateDialog by remember(post.pid, viewer?.uid) { mutableStateOf(false) }
     var showRateResultsDialog by remember(post.pid) { mutableStateOf(false) }
-    var showCommentDialog by remember(post.pid) { mutableStateOf(false) }
+    var showCommentDialog by remember(post.pid, viewer?.uid) { mutableStateOf(false) }
     val navigator = LocalNavigator.current
 
     Box(
@@ -443,84 +435,16 @@ fun PostRenderer(
         )
     }
 
-    if (showRateDialog && canRate) {
-        RateDialog(
-            onLoad = onLoadRateOptions,
-            onRate = onRate,
-            onDismiss = { showRateDialog = false },
-        )
-    }
-
-    if (showCommentDialog && canComment) {
-        var commentInput by remember { mutableStateOf("") }
-        Dialog(onDismissRequest = { showCommentDialog = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = YamiboTheme.colors.creamSurface
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = i18n("點評"),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = YamiboTheme.colors.brownPrimary,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .background(
-                                YamiboTheme.colors.creamBackground.copy(alpha = 0.5f),
-                                RoundedCornerShape(8.dp)
-                            )
-                            .padding(8.dp)
-                    ) {
-                        BasicTextField(
-                            value = commentInput,
-                            onValueChange = { commentInput = it },
-                            modifier = Modifier.fillMaxSize(),
-                            textStyle = TextStyle(
-                                color = YamiboTheme.colors.textDark,
-                                fontSize = 16.sp
-                            ),
-                            cursorBrush = SolidColor(YamiboTheme.colors.brownPrimary)
-                        )
-                        if (commentInput.isEmpty()) {
-                            Text(
-                                i18n("輸入內容..."),
-                                color = YamiboTheme.colors.textDark.copy(alpha = 0.4f),
-                                fontSize = 16.sp,
-                                modifier = Modifier.align(Alignment.TopStart)
-                            )
-                        }
-                    }
-                    
-                    Spacer(modifier = Modifier.height(24.dp))
-                    
-                    Button(
-                        onClick = {
-                            onComment(commentInput)
-                            showCommentDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = YamiboTheme.colors.brownDeep,
-                            disabledContainerColor = YamiboTheme.colors.brownDeep.copy(alpha = 0.5f)
-                        ),
-                        enabled = commentInput.isNotBlank()
-                    ) {
-                        Text(i18n("發布"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+    if (canAct && (showRateDialog || showCommentDialog)) {
+        // Form tokens, verification answers and drafts belong to the opening session.
+        val account = remember { UserStore.accountRevision }
+        LaunchedEffect(account) {
+            UserStore.accountRevisions.first { it != account }
+            showRateDialog = false
+            showCommentDialog = false
         }
+        if (showRateDialog && canRate) RateDialog(post, viewer.uid) { showRateDialog = false }
+        if (showCommentDialog && canComment) CommentDialog(post, viewer.uid) { showCommentDialog = false }
     }
 }
 

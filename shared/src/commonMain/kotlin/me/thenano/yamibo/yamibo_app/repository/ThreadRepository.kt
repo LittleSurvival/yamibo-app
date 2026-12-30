@@ -1,15 +1,19 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.PostCaptcha
 import io.github.littlesurvival.dto.page.ComicPagesPage
 import io.github.littlesurvival.dto.page.RatingPage
 import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.page.VotersPage
 import io.github.littlesurvival.dto.payload.CreditScore
+import io.github.littlesurvival.dto.payload.PostVerification
 import io.github.littlesurvival.dto.response.FavoriteResponse
+import io.github.littlesurvival.dto.response.PostCommentFormResponse
 import io.github.littlesurvival.dto.response.PostCommentResponse
 import io.github.littlesurvival.dto.response.RateFormResponse
 import io.github.littlesurvival.dto.response.RateResponse
+import io.github.littlesurvival.dto.response.SeccodeImage
 import io.github.littlesurvival.dto.response.VoteResponse
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
@@ -50,11 +54,12 @@ interface ThreadRepository {
         noticeAuthor: Boolean = false,
     ): YamiboResult<RateResponse>
 
+    suspend fun fetchCommentForm(tId: ThreadId, pId: PostId): YamiboResult<PostCommentFormResponse>
+    suspend fun fetchCommentCaptcha(captcha: PostCaptcha): YamiboResult<SeccodeImage>
     suspend fun commentPost(
-        tId: ThreadId,
-        pId: PostId,
+        form: PostCommentFormResponse,
         message: String,
-        formHash: FormHash,
+        verification: PostVerification? = null,
     ): YamiboResult<PostCommentResponse>
 
     fun knownPageForPost(tid: ThreadId, author: UserId?, pid: PostId): Int?

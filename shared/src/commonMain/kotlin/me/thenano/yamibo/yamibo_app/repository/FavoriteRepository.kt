@@ -5,6 +5,7 @@ import io.github.littlesurvival.dto.model.FavoriteType
 import io.github.littlesurvival.dto.page.FavoritePage
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
+import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 
 interface FavoriteRepository {
@@ -15,7 +16,8 @@ interface FavoriteRepository {
     ): YamiboResult<FavoritePage>
 
     suspend fun removeFavorite(
-        favoriteId: FavoriteId,
+        threadId: ThreadId,
+        favoriteId: FavoriteId?,
         formHash: FormHash,
     ): YamiboResult<String>
 }

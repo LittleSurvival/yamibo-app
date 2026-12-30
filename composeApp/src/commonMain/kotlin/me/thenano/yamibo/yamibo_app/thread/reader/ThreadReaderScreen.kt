@@ -46,7 +46,6 @@ import io.github.littlesurvival.dto.model.Poll
 import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.page.ComicChapter
 import io.github.littlesurvival.dto.page.ThreadPage
-import io.github.littlesurvival.dto.payload.CreditScore
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -956,14 +955,10 @@ internal fun ThreadReaderScreen(
         if (threadInfo != null) favoriteRepository.syncFavoriteMetadata(favoriteTarget())
     }
 
-    fun getFormHash(): FormHash? {
-        return authRepo.currentFormHash()
-    }
-
     var refreshThreadAfterVote: (suspend () -> Unit)? = null
 
     val handleVote: suspend (List<PollOptionId>) -> Boolean = { optionIds ->
-        val formHash = getFormHash()
+        val formHash = authRepo.currentFormHash()
         val fId = threadForum?.fid
         if (formHash == null || fId == null) {
             feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
@@ -979,34 +974,6 @@ internal fun ThreadReaderScreen(
                 else -> {
                     feedbackController.post(i18n("投票失敗: {}", i18n(errorMessages.resolve(res))))
                     false
-                }
-            }
-        }
-    }
-
-    val handleRate: (PostId, List<CreditScore>, String, Boolean) -> Unit = { pid, scores, reason, noticeAuthor ->
-        val formHash = getFormHash()
-        if (formHash == null) {
-            feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
-        } else {
-            scope.launch {
-                when (val res = threadRepository.ratePost(tid, pid, scores, reason, formHash, noticeAuthor)) {
-                    is YamiboResult.Success -> feedbackController.post(i18n("評分成功，刷新後更新評分/點評狀態"))
-                    else -> feedbackController.post(i18n("評分失敗: {}", i18n(errorMessages.resolve(res))))
-                }
-            }
-        }
-    }
-
-    val handleComment: (PostId, String) -> Unit = { pid, message ->
-        val formHash = getFormHash()
-        if (formHash == null) {
-            feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
-        } else {
-            scope.launch {
-                when (val res = threadRepository.commentPost(tid, pid, message, formHash)) {
-                    is YamiboResult.Success -> feedbackController.post(i18n("點評成功，刷新後更新評分/點評狀態"))
-                    else -> feedbackController.post(i18n("點評失敗: {}", i18n(errorMessages.resolve(res))))
                 }
             }
         }
@@ -3261,6 +3228,7 @@ internal fun ThreadReaderScreen(
                                     ReaderEntryKind.WholePost -> {
                                         PostRenderer(
                                             post = post,
+                                            networkActions = !offlineOnly,
                                             viewer = currentThreadPage?.viewer.takeUnless { offlineOnly },
                                             poll = threadPoll,
                                             onEdit = handleEdit,
@@ -3396,12 +3364,6 @@ internal fun ThreadReaderScreen(
                                                     verticalPadding = 0.dp,
                                                     networkActions = !offlineOnly,
                                                     onVote = handleVote,
-                                                    onLoadRateOptions = {
-                                                        threadRepository.fetchRatePopoutPage(
-                                                            tid,
-                                                            post.pid
-                                                        )
-                                                    },
                                                     onLoadRateResults = {
                                                         threadRepository.fetchRateResults(
                                                             tid,
@@ -3415,15 +3377,6 @@ internal fun ThreadReaderScreen(
                                                             page
                                                         )
                                                     },
-                                                    onRate = { score, reason, noticeAuthor ->
-                                                        handleRate(
-                                                            post.pid,
-                                                            score,
-                                                            reason,
-                                                            noticeAuthor
-                                                        )
-                                                    },
-                                                    onComment = { message -> handleComment(post.pid, message) },
                                                     onReply = { handleReply(post.pid) },
                                                 )
                                             }
@@ -3483,12 +3436,6 @@ internal fun ThreadReaderScreen(
                                                 verticalPadding = 0.dp,
                                                 networkActions = !offlineOnly,
                                                 onVote = handleVote,
-                                                onLoadRateOptions = {
-                                                    threadRepository.fetchRatePopoutPage(
-                                                        tid,
-                                                        post.pid
-                                                    )
-                                                },
                                                 onLoadRateResults = {
                                                     threadRepository.fetchRateResults(
                                                         tid,
@@ -3502,15 +3449,6 @@ internal fun ThreadReaderScreen(
                                                         page
                                                     )
                                                 },
-                                                onRate = { score, reason, noticeAuthor ->
-                                                    handleRate(
-                                                        post.pid,
-                                                        score,
-                                                        reason,
-                                                        noticeAuthor
-                                                    )
-                                                },
-                                                onComment = { message -> handleComment(post.pid, message) },
                                                 onReply = { handleReply(post.pid) },
                                             )
                                         }
@@ -3625,12 +3563,6 @@ internal fun ThreadReaderScreen(
                                                     linkContext = htmlLinkContext,
                                                     networkActions = !offlineOnly,
                                                     onVote = handleVote,
-                                                    onLoadRateOptions = {
-                                                        threadRepository.fetchRatePopoutPage(
-                                                            tid,
-                                                            post.pid
-                                                        )
-                                                    },
                                                     onLoadRateResults = {
                                                         threadRepository.fetchRateResults(
                                                             tid,
@@ -3644,15 +3576,6 @@ internal fun ThreadReaderScreen(
                                                             page
                                                         )
                                                     },
-                                                    onRate = { score, reason, noticeAuthor ->
-                                                        handleRate(
-                                                            post.pid,
-                                                            score,
-                                                            reason,
-                                                            noticeAuthor
-                                                        )
-                                                    },
-                                                    onComment = { message -> handleComment(post.pid, message) },
                                                     onReply = { handleReply(post.pid) },
                                                     cachedHeightPx = if (hasTrackedImages) postHeightCache[postId] else null,
                                                     onHeightChanged = if (hasTrackedImages) {
@@ -3877,12 +3800,6 @@ internal fun ThreadReaderScreen(
                                                             verticalPadding = 0.dp,
                                                             networkActions = !offlineOnly,
                                                             onVote = handleVote,
-                                                            onLoadRateOptions = {
-                                                                threadRepository.fetchRatePopoutPage(
-                                                                    tid,
-                                                                    post.pid
-                                                                )
-                                                            },
                                                             onLoadRateResults = {
                                                                 threadRepository.fetchRateResults(
                                                                     tid,
@@ -3896,15 +3813,6 @@ internal fun ThreadReaderScreen(
                                                                     page
                                                                 )
                                                             },
-                                                            onRate = { score, reason, noticeAuthor ->
-                                                                handleRate(
-                                                                    post.pid,
-                                                                    score,
-                                                                    reason,
-                                                                    noticeAuthor
-                                                                )
-                                                            },
-                                                            onComment = { message -> handleComment(post.pid, message) },
                                                             onReply = { handleReply(post.pid) },
                                                         )
                                                     }
@@ -3971,12 +3879,6 @@ internal fun ThreadReaderScreen(
                                                         bottomPadding = if (entry.separateHeavyFooter) 8.dp else 0.dp,
                                                         networkActions = !offlineOnly,
                                                         onVote = handleVote,
-                                                        onLoadRateOptions = {
-                                                            threadRepository.fetchRatePopoutPage(
-                                                                tid,
-                                                                post.pid
-                                                            )
-                                                        },
                                                         onLoadRateResults = {
                                                             threadRepository.fetchRateResults(
                                                                 tid,
@@ -3990,15 +3892,6 @@ internal fun ThreadReaderScreen(
                                                                 page
                                                             )
                                                         },
-                                                        onRate = { score, reason, noticeAuthor ->
-                                                            handleRate(
-                                                                post.pid,
-                                                                score,
-                                                                reason,
-                                                                noticeAuthor
-                                                            )
-                                                        },
-                                                        onComment = { message -> handleComment(post.pid, message) },
                                                         onReply = { handleReply(post.pid) },
                                                     )
                                                 }
@@ -4880,8 +4773,6 @@ private fun ThreadReaderMeasureHost(
                                 onVote = { true },
                                 onLoadRateResults = { error("Measurement does not load ratings") },
                                 onLoadVoters = { _, _ -> error("Measurement does not load voters") },
-                                onRate = { _, _, _ -> },
-                                onComment = {},
                                 onReply = {},
                             )
                         }

@@ -4,6 +4,7 @@ import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.dto.model.FriendSubmitField
+import io.github.littlesurvival.dto.page.GroupMessagePage
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.PrivateMessagePage
 import io.github.littlesurvival.dto.page.ProfilePage
@@ -19,6 +20,7 @@ import io.github.littlesurvival.dto.query.BlogOrder
 import io.github.littlesurvival.dto.query.BlogView
 import io.github.littlesurvival.dto.query.FriendQuery
 import io.github.littlesurvival.dto.query.FriendView
+import io.github.littlesurvival.dto.query.GroupMessageQuery
 import io.github.littlesurvival.dto.query.PageQuery
 import io.github.littlesurvival.dto.query.PrivateMessageQuery
 import io.github.littlesurvival.dto.query.ProfileQuery
@@ -29,6 +31,7 @@ import io.github.littlesurvival.dto.response.AddFriendResponse
 import io.github.littlesurvival.dto.response.FriendResponse
 import io.github.littlesurvival.dto.response.SendPrivateMessageResponse
 import io.github.littlesurvival.dto.response.UnreadFlags
+import io.github.littlesurvival.dto.value.ConversationId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
@@ -152,6 +155,18 @@ class UserSpaceRepositoryImpl(
                 response,
                 alias = privateMessageKey(toUser, response.pagination.page),
             )
+        }
+
+    override suspend fun fetchGroupMessagePage(plid: ConversationId, page: Int?): YamiboResult<GroupMessagePage> =
+        session.request { home.space.pm.get(GroupMessageQuery(plid, page)) }.flatMapSuccess { response ->
+            if (!response.viewer.isLoggedIn || response.viewer.uid.value != session.currentUid()) {
+                return@flatMapSuccess loginRequired()
+            }
+            // Opening the latest nonempty group page marks it read.
+            if (response.messages.isNotEmpty() && (page == null || response.pagination.hasMore == false)) {
+                clearMessagePages()
+            }
+            YamiboResult.Success(response)
         }
 
     override suspend fun sendPrivateMessage(

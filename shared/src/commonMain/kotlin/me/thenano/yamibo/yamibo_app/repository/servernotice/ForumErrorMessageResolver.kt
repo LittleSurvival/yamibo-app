@@ -28,11 +28,30 @@ private val HTTP_ENVELOPE = Regex(
     """^\[HTTP (\d{3})][^\r\n]*\r?\n[ \t]*url[ \t]*:[ \t]*(\S+)[ \t]*\r?\n[ \t]*body[ \t]*:""",
 )
 
+internal fun sdkFailureMessage(reason: String): String = when (reason) {
+    "Login changed during request" -> i18n("登入帳號已變更，請重新整理")
+    "Unexpected favorite operation or target. Refresh the list.",
+    "Unexpected friend operation result. Refresh the current relationship.",
+    "Unexpected message receipt. Refresh the conversation before sending again.",
+    "Unexpected blog comment result" -> i18n("無法確認操作結果，請先重新整理並確認目前狀態。")
+    "Unexpected forum in search result",
+    "Unexpected mailbox target",
+    "Unexpected friend list type",
+    "Unexpected friend form viewer or target",
+    "Unexpected guest friend requests",
+    "Unexpected blog target",
+    "Unexpected blog source",
+    "Unexpected hidden comment content" -> i18n("伺服器回傳的資料格式有誤，請稍後重試。")
+    "No supported forum captcha on this form" -> i18n("驗證碼載入失敗")
+    else -> reason
+}
+
 class ForumErrorMessageResolver(private val notices: ServerNoticeRepository) {
     suspend fun resolve(result: YamiboResult<*>): String = when (result) {
         is YamiboResult.ApiFailure -> when {
             result.statusCode == 524 -> notices.active524Message() ?: result.reason
             result.isLoginRequired -> i18n("請先登入")
+            result.code == "pm_storage_unavailable" -> i18n("私訊服務暫時無法使用，請稍後再試。")
             result.isMaintenance -> i18n("伺服器正在維護中")
             result.code == "app_client_required" -> i18n("伺服器無法識別此版本，請更新 App 後重試。")
             result.statusCode == 403 && result.reason == result.code -> i18n("沒有權限存取此內容。")
@@ -50,6 +69,6 @@ class ForumErrorMessageResolver(private val notices: ServerNoticeRepository) {
             original.startsWith("Unsupported REST API version") -> i18n("伺服器無法識別此版本，請更新 App 後重試。")
             original.startsWith("Invalid REST ") || original.startsWith("REST error response") ->
                 i18n("伺服器回傳的資料格式有誤，請稍後重試。")
-            else -> original
+            else -> sdkFailureMessage(original)
         }
 }

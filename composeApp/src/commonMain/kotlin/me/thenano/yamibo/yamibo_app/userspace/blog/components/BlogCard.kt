@@ -18,6 +18,7 @@ import io.github.littlesurvival.dto.model.BlogSummary
 import io.github.littlesurvival.dto.model.User
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserIdentityRow
+import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 @Composable
 internal fun BlogCard(
@@ -39,8 +40,8 @@ internal fun BlogCard(
             Text(blog.title, color = colors.textStrong, fontSize = 18.sp)
             Spacer(Modifier.height(6.dp))
             Text(
-                blog.description,
-                color = colors.brownPrimary.copy(alpha = 0.75f),
+                if (blog.contentVisible == false) i18n("沒有權限存取此內容。") else blog.description,
+                color = colors.textDark.copy(alpha = 0.8f),
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 maxLines = 3,

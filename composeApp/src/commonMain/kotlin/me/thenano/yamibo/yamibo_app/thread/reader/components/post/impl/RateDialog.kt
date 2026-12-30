@@ -14,36 +14,54 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
+import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.payload.CreditScore
 import io.github.littlesurvival.dto.response.RateFormResponse
 import io.github.littlesurvival.dto.value.CreditId
+import io.github.littlesurvival.dto.value.UserId
+import kotlinx.coroutines.launch
+import me.thenano.yamibo.yamibo_app.LocalAppFeedbackController
+import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
+import me.thenano.yamibo.yamibo_app.LocalThreadRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboPrimaryButton
+import me.thenano.yamibo.yamibo_app.components.input.afterKeyboardDismiss
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.thread.readerText
 import me.thenano.yamibo.yamibo_app.repository.thread.selectableScores
 
 @Composable
-internal fun RateDialog(
-    onLoad: suspend () -> YamiboResult<RateFormResponse>,
-    onRate: (List<CreditScore>, String, Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
+internal fun RateDialog(post: Post, viewerId: UserId, onDismiss: () -> Unit) {
+    val repository = LocalThreadRepository.current
+    val auth = LocalAuthRepository.current
+    val feedback = LocalAppFeedbackController.current
+    val scope = rememberCoroutineScope()
     val colors = YamiboTheme.colors
     val errors = LocalForumErrorMessageResolver.current
     var form by remember { mutableStateOf<RateFormResponse?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     val inputs = remember { mutableStateMapOf<CreditId, String>() }
     var reason by remember { mutableStateOf("") }
     var notify by remember { mutableStateOf(false) }
     LaunchedEffect(retry) {
         error = null
-        when (val result = onLoad()) {
+        when (val result = repository.fetchRatePopoutPage(post.tid, post.pid)) {
             is YamiboResult.Success -> {
-                form = result.value
-                notify = result.value.noticeAuthorDefault
+                val loaded = result.value
+                // Older plugins return canSubmit=false even for eligible members and omit all three hints.
+                val legacy = loaded.formHash == null && loaded.reasonRequired == null && loaded.noticeAuthorRequired == null
+                if (!loaded.viewer.isLoggedIn || loaded.viewer.uid != viewerId) {
+                    error = i18n("登入帳號已變更，請重新整理")
+                } else if (!loaded.canSubmit && !legacy) {
+                    error = i18n("目前無法評分")
+                } else {
+                    form = loaded
+                    notify = loaded.noticeAuthorRequired == true || loaded.noticeAuthorDefault
+                }
             }
             else -> error = i18n(errors.resolve(result))
         }
@@ -55,9 +73,11 @@ internal fun RateDialog(
         val value = inputs[credit.id]?.toIntOrNull()?.takeIf { it in allowed.getValue(credit.id) }
         value?.let { CreditScore(credit.id, it) }
     }
-    val canSubmit = scores.isNotEmpty() && scores.size == inputs.values.count { it.isNotBlank() }
+    val notifyRequired = form?.noticeAuthorRequired == true
+    val canSubmit = scores.isNotEmpty() && scores.size == inputs.values.count { it.isNotBlank() } &&
+        (form?.reasonRequired != true || reason.isNotBlank())
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         title = { Text(i18n("本帖評分"), fontWeight = FontWeight.Bold, fontSize = 20.sp) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -83,50 +103,80 @@ internal fun RateDialog(
                                 options = options.map { it.toString() },
                                 compactGrid = true,
                                 isError = value.isNotBlank() && scores.none { it.creditId == credit.id },
-                                enabled = options.isNotEmpty(),
+                                enabled = !submitting && options.isNotEmpty(),
                             )
                         }
                         RateOptionTextField(
                             value = reason,
                             onValueChange = { reason = it },
-                            label = { Text(i18n("評分理由"), fontSize = 12.sp) },
+                            enabled = !submitting,
+                            label = {
+                                Text(if (form?.reasonRequired == true) i18n("評分理由（必填）") else i18n("評分理由"), fontSize = 12.sp)
+                            },
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             pickerTitle = i18n("選擇評分理由"),
                             options = form?.defaultReasons.orEmpty(),
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { notify = !notify }.padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable(enabled = !notifyRequired && !submitting) { notify = !notify }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(i18n("通知作者"), color = colors.textDark, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Checkbox(
                                 checked = notify,
+                                enabled = !notifyRequired && !submitting,
                                 onCheckedChange = { notify = it },
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = colors.brownPrimary,
                                     uncheckedColor = colors.textDark.copy(alpha = 0.5f),
                                     checkmarkColor = colors.creamBackground,
+                                    disabledCheckedColor = colors.brownPrimary.copy(alpha = 0.65f),
+                                    disabledUncheckedColor = colors.textDark.copy(alpha = 0.4f),
                                 ),
                             )
                         }
+                        submitError?.let { Text(it, color = colors.redAccent) }
                     }
                 }
             }
         },
         confirmButton = {
             YamiboPrimaryButton(
-                text = i18n("提交"),
+                text = i18n("送出評分"),
                 busyText = i18n("提交中..."),
                 enabled = canSubmit,
-                busy = false,
-                onClick = {
-                    onRate(scores, reason, notify)
-                    onDismiss()
+                busy = submitting,
+                onClick = afterKeyboardDismiss {
+                    if (submitting) return@afterKeyboardDismiss
+                    val hash = form?.formHash ?: auth.currentFormHash()
+                    if (auth.userStore.currentUid() != viewerId.value || hash == null) {
+                        submitError = i18n("登入帳號已變更，請重新整理")
+                        return@afterKeyboardDismiss
+                    }
+                    submitting = true
+                    submitError = null
+                    scope.launch {
+                        try {
+                            when (val result = repository.ratePost(post.tid, post.pid, scores, reason, hash, notify)) {
+                                is YamiboResult.Success -> {
+                                    feedback.post(i18n("評分成功，刷新後更新評分/點評狀態"))
+                                    onDismiss()
+                                }
+                                else -> submitError = i18n("評分失敗: {}", i18n(errors.resolve(result)))
+                            }
+                        } finally {
+                            submitting = false
+                        }
+                    }
                 },
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(i18n("取消"), color = colors.brownPrimary) }
+            TextButton(onClick = onDismiss, enabled = !submitting) {
+                Text(i18n("取消"), color = colors.brownPrimary.copy(alpha = if (submitting) 0.4f else 1f))
+            }
         },
         containerColor = colors.creamSurface,
         titleContentColor = colors.brownPrimary,

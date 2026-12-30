@@ -4,13 +4,16 @@ import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
 import io.github.littlesurvival.core.mapSuccess
+import io.github.littlesurvival.dto.model.FavoriteTarget
 import io.github.littlesurvival.dto.model.FavoriteType
 import io.github.littlesurvival.dto.page.FavoritePage
 import io.github.littlesurvival.dto.payload.DeleteFavoritePayload
 import io.github.littlesurvival.dto.query.DeleteFavoriteQuery
+import io.github.littlesurvival.dto.query.DeleteFavoriteTargetQuery
 import io.github.littlesurvival.dto.query.FavoriteQuery
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
+import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.repository.FavoriteRepository
 import me.thenano.yamibo.yamibo_app.repository.servernotice.invalidRequest
@@ -39,13 +42,21 @@ class FavoriteRepositoryImpl(
     }
 
     override suspend fun removeFavorite(
-        favoriteId: FavoriteId,
+        threadId: ThreadId,
+        favoriteId: FavoriteId?,
         formHash: FormHash,
     ): YamiboResult<String> {
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
-        if (favoriteId.value <= 0 || formHash.value.isBlank()) return invalidRequest()
-        return yamiboClient.home.spacecp.favorite.post(
-            DeleteFavoriteQuery(favoriteId), DeleteFavoritePayload(formHash),
-        ).mapSuccess { it.message }
+        if (threadId.value <= 0 || formHash.value.isBlank() || (favoriteId != null && favoriteId.value <= 0)) {
+            return invalidRequest()
+        }
+        val favorites = yamiboClient.home.spacecp.favorite
+        val payload = DeleteFavoritePayload(formHash)
+        val result = if (favoriteId != null) {
+            favorites.post(DeleteFavoriteQuery(favoriteId), payload)
+        } else {
+            favorites.post(DeleteFavoriteTargetQuery(FavoriteTarget.Thread(threadId)), payload)
+        }
+        return result.mapSuccess { it.message }
     }
 }

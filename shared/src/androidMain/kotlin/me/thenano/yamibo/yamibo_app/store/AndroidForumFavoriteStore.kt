@@ -21,10 +21,6 @@ class AndroidForumFavoriteStore(context: Context) : ForumFavoriteStore {
         mutate { current -> forumIds.associateWith { current[it] } }
     }
 
-    override suspend fun enrichFavoriteIds(favoriteIds: Map<ForumId, FavoriteId>) {
-        mutate { current -> current.mapValues { (forumId, existingId) -> favoriteIds[forumId] ?: existingId } }
-    }
-
     override suspend fun upsert(forumId: ForumId, favoriteId: FavoriteId?) {
         mutate { current -> current + (forumId to favoriteId) }
     }

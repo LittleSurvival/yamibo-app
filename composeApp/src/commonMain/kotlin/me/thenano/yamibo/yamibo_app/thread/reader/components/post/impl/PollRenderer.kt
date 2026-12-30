@@ -81,8 +81,9 @@ fun PollRenderer(
     val maxChoices = if (poll.multiple) poll.maxChoices.takeIf { it > 0 }?.coerceAtMost(ids.size) ?: ids.size else 1
     val validChoices = remember(ids) { ids.isNotEmpty() && ids.all { it.value > 0 } && ids.distinct().size == ids.size }
     val expiresAt = poll.expirationTimestamp.takeIf { it in 1L..253402300799L }
-    val expired = expiresAt != null && expiresAt <= currentTimeMillis() / 1000L
-    val canVote = poll.canVote && validChoices && !expired && !submitted && onVote != null
+    val expired = poll.isExpired == true || (expiresAt != null && expiresAt <= currentTimeMillis() / 1000L)
+    val canVote = poll.canVote && poll.hasVoted != true && validChoices && !expired && !submitted && onVote != null
+    val canViewVoters = poll.resultsVisible && poll.publicVoters != false && onLoadVoters != null
     val pollInfo = if (poll.multiple) {
         i18n("多選投票 · 最多 {} 項 · {} 人參與", maxChoices, poll.votersCount)
     } else i18n("單選投票 · {} 人參與", poll.votersCount)
@@ -232,7 +233,7 @@ fun PollRenderer(
                 )
             }
 
-            if (poll.resultsVisible && onLoadVoters != null) {
+            if (canViewVoters) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = { showVoters = true },
@@ -253,7 +254,7 @@ fun PollRenderer(
         }
     }
 
-    if (showVoters && poll.resultsVisible && onLoadVoters != null) {
+    if (showVoters && canViewVoters) {
         VotersDialog(onLoad = onLoadVoters, onDismiss = { showVoters = false })
     }
 }

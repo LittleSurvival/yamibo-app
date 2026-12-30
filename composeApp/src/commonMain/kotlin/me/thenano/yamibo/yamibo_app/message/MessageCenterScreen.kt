@@ -216,7 +216,7 @@ private fun MessageCenterBody(
                             },
                             onUserClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
                             onNoticeUserClick = { userId -> navigator.navigate(IUserSpaceScreen(userId)) },
-                            onOpenPrivateMessage = { user -> navigator.navigate(IPrivateMessageScreen(user.uid, user.name)) },
+                            onOpenPrivateMessage = { navigator.navigate(it) },
                         )
                     }
                 }
@@ -348,7 +348,7 @@ private fun MessageCenterMainContent(
     onPageChange: (Int) -> Unit,
     onUserClick: (User) -> Unit,
     onNoticeUserClick: (UserId) -> Unit,
-    onOpenPrivateMessage: (User) -> Unit,
+    onOpenPrivateMessage: (IPrivateMessageScreen) -> Unit,
 ) {
     val listState = rememberLazyListState()
     StatusBarScrollToTop { listState.scrollToItem(0) }
@@ -361,10 +361,11 @@ private fun MessageCenterMainContent(
             is MessageCenterContent.PrivateMessages -> {
                 if (content.page.conversations.isEmpty()) item { MessageCenterEmptyListMessage(emptyMessage(selectedTab)) }
                 items(content.page.conversations, key = { "${it.target.uid.value}_${it.plid.value}" }) { message ->
+                    val destination = message.messageScreen()
                     PrivateMessageCard(
                         message,
-                        onUserClick = { onUserClick(message.target) },
-                        onAction = { onOpenPrivateMessage(message.target) },
+                        onUserClick = destination?.toUser?.let { { onUserClick(message.target) } },
+                        onAction = destination?.let { { onOpenPrivateMessage(it) } },
                     )
                 }
                 item { YamiboPageNavigation(pageNav = content.page.pagination, onPageChange = onPageChange) }

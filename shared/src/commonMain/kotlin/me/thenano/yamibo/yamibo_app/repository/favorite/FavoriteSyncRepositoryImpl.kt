@@ -620,11 +620,14 @@ class FavoriteSyncRepositoryImpl(
         val mapping = mappingQueries.getByItemId(itemId).executeAsOneOrNull()
 
         if (removeRemote && mapping != null) {
-            val remoteFavoriteId = mapping.remoteFavoriteId?.let { FavoriteId(it.toInt()) }
-                ?: return FavoriteSyncDeleteResult(
+            val threadId = item.asThreadIdOrNull()
+            if (threadId == null || threadId.value.toLong() != mapping.threadId) {
+                return FavoriteSyncDeleteResult(
                     false,
                     i18n("百合會收藏識別碼不可用。請到收藏頁使用「同步百合會收藏」重新對齊識別碼後再試。"),
                 )
+            }
+            val remoteFavoriteId = mapping.remoteFavoriteId?.let { FavoriteId(it.toInt()) }
 
             val formHash = when (val formHashResult = ensureFormHash()) {
                 is YamiboResult.Success -> formHashResult.value
@@ -634,7 +637,7 @@ class FavoriteSyncRepositoryImpl(
                 )
             }
 
-            when (val remoteResult = favoriteRepository.removeFavorite(remoteFavoriteId, formHash)) {
+            when (val remoteResult = favoriteRepository.removeFavorite(threadId, remoteFavoriteId, formHash)) {
                 is YamiboResult.Success -> Unit
                 else -> return FavoriteSyncDeleteResult(
                     false,

@@ -10,7 +10,6 @@ interface ForumFavoriteStore {
     val favorites: StateFlow<Map<ForumId, FavoriteId?>>
 
     suspend fun replaceMembership(forumIds: Set<ForumId>)
-    suspend fun enrichFavoriteIds(favoriteIds: Map<ForumId, FavoriteId>)
     suspend fun upsert(forumId: ForumId, favoriteId: FavoriteId?)
     suspend fun remove(forumId: ForumId)
     suspend fun clear()
