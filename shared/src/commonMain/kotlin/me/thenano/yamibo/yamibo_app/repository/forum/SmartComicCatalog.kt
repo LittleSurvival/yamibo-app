@@ -199,7 +199,7 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
     suspend fun load(
         fid: ForumId, seed: ComicChapter, local: List<ThreadSummary>, forum: ForumRepository,
         auth: AuthRepository, refresh: Boolean, onCached: (List<ComicChapter>) -> Unit,
-        onVerified: () -> Unit = {}, seedAuthorId: UserId? = null,
+        onVerified: () -> Unit = {}, seedAuthorId: UserId? = null, reverse: Boolean = false,
     ): YamiboResult<List<ComicChapter>> {
         if (seed.tid.value <= 0 || fid.value <= 0) return invalidRequest()
         val work = smartComicTitle(seed.title)
@@ -226,12 +226,12 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         val initial = orderChapters(listOf(seed) + neighbors + snapshot?.threads.orEmpty() + saved?.members.orEmpty())
         if (!sameReader()) return loginRequired()
         onCached(initial)
-        val result = searches.read("${key}_${seed.tid.value}") {
+        val result = searches.read("${key}_${seed.tid.value}_$reverse") {
             val client = auth.yamiboClient
             client.setNativeCookies(session)
-            collectCatalog(fid, seed.tid) { page ->
+            collectCatalog(fid, seed.tid, reverse) { page ->
                 if (!sameReader()) loginRequired()
-                else client.forum.viewthread.comiccatalog.get(ReaderQuery(seed.tid, page))
+                else client.forum.viewthread.comiccatalog.get(ReaderQuery(seed.tid, page, reverse))
             }
         }
         if (!sameReader()) return loginRequired()
@@ -239,7 +239,9 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
         val chapters = when (result) {
             is YamiboResult.Success -> {
                 truncated = result.value.any { it.scanTruncated }
-                result.value.flatMap { it.chapters }
+                // The panel controls display direction. Always persist canonical chapter numbers.
+                val rows = result.value.flatMap { it.chapters }
+                if (reverse) rows.reversed() else rows
             }
             is YamiboResult.ApiFailure -> {
                 // Only unsupported boards use the old title search. Never bypass a denied read.
@@ -274,6 +276,7 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
     private suspend fun collectCatalog(
         board: ForumId,
         seed: ThreadId,
+        reverse: Boolean,
         fetch: suspend (Int) -> YamiboResult<ComicCatalogPage>,
     ): YamiboResult<List<ComicCatalogPage>> {
         val pages = mutableListOf<ComicCatalogPage>()
@@ -289,13 +292,14 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
             }
             val nav = page.pagination
             val first = pages.firstOrNull()?.pagination
-            if (page.fid != board || page.seedTid != seed || page.orderType != 0 || nav.page != number ||
+            if (page.fid != board || page.seedTid != seed || page.orderType != (if (reverse) 1 else 0) || nav.page != number ||
                 nav.pageSize <= 0 || nav.totalItems <= 0 || nav.totalPages != (nav.totalItems - 1) / nav.pageSize + 1 ||
                 (first != null && (first.pageSize != nav.pageSize || first.totalItems != nav.totalItems)) ||
                 page.chapters.size != minOf(nav.pageSize, nav.totalItems - seen.size)
             ) return incomplete()
             for (chapter in page.chapters) {
-                if (chapter.tid.value <= 0 || chapter.title.isBlank() || chapter.number != seen.size + 1 ||
+                val expected = if (reverse) nav.totalItems - seen.size else seen.size + 1
+                if (chapter.tid.value <= 0 || chapter.title.isBlank() || chapter.number != expected ||
                     !seen.add(chapter.tid)) return incomplete()
             }
             pages += page

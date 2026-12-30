@@ -28,10 +28,8 @@ import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.model.ForumSummary
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.page.ForumAnnouncement
-import io.github.littlesurvival.dto.page.ForumClassification
 import io.github.littlesurvival.dto.page.ForumInfo
 import io.github.littlesurvival.dto.query.ForumOrder
-import io.github.littlesurvival.dto.value.ForumFilterTypeId
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
@@ -50,45 +48,27 @@ internal fun ForumOrder.label(): String = when (this) {
 fun ForumStatsBar(
     forum: ForumInfo,
     selectedOrderType: ForumOrder? = null,
-    selectedFilterType: ForumClassification<ForumFilterTypeId>? = null,
+    filterLabel: String,
     showOrder: Boolean = false,
-    showFilter: Boolean = false,
+    onDetailsClick: () -> Unit,
     onOrderClick: () -> Unit = {},
     onFilterClick: () -> Unit = {},
 ) {
     val colors = YamiboTheme.colors
 
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            colors.brownDeep,
-                            colors.brownPrimary.copy(alpha = 0.85f)
-                        )
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        modifier = Modifier.fillMaxWidth()
+            .background(Brush.horizontalGradient(listOf(colors.brownDeep, colors.brownPrimary)))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StatChip(label = i18n("今日"), value = forum.stats.todayPosts.toString())
-            StatChip(label = i18n("主題"), value = forum.stats.threads.toString())
-            forum.stats.rank?.let { rank -> StatChip(label = i18n("排名"), value = "$rank") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showOrder) {
-                ForumFilterChip(i18n("排序: {}", (selectedOrderType?.label() ?: i18n("全部"))), onOrderClick)
-            }
-            if (showFilter) {
-                ForumFilterChip(i18n("分類: {}", (selectedFilterType?.name ?: i18n("全部"))), onFilterClick)
-            }
-        }
+        StatChip(label = i18n("今日"), value = forum.stats.todayPosts.toString())
+        StatChip(label = i18n("主題帖"), value = forum.stats.threads.toString())
+        ForumFilterChip(i18n("版面資訊"), onDetailsClick)
+        if (showOrder) ForumFilterChip(i18n("排序: {}", selectedOrderType?.label() ?: i18n("全部")), onOrderClick)
+        ForumFilterChip(filterLabel, onFilterClick)
     }
 }
 

@@ -14,25 +14,27 @@ import me.thenano.yamibo.yamibo_app.navigation.restoreSnapshot
 private data class ForumScreenRestorePayload(
     val fid: Int,
     val name: String,
+    val page: Int = 1,
 )
 
 /** Navigatable screen for a specific forum page. */
 @RestorableScreenEntry
 class IForumScreen(
     val fid: ForumId,
-    val name: String
+    val name: String,
+    val page: Int = 1,
 ) : RestorableNavigatable {
     override val id = buildId(fid.value)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(
         decoder = restoreDecoder,
-        payload = ForumScreenRestorePayload(fid = fid.value, name = name),
+        payload = ForumScreenRestorePayload(fid = fid.value, name = name, page = page),
     )
 
     @Composable
     override fun Content() {
-        ForumPageScreen(fid = fid, name = name, screenId = id)
+        ForumPageScreen(fid = fid, name = name, screenId = id, initialPage = page)
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IForumScreen>(IForumScreen::class) {
@@ -41,6 +43,7 @@ class IForumScreen(
             return IForumScreen(
                 fid = ForumId(data.fid),
                 name = data.name,
+                page = data.page.coerceAtLeast(1),
             )
         }
     }

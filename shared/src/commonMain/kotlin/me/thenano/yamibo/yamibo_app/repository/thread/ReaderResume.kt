@@ -3,6 +3,10 @@ package me.thenano.yamibo.yamibo_app.repository.thread
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.page.ThreadPage
+import io.github.littlesurvival.dto.query.FindPostQuery
+import io.github.littlesurvival.dto.query.PostCommentListQuery
+import io.github.littlesurvival.dto.query.ThreadOrder
+import io.github.littlesurvival.dto.query.ThreadQuery
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
@@ -122,6 +126,20 @@ private suspend fun DownloadRepository.floorOnPage(key: ThreadPageDownloadKey, t
     return if (author == null || key.authorId == author.value) page else page.copy(posts = page.posts.filter { it.author.uid == author })
 }
 
+/** Re-read comments only after the server has returned a newly visible floor.
+ * A failed comment read should not hide the refreshed post. The action menu can retry it.
+ */
+suspend fun ThreadRepository.withUnlockedComments(page: ThreadPage, pid: PostId): ThreadPage {
+    val post = page.posts.firstOrNull { it.pid == pid && it.isReadable() } ?: return page
+    val result = fetchPostComments(PostCommentListQuery(post.tid, pid))
+    if (result !is YamiboResult.Success) return page
+    val refreshed = post.copy(
+        comments = result.value.comments,
+        commentCount = result.value.pagination.total ?: maxOf(result.value.comments.size, post.commentCount),
+    )
+    return page.copy(posts = page.posts.map { if (it.pid == pid) refreshed else it })
+}
+
 /** Resolves a reader request without observing Compose state or committing any UI changes. */
 class TextReaderPageLoader(
     private val tid: ThreadId,
@@ -139,8 +157,10 @@ class TextReaderPageLoader(
     private val readHistoryRepo: ReadHistoryRepository,
     private val downloadRepository: DownloadRepository,
     private val threadRepository: ThreadRepository,
+    private val viewQuery: ThreadQuery? = null,
 ) {
     suspend fun downloadedPage(page: Int): ThreadPage? {
+        if (viewQuery != null) return null
         suspend fun local(key: ThreadPageDownloadKey) = if (key.tid == tid.value) {
             downloadRepository.getDownloadedReaderPage(tid, key.authorId?.let(::UserId), page)?.page
         } else null
@@ -155,15 +175,29 @@ class TextReaderPageLoader(
         return downloaded.copy(posts = visible).takeIf { visible.isNotEmpty() }
     }
 
-    fun cachedPage(page: Int) = threadRepository.getCachedThread(tid, authorId, page)
+    fun cachedPage(page: Int) = if (viewQuery != null) null else threadRepository.getCachedThread(tid, authorId, page)
         ?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
 
     suspend fun displayPage(page: ThreadPage, refresh: Boolean = false, cacheOnly: Boolean = false): ThreadPage {
+        if (viewQuery != null) return page
         if (threadType != ThreadEntryType.Novel || offlineOnly) return page.withPinnedReplies()
         return threadRepository.readerPageWithPins(page, authorId, refresh, cacheOnly)
     }
 
+    /** Filtered and single-post pages never share normal pagination, pins, downloads or cache keys. */
+    suspend fun fetchPage(page: Int): YamiboResult<ThreadPage> {
+        if (viewQuery != null) {
+            return threadRepository.fetchThread(viewQuery.copy(page = page)).mapSuccess { data ->
+                if (viewQuery.postId == null) data
+                else data.copy(pagination = data.pagination.copy(page = 1, totalPages = 1, totalPosts = 1))
+            }
+        }
+        return threadRepository.fetchThread(tid, authorId, page)
+            .validatedThreadPage(tid, page = page, authorId = authorId)
+    }
+
     suspend fun readPage(page: Int, snapshot: ThreadPage? = null, anchor: PostId? = targetPid): YamiboResult<ThreadPage> {
+        if (viewQuery != null) return fetchPage(page)
         val local = snapshot?.takeIf { it.isValidThreadPage(tid, page = page, authorId = authorId) }
             ?: downloadedPage(page)
         if (local == null && offlineOnly) return YamiboResult.Failure("這一頁尚未下載")
@@ -173,15 +207,20 @@ class TextReaderPageLoader(
             val needPin = anchor != null && available.posts.none { it.pid == anchor }
             return YamiboResult.Success(displayPage(available, cacheOnly = !needPin))
         }
-        return threadRepository.fetchThread(tid, authorId, page)
-            .validatedThreadPage(tid, page = page, authorId = authorId)
-            .mapSuccess { displayPage(it) }
+        return fetchPage(page).mapSuccess { displayPage(it) }
     }
 
     suspend fun readOpeningPage(
         visiblePages: Map<Int, ThreadPage>,
         pageByPid: Map<Long, Int>,
     ): Pair<TextReaderStart, YamiboResult<ThreadPage>> {
+        if (viewQuery != null) {
+            val result = if (targetPid != null && viewQuery.postId == null) {
+                val descending = viewQuery.reverse || viewQuery.orderType == ThreadOrder.Descending
+                threadRepository.fetchFindPost(FindPostQuery(targetPid, tid, authorId, descending))
+            } else fetchPage(viewQuery.page)
+            return TextReaderStart(null, (result as? YamiboResult.Success)?.value) to result
+        }
         val start = if (targetPid == null) {
             val direct = readHistoryRepo.textReaderStart(tid, threadType, authorId, threadRepository, downloadRepository,
                 offlineOnly, openingImage, fallbackPage = offlinePage, stayOnSelectedPage = !fromModeSwitch,
@@ -204,9 +243,9 @@ class TextReaderPageLoader(
                 downloadRepository.getDownloadedPage(ThreadPageDownloadKey(tid.value, number, authorId?.value))
             } else {
                 val result = threadRepository.fetchReaderStartPage(tid, targetPid, authorId, hint, downloadRepository)
-                // An author's lookup already requests the actual reader page. Preserve its failure for Retry.
-                if (authorId != null && result !is YamiboResult.Success) return TextReaderStart(history) to result
-                (result as? YamiboResult.Success)?.value
+                // Never substitute an unrelated floor if the requested post failed to resolve.
+                if (result !is YamiboResult.Success) return TextReaderStart(history) to result
+                result.value
             }
             TextReaderStart(history, snapshot)
         }
