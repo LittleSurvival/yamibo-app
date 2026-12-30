@@ -152,11 +152,11 @@ fun MainViewController() = ComposeUIViewController {
     val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
     val chineseConversionRepository = remember { createChineseConversionRepository() }
     val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
-    val remoteFavoriteRepository = remember { FavoriteRepositoryImpl(cookieStore, yamiboClient) }
+    val remoteFavoriteRepository = remember { FavoriteRepositoryImpl(cookieStore, yamiboClient, forumFavoriteStore) }
     val repositories = remember {
         AppRepositories(
             appDatabase, appSyncService, authRepository, forumRepository,
-            threadRepository, tagRepository, remoteFavoriteRepository,
+            threadRepository, tagRepository, remoteFavoriteRepository, forumFavoriteStore,
         )
     }
     val favoriteSyncRepository = repositories.favoriteSyncRepository

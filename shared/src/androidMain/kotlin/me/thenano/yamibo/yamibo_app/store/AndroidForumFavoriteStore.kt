@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.store
 
+import android.annotation.SuppressLint
 import android.content.Context
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.ForumId
@@ -7,7 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
+import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore.ShelfDelivery
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStoreCodec
 
 class AndroidForumFavoriteStore(context: Context) : ForumFavoriteStore {
@@ -27,6 +30,24 @@ class AndroidForumFavoriteStore(context: Context) : ForumFavoriteStore {
 
     override suspend fun remove(forumId: ForumId) {
         mutate { current -> current - forumId }
+    }
+
+    override fun shelfDelivery(account: String): ShelfDelivery? =
+        prefs.getString("shelf.$account", null)?.let { Json.decodeFromString<ShelfDelivery>(it) }
+
+    @SuppressLint("ApplySharedPref")
+    override fun saveShelfDelivery(account: String, delivery: ShelfDelivery?): Boolean {
+        val edit = prefs.edit()
+        if (delivery == null) edit.remove("shelf.$account")
+        else edit.putString("shelf.$account", Json.encodeToString(delivery))
+        return edit.commit()
+    }
+
+    override fun readArticleIds(uid: Int) = ForumFavoriteStoreCodec.articleIds(prefs.getString("article.$uid", null))
+
+    override fun saveArticleIds(uid: Int, ids: Map<Int, Int>) {
+        val value = ForumFavoriteStoreCodec.encodeArticleIds(ids)
+        prefs.edit().putString("article.$uid", value).apply()
     }
 
     override suspend fun clear() = mutex.withLock {

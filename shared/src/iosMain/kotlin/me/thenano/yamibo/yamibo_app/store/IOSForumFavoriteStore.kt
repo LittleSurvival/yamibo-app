@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
+import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore.ShelfDelivery
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStoreCodec
 import platform.Foundation.NSUserDefaults
 
@@ -27,6 +29,23 @@ class IOSForumFavoriteStore : ForumFavoriteStore {
 
     override suspend fun remove(forumId: ForumId) {
         mutate { current -> current - forumId }
+    }
+
+    override fun shelfDelivery(account: String): ShelfDelivery? =
+        defaults.stringForKey("forum_favorite_store.shelf.$account")?.let { Json.decodeFromString<ShelfDelivery>(it) }
+
+    override fun saveShelfDelivery(account: String, delivery: ShelfDelivery?): Boolean {
+        val key = "forum_favorite_store.shelf.$account"
+        if (delivery == null) defaults.removeObjectForKey(key)
+        else defaults.setObject(Json.encodeToString(delivery), forKey = key)
+        return defaults.stringForKey(key) == delivery?.let { Json.encodeToString(it) }
+    }
+
+    override fun readArticleIds(uid: Int) = ForumFavoriteStoreCodec.articleIds(defaults.stringForKey("forum_favorite_store.article.$uid"))
+
+    override fun saveArticleIds(uid: Int, ids: Map<Int, Int>) {
+        val value = ForumFavoriteStoreCodec.encodeArticleIds(ids)
+        defaults.setObject(value, forKey = "forum_favorite_store.article.$uid")
     }
 
     override suspend fun clear() = mutex.withLock {
