@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.dto.model.FriendSubmitField
-import io.github.littlesurvival.dto.page.ProfilePage
+import io.github.littlesurvival.dto.model.User
 import io.github.littlesurvival.dto.response.AddFriendResponse
 import me.thenano.yamibo.yamibo_app.LocalAppTaskManager
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
@@ -38,14 +38,19 @@ import me.thenano.yamibo.yamibo_app.task.AppTaskResult
 import me.thenano.yamibo.yamibo_app.task.isActive
 
 @Composable
-internal fun AddFriendDialog(profile: ProfilePage, onDismiss: () -> Unit, onAdded: () -> Unit) {
+internal fun AddFriendDialog(
+    user: User,
+    onDismiss: () -> Unit,
+    onAdded: () -> Unit,
+    incomingOnly: Boolean = false,
+) {
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
     val auth = LocalAuthRepository.current
     val errors = LocalForumErrorMessageResolver.current
     val manager = LocalAppTaskManager.current
     val tasks by manager.tasks.collectAsState()
-    val uid = profile.user.uid
+    val uid = user.uid
     val taskKey = AppTaskKey("user-add-friend:${UserStore.accountRevision}:${uid.value}")
     val submitting = tasks[taskKey]?.isActive == true
     var form by remember(uid) { mutableStateOf<AddFriendResponse?>(null) }
@@ -75,14 +80,16 @@ internal fun AddFriendDialog(profile: ProfilePage, onDismiss: () -> Unit, onAdde
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val current = form
-                UserAvatar(current?.target?.avatarUrl ?: profile.user.avatarUrl, size = 72)
-                Text(current?.target?.name?.ifBlank { profile.user.name } ?: profile.user.name, color = colors.textStrong)
+                UserAvatar(current?.target?.avatarUrl ?: user.avatarUrl, size = 72)
+                Text(current?.target?.name?.ifBlank { user.name } ?: user.name, color = colors.textStrong)
                 when {
                     error != null -> {
                         Text(error.orEmpty(), color = colors.redAccent)
                         YamiboActionChip(i18n("重試"), { retry++ })
                     }
                     current == null -> YamiboLoadingContent(Modifier.size(40.dp))
+                    incomingOnly && current.friendAction != FriendSubmitField.Accept ->
+                        Text(i18n("此好友申請已無法接受，請重新整理清單。"))
                     current.friendAction == null -> Text(current.statusMessage())
                     current.friendGroups.isEmpty() -> Text(i18n("沒有可用的好友分組"))
                     else -> FriendForm(current, submitting) { note, groupId ->
@@ -96,7 +103,6 @@ internal fun AddFriendDialog(profile: ProfilePage, onDismiss: () -> Unit, onAdde
                         manager.submit(key = taskKey) {
                             when (val result = repository.addFriend(current, hash, note, groupId)) {
                                 is YamiboResult.Success -> {
-                                    repository.clearFriendPages()
                                     onAdded()
                                     val message = when (result.value.messageCode) {
                                         "friends_add" -> i18n("已成為好友")

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
+import io.github.littlesurvival.dto.page.FriendRequestPage
 import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.page.UserSpaceFriendPage
@@ -48,6 +49,7 @@ import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
+import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.components.AddFriendDialog
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
@@ -60,6 +62,8 @@ enum class UserSpaceSubPage(val selfTitle: String, val otherTitle: String = self
     FriendBlogs(i18n("好友的日志")),
     ViewAllBlogs(i18n("隨便看看")),
     Friends(i18n("我的好友")),
+    FriendRequests(i18n("好友申請")),
+    Blacklist(i18n("黑名單")),
     Online(i18n("在線成員")),
     Visitors(i18n("我的訪客")),
     Traces(i18n("我的足跡"));
@@ -86,6 +90,7 @@ internal sealed interface UserSpaceScreenContent {
     data class Replies(val page: UserSpaceThreadPage) : UserSpaceScreenContent
     data class Blogs(val page: UserSpaceBlogPage) : UserSpaceScreenContent
     data class Friends(val page: UserSpaceFriendPage) : UserSpaceScreenContent
+    data class FriendRequests(val page: FriendRequestPage) : UserSpaceScreenContent
 }
 
 private fun BlogOrder.title() = when (this) {
@@ -194,7 +199,7 @@ private fun UserSpaceContent(
                     showEdit = isSelf && group == UserSpaceSection.Blogs,
                     onBack = { navigator.pop() },
                     onEdit = {
-                        navigator.navigate(userSpaceEditActionWebView(group))
+                        navigator.navigate(IBlogManagerScreen())
                     }
                 )
             }
@@ -265,6 +270,12 @@ private fun UserSpaceContent(
                                     navigator.navigate(IMessageCenterScreen(initialTab = tab))
                                 },
                                 onAddFriend = { addFriendProfile = it },
+                                onChanged = {
+                                    val tab = selectedTab
+                                    val page = currentPage
+                                    state = UserSpaceState.Loading
+                                    scope.launch { loadTab(tab, page, preferCache = false) }
+                                },
                                 onPageChange = { page ->
                                     state = UserSpaceState.Loading
                                     scope.launch { loadTab(selectedTab, page) }
@@ -304,7 +315,7 @@ private fun UserSpaceContent(
 
     addFriendProfile?.let { target ->
         AddFriendDialog(
-            profile = target,
+            user = target.user,
             onDismiss = { addFriendProfile = null },
             onAdded = {
                 addFriendProfile = null
@@ -330,6 +341,8 @@ private fun tabsFor(group: UserSpaceSection, isSelf: Boolean): List<UserSpaceSub
     }
     UserSpaceSection.Friends -> listOf(
         UserSpaceSubPage.Friends,
+        UserSpaceSubPage.FriendRequests,
+        UserSpaceSubPage.Blacklist,
         UserSpaceSubPage.Online,
         UserSpaceSubPage.Visitors,
         UserSpaceSubPage.Traces,
@@ -464,6 +477,8 @@ private suspend fun fetchContent(
         UserSpaceSubPage.FriendBlogs -> repository.fetchFriendBlogs(page).mapSuccess { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.ViewAllBlogs -> repository.fetchViewAllBlogs(viewAllType, page).mapSuccess { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.Friends -> repository.fetchFriends(FriendView.Friends, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
+        UserSpaceSubPage.FriendRequests -> repository.fetchFriendRequests(page).mapSuccess { UserSpaceScreenContent.FriendRequests(it) }
+        UserSpaceSubPage.Blacklist -> repository.fetchFriends(FriendView.Blacklist, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
         UserSpaceSubPage.Online -> repository.fetchFriends(FriendView.Online, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
         UserSpaceSubPage.Visitors -> repository.fetchFriends(FriendView.Visitors, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
         UserSpaceSubPage.Traces -> repository.fetchFriends(FriendView.Visited, page).mapSuccess { UserSpaceScreenContent.Friends(it) }
@@ -484,7 +499,8 @@ private fun cachedContent(
         UserSpaceSubPage.MyBlogs -> repository.getCachedMyBlogs(userId, page)?.let { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.FriendBlogs -> repository.getCachedFriendBlogs(page)?.let { UserSpaceScreenContent.Blogs(it) }
         UserSpaceSubPage.ViewAllBlogs -> repository.getCachedViewAllBlogs(viewAllType, page)?.let { UserSpaceScreenContent.Blogs(it) }
-        UserSpaceSubPage.Friends -> repository.getCachedFriends(FriendView.Friends, page)?.let { UserSpaceScreenContent.Friends(it) }
+        // Management forms carry session-only credentials and need the current relationship.
+        UserSpaceSubPage.Friends, UserSpaceSubPage.FriendRequests, UserSpaceSubPage.Blacklist -> null
         UserSpaceSubPage.Online -> repository.getCachedFriends(FriendView.Online, page)?.let { UserSpaceScreenContent.Friends(it) }
         UserSpaceSubPage.Visitors -> repository.getCachedFriends(FriendView.Visitors, page)?.let { UserSpaceScreenContent.Friends(it) }
         UserSpaceSubPage.Traces -> repository.getCachedFriends(FriendView.Visited, page)?.let { UserSpaceScreenContent.Friends(it) }
@@ -497,6 +513,7 @@ private fun UserSpaceScreenContent.pageNumber(): Int? = when (this) {
     is UserSpaceScreenContent.Replies -> page.pagination.page
     is UserSpaceScreenContent.Blogs -> page.pagination.page
     is UserSpaceScreenContent.Friends -> page.pagination.page
+    is UserSpaceScreenContent.FriendRequests -> page.pagination.page
 }
 
 private fun topBarTitle(
@@ -513,20 +530,4 @@ private fun topBarTitle(
         UserSpaceSection.Blogs -> if (isSelf) i18n("我的日志") else i18n("{} - Ta的日志", name)
         UserSpaceSection.Friends -> tab.title(isSelf)
     }
-}
-
-private fun userSpaceEditActionWebView(group: UserSpaceSection): IActionWebView {
-    return when (group) {
-        UserSpaceSection.Blogs -> IActionWebView(
-            title = i18n("發日志"),
-            initialUrl = normalizeYamiboUrl("home.php?mod=spacecp&ac=blog&mobile=2"),
-            successCondition = { url -> isSendBlogSuccessUrl(url) },
-        )
-        else -> error("UserSpace edit action is only available for blog pages.")
-    }
-
-}
-
-private fun isSendBlogSuccessUrl(url: String): Boolean {
-    return url.startsWith(normalizeYamiboUrl("home.php?mod=spacecp&ac=blog&blogid="))
 }
