@@ -109,7 +109,7 @@ private fun createIOSMessageNotificationActionChecker(): MessageNotificationChec
         settings = AppSettingsRepository(rawSettings),
         deliveryStateStore = MessageNotificationDeliveryStateStore(rawSettings),
         currentUserId = { userStore.load()?.uid?.value },
-        fetchHomePage = { error("Message fetch is not used by notification actions") },
+        fetchSession = { error("Message fetch is not used by notification actions") },
         notificationGateway = IOSMessageNotificationGateway(),
     )
 }
@@ -125,7 +125,7 @@ private suspend fun createIOSMessageNotificationChecker(
         settings = settings,
         deliveryStateStore = MessageNotificationDeliveryStateStore(rawSettings),
         currentUserId = { userStore.load()?.uid?.value },
-        fetchHomePage = { client.fetchHomePage() },
+        fetchSession = { client.home.spacecp.appsession.get() },
         notificationGateway = IOSMessageNotificationGateway(),
     )
 }

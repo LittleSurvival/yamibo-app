@@ -13,7 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Attachment
+import me.thenano.yamibo.yamibo_app.model.page.Attachment
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
 @Composable

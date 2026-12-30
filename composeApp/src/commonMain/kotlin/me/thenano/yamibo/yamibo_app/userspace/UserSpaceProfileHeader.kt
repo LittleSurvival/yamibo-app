@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
-import io.github.littlesurvival.dto.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
@@ -43,6 +43,7 @@ internal fun UserSpaceProfileHeader(
     isSelf: Boolean,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
+    onOpenPrivateMessage: () -> Unit,
     onAddFriend: (ProfilePage) -> Unit,
     onOpenWebView: (String, String) -> Unit,
 ) {
@@ -68,12 +69,17 @@ internal fun UserSpaceProfileHeader(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 UserAvatar(profile.avatarUrl, size = 64)
                 Spacer(Modifier.height(10.dp))
-                Text(profile.username, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    profile.username,
+                    color = if (backgroundUrl.isNullOrBlank()) colors.textOnBackground else Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
         StatPanel(profile)
-        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onAddFriend)
+        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onOpenPrivateMessage, onAddFriend)
         if (!profile.signatureHtml.isNullOrBlank()) {
             ProfileSignatureCard(profile.signatureHtml)
         }
@@ -108,11 +114,8 @@ private fun ProfileStat(label: String, value: String, modifier: Modifier) {
 }
 
 private data class SpaceAction(
-    val group: UserSpaceSection?,
-    val initialTab: UserSpaceSubPage,
     val label: String,
-    val opensMessageCenter: Boolean = false,
-    val addsFriend: Boolean = false,
+    val onClick: () -> Unit,
 )
 
 @Composable
@@ -121,21 +124,23 @@ private fun ActionGrid(
     profile: ProfilePage,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
+    onOpenPrivateMessage: () -> Unit,
     onAddFriend: (ProfilePage) -> Unit,
 ) {
     val actions = if (isSelf) {
         listOf(
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Threads, i18n("我的主題")),
-            SpaceAction(UserSpaceSection.Blogs, UserSpaceSubPage.FriendBlogs, i18n("我的日志")),
-            SpaceAction(UserSpaceSection.Friends, UserSpaceSubPage.Friends, i18n("我的好友")),
-            SpaceAction(null, UserSpaceSubPage.Profile, i18n("消息提醒"), opensMessageCenter = true),
+            SpaceAction(i18n("我的主題")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Threads) },
+            SpaceAction(i18n("我的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.FriendBlogs) },
+            SpaceAction(i18n("我的好友")) { onNavigateSection(UserSpaceSection.Friends, UserSpaceSubPage.Friends) },
+            SpaceAction(i18n("消息提醒"), onOpenMessageCenter),
         )
     } else {
-        listOf(
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Threads, i18n("Ta的主題")),
-            SpaceAction(UserSpaceSection.Blogs, UserSpaceSubPage.MyBlogs, i18n("Ta的日志")),
-            SpaceAction(UserSpaceSection.Threads, UserSpaceSubPage.Replies, i18n("Ta的回覆")),
-            SpaceAction(null, UserSpaceSubPage.Profile, i18n("加為好友"), addsFriend = true),
+        listOfNotNull(
+            SpaceAction(i18n("Ta的主題")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Threads) },
+            SpaceAction(i18n("Ta的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.MyBlogs) },
+            SpaceAction(i18n("Ta的回覆")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Replies) },
+            if (profile.canAddFriend) SpaceAction(i18n("加為好友")) { onAddFriend(profile) } else null,
+            if (profile.canSendPrivateMessage) SpaceAction(i18n("發消息"), onOpenPrivateMessage) else null,
         )
     }
     val colors = YamiboTheme.colors
@@ -151,13 +156,7 @@ private fun ActionGrid(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { action ->
                         Surface(
-                            onClick = {
-                                when {
-                                    action.opensMessageCenter -> onOpenMessageCenter()
-                                    action.addsFriend -> onAddFriend(profile)
-                                    action.group != null -> onNavigateSection(action.group, action.initialTab)
-                                }
-                            },
+                            onClick = action.onClick,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(6.dp),
                             color = colors.creamBackground,
@@ -170,7 +169,6 @@ private fun ActionGrid(
                             )
                         }
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }

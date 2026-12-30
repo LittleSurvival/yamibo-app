@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.YamiboLevels
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.event.AppEventBus

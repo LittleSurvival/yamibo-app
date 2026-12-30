@@ -3,9 +3,6 @@ package me.thenano.yamibo.yamibo_app.repository.rss
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.RssSearchSubscription
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.SearchPage
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.ForumRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
@@ -21,7 +22,6 @@ import me.thenano.yamibo.yamibo_app.repository.appsync.AppSyncMutationRecorder
 import me.thenano.yamibo.yamibo_app.repository.appsync.operation.SyncOperationKind
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import me.thenano.yamibo.yamibo_app.RssSearchSubscription
 
 class RssSearchSubscriptionRepositoryImpl private constructor(
     private val db: Database,

@@ -9,8 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.TagPage
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
 import me.thenano.yamibo.yamibo_app.forum.components.PageNavigation
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ChapterStateRepository

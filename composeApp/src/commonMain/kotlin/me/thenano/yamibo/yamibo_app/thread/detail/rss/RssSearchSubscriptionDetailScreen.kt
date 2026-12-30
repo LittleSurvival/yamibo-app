@@ -10,8 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
-import io.github.littlesurvival.dto.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.PageNav
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

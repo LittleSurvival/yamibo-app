@@ -1,7 +1,7 @@
 package me.thenano.yamibo.yamibo_app.store.auth
 
-import io.github.littlesurvival.dto.page.ProfilePage
-import io.github.littlesurvival.dto.model.TimeInfo
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.TimeInfo
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.UserId
 

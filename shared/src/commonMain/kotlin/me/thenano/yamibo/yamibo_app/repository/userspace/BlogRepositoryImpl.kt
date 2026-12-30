@@ -2,43 +2,47 @@ package me.thenano.yamibo.yamibo_app.repository.userspace
 
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.BlogPage
+import io.github.littlesurvival.core.flatMapSuccess
+import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.UserId
+import io.github.littlesurvival.rest.home.space.blog.BlogDetailQuery
+import io.github.littlesurvival.rest.home.spacecp.comment.BlogCommentRequest
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.model.page.BlogPage
 import me.thenano.yamibo.yamibo_app.repository.BlogRepository
+import me.thenano.yamibo.yamibo_app.repository.rest.toBlogPage
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import kotlin.time.Duration.Companion.hours
 
 class BlogRepositoryImpl(
-    private val cookieStore: CookieStore,
-    private val yamiboClient: YamiboClient,
-    diskCacheFactory: DiskCacheFactory
+    cookieStore: CookieStore,
+    yamiboClient: YamiboClient,
+    diskCacheFactory: DiskCacheFactory,
+    currentUid: () -> Int,
 ) : BlogRepository {
+    private val session = UserSpaceSession(cookieStore, yamiboClient, currentUid)
     private val blogPageCache = diskCacheFactory.create<BlogPage>("blog_page", maxSize = 40, expiration = 12.hours)
 
-    override suspend fun fetchBlogPage(blogId: BlogId, userId: UserId?, page: Int): YamiboResult<BlogPage> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
-        return yamiboClient.fetchBlogPage(blogId, userId, page)
-            .cacheSuccess(blogPageCache, blogPageKey(blogId, userId, page))
-    }
+    override suspend fun fetchBlogPage(blogId: BlogId, userId: UserId?, page: Int): YamiboResult<BlogPage> =
+        session.request { home.space.blog.get(BlogDetailQuery(blogId, userId, page)) }.flatMapSuccess { response ->
+            session.cache(response.viewer, blogPageCache, blogPageKey(blogId, userId, page), response.toBlogPage())
+        }
 
     override suspend fun postBlogComment(
         blogId: BlogId,
-        userId: UserId,
         message: String,
         formHash: FormHash
-    ): YamiboResult<String> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
-        return yamiboClient.fetchBlogComment(blogId, userId, message, formHash)
-    }
+    ): YamiboResult<String> = session.request {
+        home.spacecp.comment.post(blogId, BlogCommentRequest(formHash, message))
+    }.mapSuccess { it.message }
 
     override fun getCachedBlogPage(blogId: BlogId, userId: UserId?, page: Int): BlogPage? =
-        blogPageCache.get(blogPageKey(blogId, userId, page))
+        blogPageCache.get(session.key(blogPageKey(blogId, userId, page)))
 
     override fun clearCachedBlog(blogId: BlogId) {
-        blogPageCache.removeByPrefix(blogPagePrefix(blogId))
+        blogPageCache.removeByPrefix(session.key(blogPagePrefix(blogId)))
     }
 
     private fun blogPagePrefix(blogId: BlogId): String = "${blogId.value}_"

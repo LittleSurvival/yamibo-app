@@ -1,0 +1,38 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "items": [
+      {
+        "dateline": {
+          "datetime": "2026-09-01 01:48:11",
+          "timestamp": 1788198491
+        },
+        "description": "REST mutation fixture",
+        "description_html": "REST mutation fixture",
+        "favorite_id": 18,
+        "name": "[fixture] REST API ordinary thread",
+        "target_id": 3,
+        "target_type": "tid",
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=3"
+      }
+    ],
+    "pagination": {
+      "has_more": false,
+      "page": 1,
+      "page_size": 20,
+      "returned": 1,
+      "total": 1,
+      "total_pages": 1
+    },
+    "type": "thread",
+    "view": "favorite",
+    "viewer": {
+      "groupid": 12,
+      "is_admin": false,
+      "is_logged_in": true,
+      "uid": 2,
+      "username": "api_fixture"
+    }
+  },
+  "success": true
+}

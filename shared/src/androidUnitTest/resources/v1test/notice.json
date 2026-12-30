@@ -1,0 +1,114 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "notices": [
+      {
+        "author": {
+          "avatar_url": "",
+          "profile_url": "",
+          "uid": 0,
+          "username": ""
+        },
+        "category": "1",
+        "content_html": "您的主题 <a href=\"forum.php?mod=viewthread&tid=11\" target=\"_blank\">[corpus] REST API mutation thread</a> 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; <a href=\"forum.php?mod=viewthread&tid=11\" target=\"_blank\" class=\"lit\">查看 &rsaquo;</a>",
+        "content_text": "您的主题 [corpus] REST API mutation thread 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; 查看 &rsaquo;",
+        "dateline": {
+          "datetime": "2026-09-01 01:46:30",
+          "timestamp": 1788198390
+        },
+        "is_new": false,
+        "notice_id": 6,
+        "type": "post"
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+          "uid": 1,
+          "username": "admin"
+        },
+        "category": "1",
+        "content_html": "<a href=\"home.php?mod=space&uid=1\">admin</a> 点评了您曾经在主题 <a href=\"forum.php?mod=viewthread&tid=11\" target=\"_blank\">[corpus] REST API mutation thread</a> 发表的帖子 &nbsp; <a href=\"forum.php?mod=redirect&goto=findpost&pid=16&ptid=11\" target=\"_blank\" class=\"lit\">查看 &rsaquo;</a>",
+        "content_text": "admin 点评了您曾经在主题 [corpus] REST API mutation thread 发表的帖子 &nbsp; 查看 &rsaquo;",
+        "dateline": {
+          "datetime": "2026-09-01 01:46:28",
+          "timestamp": 1788198388
+        },
+        "is_new": false,
+        "notice_id": 5,
+        "type": "pcomment"
+      },
+      {
+        "author": {
+          "avatar_url": "",
+          "profile_url": "",
+          "uid": 0,
+          "username": ""
+        },
+        "category": "1",
+        "content_html": "您的主题 <a href=\"forum.php?mod=viewthread&tid=10\" target=\"_blank\">[corpus] REST API mutation thread</a> 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; <a href=\"forum.php?mod=viewthread&tid=10\" target=\"_blank\" class=\"lit\">查看 &rsaquo;</a>",
+        "content_text": "您的主题 [corpus] REST API mutation thread 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; 查看 &rsaquo;",
+        "dateline": {
+          "datetime": "2026-09-01 01:45:35",
+          "timestamp": 1788198335
+        },
+        "is_new": false,
+        "notice_id": 4,
+        "type": "post"
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+          "uid": 1,
+          "username": "admin"
+        },
+        "category": "1",
+        "content_html": "<a href=\"home.php?mod=space&uid=1\">admin</a> 点评了您曾经在主题 <a href=\"forum.php?mod=viewthread&tid=10\" target=\"_blank\">[corpus] REST API mutation thread</a> 发表的帖子 &nbsp; <a href=\"forum.php?mod=redirect&goto=findpost&pid=14&ptid=10\" target=\"_blank\" class=\"lit\">查看 &rsaquo;</a>",
+        "content_text": "admin 点评了您曾经在主题 [corpus] REST API mutation thread 发表的帖子 &nbsp; 查看 &rsaquo;",
+        "dateline": {
+          "datetime": "2026-09-01 01:45:33",
+          "timestamp": 1788198333
+        },
+        "is_new": false,
+        "notice_id": 3,
+        "type": "pcomment"
+      },
+      {
+        "author": {
+          "avatar_url": "",
+          "profile_url": "",
+          "uid": 0,
+          "username": ""
+        },
+        "category": "1",
+        "content_html": "您的主题 <a href=\"forum.php?mod=viewthread&tid=7\" target=\"_blank\">[acceptance] REST API post 1788190973</a> 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; <a href=\"forum.php?mod=viewthread&tid=7\" target=\"_blank\" class=\"lit\">查看 &rsaquo;</a>",
+        "content_text": "您的主题 [acceptance] REST API post 1788190973 被多个用户认定为垃圾帖，现已被隐藏 &nbsp; 查看 &rsaquo;",
+        "dateline": {
+          "datetime": "2026-08-31 23:57:44",
+          "timestamp": 1788191864
+        },
+        "is_new": false,
+        "notice_id": 1,
+        "type": "post"
+      }
+    ],
+    "pagination": {
+      "has_more": false,
+      "page": 1,
+      "page_size": 30,
+      "returned": 5,
+      "total": 5,
+      "total_pages": 1
+    },
+    "view": "notification",
+    "viewer": {
+      "groupid": 12,
+      "is_admin": false,
+      "is_logged_in": true,
+      "uid": 2,
+      "username": "api_fixture"
+    }
+  },
+  "success": true
+}

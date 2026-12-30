@@ -2,7 +2,7 @@ package me.thenano.yamibo.yamibo_app.network
 
 import android.webkit.CookieManager
 import io.github.littlesurvival.YamiboClient
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.util.auth.composeYamiboClientCookieHeader
 

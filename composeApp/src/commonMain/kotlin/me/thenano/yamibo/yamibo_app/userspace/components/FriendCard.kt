@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.UserSpaceFriendItem
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceFriendItem
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
@@ -26,7 +26,6 @@ internal fun FriendCard(
     item: UserSpaceFriendItem,
     onUserClick: () -> Unit,
     onMessageClick: (() -> Unit)?,
-    onDeleteClick: () -> Unit,
 ) {
     val colors = YamiboTheme.colors
     Row(
@@ -43,10 +42,6 @@ internal fun FriendCard(
         }
         if (onMessageClick != null) {
             SmallActionButton(i18n("發消息"), onMessageClick)
-            Spacer(Modifier.width(6.dp))
-        }
-        if (item.deleteUrl != null) {
-            SmallActionButton(i18n("刪除"), onDeleteClick)
         }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))

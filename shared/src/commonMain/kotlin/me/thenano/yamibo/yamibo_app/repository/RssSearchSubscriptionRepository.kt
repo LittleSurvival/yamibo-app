@@ -1,10 +1,10 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.SearchPage
-import io.github.littlesurvival.dto.page.TagPage
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.flow.StateFlow
+import me.thenano.yamibo.yamibo_app.model.page.SearchPage
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
 
 interface RssSearchSubscriptionRepository {
     val subscriptions: StateFlow<List<SubscriptionSummary>>

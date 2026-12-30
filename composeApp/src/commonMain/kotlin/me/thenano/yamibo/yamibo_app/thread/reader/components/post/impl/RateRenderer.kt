@@ -12,13 +12,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.RateBlock
+import me.thenano.yamibo.yamibo_app.model.page.RateBlock
+import me.thenano.yamibo.yamibo_app.model.page.RateTotal
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
+
+internal fun ratingScore(score: Int, title: String): String {
+    val signed = if (score > 0) "+$score" else score.toString()
+    return if (title.isBlank()) signed else "$title $signed"
+}
+
+internal fun List<RateTotal>.ratingTotals() = joinToString(" · ") { ratingScore(it.score, it.title) }
 
 @Composable
 fun RateRenderer(
@@ -28,7 +35,9 @@ fun RateRenderer(
     modifier: Modifier = Modifier
 ) {
     val colors = YamiboTheme.colors
-    if (rateBlock.rates.isEmpty()) return
+    if (!rateBlock.hasRatings) return
+    val showCreditNames = rateBlock.creditTotals.size > 1
+    val lastChunk = rateRange == null || rateRange.last == rateBlock.rates.lastIndex
     val visibleRates = rateRange
         ?.let { range -> rateBlock.rates.filterIndexed { index, _ -> index in range } }
         ?: rateBlock.rates
@@ -47,17 +56,21 @@ fun RateRenderer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = i18n("🌟 本帖評分 (共 {} 人)", rateBlock.rateParticipatePeople),
+                    text = if (rateBlock.isPreview) i18n("本帖評分")
+                    else i18n("🌟 本帖評分 (共 {} 人)", rateBlock.rateParticipatePeople),
                     color = colors.brownPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
-                Text(
-                    text = i18n("總積分 +{}", rateBlock.rateTotalScore.toString()),
-                    color = Color(0xFFD32F2F), // Standard red point color for total
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
+                if (!rateBlock.isPreview || rateBlock.creditTotals.isNotEmpty()) {
+                    Text(
+                        text = if (rateBlock.isPreview) rateBlock.creditTotals.ratingTotals()
+                        else i18n("總積分 {}", ratingScore(rateBlock.rateTotalScore, "")),
+                        color = colors.redAccent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                }
             }
 
             // Divider
@@ -78,11 +91,11 @@ fun RateRenderer(
                             modifier = Modifier.weight(0.3f)
                         )
                         Text(
-                            text = "+${rate.score}",
-                            color = Color(0xFFD32F2F),
+                            text = ratingScore(rate.score, if (showCreditNames) rate.creditTitle else ""),
+                            color = colors.redAccent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(0.15f)
+                            modifier = Modifier.weight(if (showCreditNames) 0.3f else 0.15f)
                         )
                         Text(
                             text = rate.reason ?: "",
@@ -94,7 +107,7 @@ fun RateRenderer(
                         )
                     }
                 }
-                if (rateRange == null && rateBlock.rateParticipatePeople > 10 && onShowAllRatings != null) {
+                if (lastChunk && (rateBlock.isPreview || rateBlock.rateParticipatePeople > 10) && onShowAllRatings != null) {
                     TextButton(
                         onClick = onShowAllRatings,
                         contentPadding = PaddingValues(0.dp),

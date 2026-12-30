@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.User
+import me.thenano.yamibo.yamibo_app.model.User
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -30,7 +30,7 @@ import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.repository.settings.AppSettingsRepository
 import me.thenano.yamibo.yamibo_app.repository.thread.getDownloadedReaderPage
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
-import io.github.littlesurvival.dto.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.LocalAppSettingsRepository
 import me.thenano.yamibo.yamibo_app.components.controls.YamiboSingleSelectDialog

@@ -1,5 +1,6 @@
 package me.thenano.yamibo.yamibo_app.util
 
+import me.thenano.yamibo.yamibo_app.factory.FORUM_MOBILE_USER_AGENT
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import me.thenano.yamibo.yamibo_app.repository.download.normalizeDownloadImageUrl
@@ -32,8 +33,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
-import io.github.littlesurvival.YamiboRoute
-import io.github.littlesurvival.fetch.FetchFactory
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
 import me.thenano.yamibo.yamibo_app.factory.IMAGE_ACCEPT
 
@@ -51,7 +51,7 @@ internal fun buildImageNetworkHeaders(
     referer: String,
 ): NetworkHeaders = NetworkHeaders.Builder().apply {
     if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) return@apply
-    add("User-Agent", FetchFactory.Device.MOBILE.userAgent)
+    add("User-Agent", FORUM_MOBILE_USER_AGENT)
     add("Accept", IMAGE_ACCEPT)
     val target = try {
         Url(normalizedUrl)

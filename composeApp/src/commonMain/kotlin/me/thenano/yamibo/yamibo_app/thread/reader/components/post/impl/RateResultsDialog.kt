@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.RateResultPopoutPage
+import me.thenano.yamibo.yamibo_app.model.page.RateResultPopoutPage
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
@@ -44,8 +43,11 @@ internal fun RateResultsDialog(
     var page by remember { mutableStateOf<RateResultPopoutPage?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
 
-    LaunchedEffect(onLoad) {
+    LaunchedEffect(retry) {
+        loading = true
+        error = null
         when (val result = onLoad()) {
             is YamiboResult.Success -> page = result.value
             else -> error = i18n(errorMessages.resolve(result))
@@ -71,21 +73,18 @@ internal fun RateResultsDialog(
                         CircularProgressIndicator(color = colors.brownPrimary)
                     }
 
-                    error != null -> Text(
-                        text = error.orEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    error != null -> {
+                        Text(error.orEmpty(), color = colors.redAccent)
+                        TextButton(onClick = { retry++ }) { Text(i18n("重試"), color = colors.brownPrimary) }
+                    }
 
                     result != null -> {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(i18n("參與人數 {}", result.rates.size), color = colors.textDark, fontSize = 13.sp)
-                            result.totalScore?.let {
-                                Text("${i18n("積分")} ${if (it >= 0) "+" else ""}$it", color = colors.redAccent, fontSize = 13.sp)
-                            }
+                            Text(i18n("參與人數 {}", result.participantCount), color = colors.textDark, fontSize = 13.sp)
+                            Text(result.creditTotals.ratingTotals(), color = colors.redAccent, fontSize = 13.sp)
                             Text(i18n("理由"), color = colors.textDark, fontSize = 13.sp)
                         }
                         HorizontalDivider(color = colors.brownLight.copy(alpha = 0.5f))
@@ -104,8 +103,8 @@ internal fun RateResultsDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${if (rate.score >= 0) "+" else ""}${rate.score}",
-                                        modifier = Modifier.weight(0.18f),
+                                        text = ratingScore(rate.score, if (result.creditTotals.size > 1) rate.creditTitle else ""),
+                                        modifier = Modifier.weight(if (result.creditTotals.size > 1) 0.34f else 0.18f),
                                         color = colors.redAccent,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,

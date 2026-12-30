@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.SearchPage
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.SearchPage
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import kotlinx.coroutines.CancellationException

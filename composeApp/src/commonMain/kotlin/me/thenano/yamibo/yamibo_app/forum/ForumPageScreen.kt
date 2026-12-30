@@ -20,14 +20,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.FilterType
-import io.github.littlesurvival.dto.page.ForumPage
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.User
+import me.thenano.yamibo.yamibo_app.model.page.FilterType
+import me.thenano.yamibo.yamibo_app.model.page.ForumPage
+import me.thenano.yamibo.yamibo_app.model.page.OrderType
+import me.thenano.yamibo.yamibo_app.model.page.PinnedItem
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.IMainScreen
@@ -173,6 +173,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
                 }
             ForumTopBar(
                 title = forumName,
+                canPostThread = (state as? ForumState.Success)?.page?.canPostThread == true,
                 onReadingMode = { chooseMode = true },
                 onBack = { if (!restorePreviousPage()) navigator.pop() },
                 onSearch = { navigator.navigate(ISearchScreen(fid)) },
@@ -332,7 +333,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
         state = ForumState.Loading
         scope.launch {
             loadPage(
-                currentPage,
+                1,
                 newFilterType,
                 newOrderType,
                 requestGeneration = requestGeneration,
@@ -370,6 +371,7 @@ fun ForumPageScreen(fid: ForumId, name: String, screenId: ScreenId) {
 private fun ForumTopBar(
     title: String,
     isFavorite: Boolean,
+    canPostThread: Boolean,
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onReadingMode: () -> Unit,
@@ -411,20 +413,22 @@ private fun ForumTopBar(
                         },
                         onClick = { showMenu = false; onReadingMode() },
                     )
-                    DropdownMenuItem(
-                        text = { Text(i18n("發表帖子"), color = colors.textStrong) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = YamiboIcons.EditOrSign,
-                                contentDescription = null,
-                                tint = colors.brownPrimary
-                            )
-                        },
-                        onClick = {
-                            showMenu = false
-                            onPostThread()
-                        }
-                    )
+                    if (canPostThread) {
+                        DropdownMenuItem(
+                            text = { Text(i18n("發表帖子"), color = colors.textStrong) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = YamiboIcons.EditOrSign,
+                                    contentDescription = null,
+                                    tint = colors.brownPrimary
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onPostThread()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = {
                             Text(

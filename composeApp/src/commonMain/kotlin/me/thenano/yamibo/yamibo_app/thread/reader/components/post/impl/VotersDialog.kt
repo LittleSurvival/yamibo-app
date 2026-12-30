@@ -18,7 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.VotersPopoutScreen
+import me.thenano.yamibo.yamibo_app.model.page.VotersPopoutScreen
 import io.github.littlesurvival.dto.value.PollOptionId
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
@@ -57,8 +56,9 @@ internal fun VotersDialog(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectorExpanded by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
 
-    LaunchedEffect(request) {
+    LaunchedEffect(request, retry) {
         loading = true
         error = null
         when (val result = onLoad(request.first, request.second)) {
@@ -134,11 +134,10 @@ internal fun VotersDialog(
                         CircularProgressIndicator(color = colors.brownPrimary)
                     }
 
-                    error != null -> Text(
-                        text = error.orEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    error != null -> {
+                        Text(error.orEmpty(), color = colors.redAccent)
+                        TextButton(onClick = { retry++ }) { Text(i18n("重試"), color = colors.brownPrimary) }
+                    }
 
                     current != null -> {
                         val voters = current.voters

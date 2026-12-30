@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "api_version": "1.0",
+  "data": {
+    "user": {"uid": 42, "username": "小說讀者"},
+    "formhash": "a1b2c3d4",
+    "unread": {"pm": true, "notice": false}
+  }
+}

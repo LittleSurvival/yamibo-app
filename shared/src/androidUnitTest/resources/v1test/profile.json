@@ -1,0 +1,78 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "activity": {
+      "last_activity": {
+        "datetime": "2026-8-31 23:32",
+        "timestamp": 0
+      },
+      "last_post": {
+        "datetime": "2026-9-1 01:46",
+        "timestamp": 0
+      },
+      "last_visit": {
+        "datetime": "2026-9-1 01:56",
+        "timestamp": 0
+      },
+      "registered": {
+        "datetime": "2026-8-31 01:56",
+        "timestamp": 0
+      }
+    },
+    "permissions": {
+      "can_send_private_message": true,
+      "is_friend": false,
+      "is_self": false
+    },
+    "profile_fields": [],
+    "stats": {
+      "blogs": 1,
+      "friends": 0,
+      "online_hours": 0,
+      "posts": 0,
+      "threads": 1
+    },
+    "user": {
+      "avatar_url": "http://web/uc_server/avatar.php?uid=2&size=big",
+      "credits": 300,
+      "custom_title": "",
+      "extcredits": [
+        {
+          "id": 1,
+          "title": "威望",
+          "unit": "",
+          "value": 100
+        },
+        {
+          "id": 2,
+          "title": "金钱",
+          "unit": "",
+          "value": 100
+        },
+        {
+          "id": 3,
+          "title": "贡献",
+          "unit": "",
+          "value": 100
+        }
+      ],
+      "group": {
+        "admin_group": "",
+        "id": 12,
+        "title": "中级会员"
+      },
+      "signature_html": "",
+      "uid": 2,
+      "username": "api_fixture"
+    },
+    "view": "userprofile",
+    "viewer": {
+      "groupid": 1,
+      "is_admin": true,
+      "is_logged_in": true,
+      "uid": 1,
+      "username": "admin"
+    }
+  },
+  "success": true
+}

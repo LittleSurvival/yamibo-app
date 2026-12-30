@@ -2,8 +2,8 @@ package me.thenano.yamibo.yamibo_app.store
 
 import android.annotation.SuppressLint
 import android.content.Context
-import io.github.littlesurvival.dto.model.TimeInfo
-import io.github.littlesurvival.dto.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.TimeInfo
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore

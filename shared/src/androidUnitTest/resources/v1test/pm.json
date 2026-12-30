@@ -1,0 +1,49 @@
+{
+  "success": true,
+  "api_version": "1.0",
+  "data": {
+    "view": "conversation",
+    "viewer": {
+      "uid": 2,
+      "username": "api_fixture",
+      "groupid": 12,
+      "is_logged_in": true,
+      "is_admin": false
+    },
+    "target": {
+      "uid": 1,
+      "username": "admin",
+      "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+      "profile_url": "http://127.0.0.1:18089/home.php?mod=space&uid=1"
+    },
+    "conversation_id": 6,
+    "unread_count": null,
+    "pagination": {
+      "page": 1,
+      "page_size": 10,
+      "total": 1,
+      "total_pages": 1,
+      "returned": 1,
+      "has_more": false
+    },
+    "conversations": [],
+    "messages": [
+      {
+        "pmid": 6,
+        "author": {
+          "uid": 1,
+          "username": "admin",
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+          "profile_url": "http://127.0.0.1:18089/home.php?mod=space&uid=1"
+        },
+        "is_self": false,
+        "content_html": "<strong>M6_PRIVATE_SECRET</strong>",
+        "content_text": "M6_PRIVATE_SECRET",
+        "dateline": {
+          "timestamp": 1791901596,
+          "datetime": "2026-10-13 22:26:36"
+        }
+      }
+    ]
+  }
+}

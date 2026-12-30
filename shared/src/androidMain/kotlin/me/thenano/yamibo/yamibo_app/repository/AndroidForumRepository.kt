@@ -1,16 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.repository.forum.SmartComicCatalog
-
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.FilterType
-import io.github.littlesurvival.dto.page.AddFavoriteResult
-import io.github.littlesurvival.dto.page.FavoriteType
-import io.github.littlesurvival.dto.page.ForumPage
-import io.github.littlesurvival.dto.page.HomePage
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.SearchPage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
@@ -23,14 +14,30 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
+import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.model.page.AddFavoriteResult
+import me.thenano.yamibo.yamibo_app.model.page.FavoriteType
+import me.thenano.yamibo.yamibo_app.model.page.FilterType
+import me.thenano.yamibo.yamibo_app.model.page.ForumPage
+import me.thenano.yamibo.yamibo_app.model.page.HomePage
+import me.thenano.yamibo.yamibo_app.model.page.OrderType
+import me.thenano.yamibo.yamibo_app.model.page.SearchPage
 import me.thenano.yamibo.yamibo_app.repository.forum.ForumFavoriteSynchronizer
-import me.thenano.yamibo.yamibo_app.repository.forum.HomePageLoader
 import me.thenano.yamibo.yamibo_app.repository.forum.ForumPageCache
+import me.thenano.yamibo.yamibo_app.repository.forum.HomePageLoader
+import me.thenano.yamibo.yamibo_app.repository.forum.SmartComicCatalog
+import me.thenano.yamibo.yamibo_app.repository.rest.addForumFavorite
+import me.thenano.yamibo.yamibo_app.repository.rest.deleteFavorite
+import me.thenano.yamibo.yamibo_app.repository.rest.loadBoard
+import me.thenano.yamibo.yamibo_app.repository.rest.loadFavorites
+import me.thenano.yamibo.yamibo_app.repository.rest.loadHome
+import me.thenano.yamibo.yamibo_app.repository.rest.loginRequired
+import me.thenano.yamibo.yamibo_app.repository.rest.searchResults
+import me.thenano.yamibo.yamibo_app.repository.rest.searchThreads
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
+import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 import kotlin.time.Duration.Companion.hours
-
-import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 
 class AndroidForumRepository(
     private val cookieStore: CookieStore,
@@ -41,18 +48,20 @@ class AndroidForumRepository(
 
     override val smartComics = SmartComicCatalog(diskCacheFactory)
     private val homeCache = diskCacheFactory.create<HomePage>("home_page", maxSize = 1, expiration = 12.hours)
-    private val homeLoader = HomePageLoader(homeCache)
+    private val homeLoader = HomePageLoader(homeCache, cookieStore)
     private val forumCache = ForumPageCache(diskCacheFactory)
     private val favoriteSynchronizer = ForumFavoriteSynchronizer(forumFavoriteStore) { page ->
-        yamiboClient.fetchFavoritePage(type = FavoriteType.Forum, page = page)
+        yamiboClient.loadFavorites(type = FavoriteType.Forum, page = page)
     }
 
     override val favoriteForums = forumFavoriteStore.favorites
 
     override suspend fun fetchHomePage(): YamiboResult<HomePage> {
-        yamiboClient.setCookie(cookieStore.load() ?: "")
+        val session = cookieStore.load().orEmpty()
+        yamiboClient.setCookie(session)
         return homeLoader.fetch(
-            request = { awaitHomeRequest { yamiboClient.fetchHomePage() } },
+            session = session,
+            request = { awaitHomeRequest { yamiboClient.loadHome() } },
             onValidated = favoriteSynchronizer::applyHomePage,
         )
     }
@@ -65,8 +74,8 @@ class AndroidForumRepository(
     ): YamiboResult<ForumPage> {
         val session = cookieStore.load().orEmpty()
         yamiboClient.setCookie(session)
-        val result = yamiboClient.fetchForumById(fid, filterType, orderType, page)
-
+        val result = yamiboClient.loadBoard(fid, filterType, orderType, page)
+        if (readerAccessScope(session) != readerAccessScope(cookieStore.load().orEmpty())) return loginRequired()
         return forumCache.store(forumCache.key(fid, page, filterType, orderType), fid, session, result)
     }
 
@@ -76,7 +85,7 @@ class AndroidForumRepository(
         formHash: FormHash
     ): YamiboResult<SearchPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
-        return yamiboClient.fetchSearch(query, forumId, formHash)
+        return yamiboClient.searchThreads(query, forumId, formHash)
     }
 
     override suspend fun fetchSearchById(
@@ -85,12 +94,12 @@ class AndroidForumRepository(
         page: Int
     ): YamiboResult<SearchPage> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
-        return yamiboClient.fetchSearchById(query, searchId, page)
+        return yamiboClient.searchResults(query, searchId, page)
     }
 
     override suspend fun addFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<AddFavoriteResult> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
-        val result = yamiboClient.fetchAddFavorite(forumId, formHash)
+        val result = yamiboClient.addForumFavorite(forumId, formHash)
         if (result is YamiboResult.Success) {
             forumFavoriteStore.upsert(forumId, result.value.favId)
         }
@@ -100,7 +109,7 @@ class AndroidForumRepository(
     override suspend fun removeFavorite(forumId: ForumId, formHash: FormHash): YamiboResult<String> {
         yamiboClient.setCookie(cookieStore.load() ?: "")
         return favoriteSynchronizer.removeFavorite(forumId) { favoriteId ->
-            yamiboClient.fetchRemoveFavorite(favoriteId, formHash)
+            yamiboClient.deleteFavorite(favoriteId, formHash)
         }
     }
 

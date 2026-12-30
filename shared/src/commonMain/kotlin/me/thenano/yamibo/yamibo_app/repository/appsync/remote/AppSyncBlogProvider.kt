@@ -1,7 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.appsync.remote
 
-import io.github.littlesurvival.dto.page.BlogPage
-import io.github.littlesurvival.dto.page.UserSpaceBlogPage
+import me.thenano.yamibo.yamibo_app.model.page.BlogPage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceBlogPage
 import io.github.littlesurvival.dto.value.BlogClassId
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.FormHash

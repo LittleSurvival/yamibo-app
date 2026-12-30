@@ -1,0 +1,46 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "pagination": {
+      "has_more": false,
+      "page": 1,
+      "page_size": 100,
+      "returned": 1,
+      "total": 1,
+      "total_pages": 1
+    },
+    "poll_options": [
+      {
+        "name": "Fixture option A",
+        "name_html": "Fixture option A",
+        "polloptionid": 1,
+        "votes": 1
+      },
+      {
+        "name": "Fixture option B",
+        "name_html": "Fixture option B",
+        "polloptionid": 2,
+        "votes": 0
+      }
+    ],
+    "selected_polloptionid": 1,
+    "tid": 4,
+    "view": "voters",
+    "viewer": {
+      "groupid": 1,
+      "is_admin": true,
+      "is_logged_in": true,
+      "uid": 1,
+      "username": "admin"
+    },
+    "voters": [
+      {
+        "avatar_url": "http://web/uc_server/avatar.php?uid=2&size=middle",
+        "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=2",
+        "uid": 2,
+        "username": "api_fixture"
+      }
+    ]
+  },
+  "success": true
+}

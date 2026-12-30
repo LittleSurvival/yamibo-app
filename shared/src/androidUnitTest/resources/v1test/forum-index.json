@@ -1,0 +1,153 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "categories": [
+      {
+        "columns": 0,
+        "description": "",
+        "description_html": "",
+        "display_order": 0,
+        "fid": 1,
+        "forum_count": 2,
+        "forums": [
+          {
+            "can_view": true,
+            "description": "",
+            "description_html": "",
+            "display_order": 0,
+            "fid": 2,
+            "has_new_posts": true,
+            "icon_url": "",
+            "icon_width": 0,
+            "is_favorite": false,
+            "is_link": false,
+            "is_private": false,
+            "last_post": {
+              "author": "admin",
+              "dateline": "2026-12-02 20:10:00",
+              "subject": "[fixture] REST API overt poll",
+              "tid": 5,
+              "url": "http://127.0.0.1:8092/forum.php?mod=redirect&tid=5&goto=lastpost#lastpost"
+            },
+            "moderators": [],
+            "name": "默认版块",
+            "name_color": "",
+            "parent_fid": 1,
+            "permission": 2,
+            "posts": 13,
+            "redirect_url": "",
+            "threads": 8,
+            "today_posts": 0,
+            "type": "forum",
+            "url": "http://127.0.0.1:8092/forum.php?mod=forumdisplay&fid=2"
+          },
+          {
+            "can_view": true,
+            "description": "",
+            "description_html": "",
+            "display_order": 100,
+            "fid": 3,
+            "has_new_posts": true,
+            "icon_url": "",
+            "icon_width": 0,
+            "is_favorite": false,
+            "is_link": false,
+            "is_private": false,
+            "last_post": {
+              "author": "admin",
+              "dateline": "2026-12-02 20:10:00",
+              "subject": "[fixture] REST API protected forum thread",
+              "tid": 2,
+              "url": "http://127.0.0.1:8092/forum.php?mod=redirect&tid=2&goto=lastpost#lastpost"
+            },
+            "moderators": [],
+            "name": "[fixture] REST API readaccess 30 forum",
+            "name_color": "",
+            "parent_fid": 1,
+            "permission": 2,
+            "posts": 1,
+            "redirect_url": "",
+            "threads": 1,
+            "today_posts": 0,
+            "type": "forum",
+            "url": "http://127.0.0.1:8092/forum.php?mod=forumdisplay&fid=3"
+          }
+        ],
+        "moderators": [],
+        "name": "Discuz!",
+        "url": "http://127.0.0.1:8092/forum.php?gid=1"
+      }
+    ],
+    "category_count": 1,
+    "favorite_forum_count": 0,
+    "favorite_forums": [],
+    "forum_count": 2,
+    "hot_recommendations": {
+      "available": false,
+      "bid": 0,
+      "block_class": "",
+      "block_name": "",
+      "cache": {
+        "expires_at": null,
+        "is_stale": false,
+        "lifetime_seconds": 0,
+        "updated_at": null,
+        "was_refreshed": false
+      },
+      "configured_bid": 0,
+      "item_count": 0,
+      "items": [],
+      "resolved_by": "none",
+      "script": "",
+      "shownum": 0,
+      "status": "not_configured",
+      "visible": false
+    },
+    "mobile_swiper": {
+      "available": false,
+      "bid": 0,
+      "block_class": "",
+      "block_name": "",
+      "cache": {
+        "expires_at": null,
+        "is_stale": false,
+        "lifetime_seconds": 0,
+        "updated_at": null,
+        "was_refreshed": false
+      },
+      "configured_bid": 0,
+      "item_count": 0,
+      "items": [],
+      "pic_height": 0,
+      "pic_width": 0,
+      "resolved_by": "none",
+      "script": "",
+      "shownum": 0,
+      "status": "not_configured",
+      "visible": false
+    },
+    "platform": {
+      "discuz_version": "X3.5",
+      "family": "X3.5"
+    },
+    "site": {
+      "forum_url": "http://127.0.0.1:8092/forum.php",
+      "name": "Discuz! Board",
+      "url": "http://127.0.0.1:8092/"
+    },
+    "stats": {
+      "posts": 14,
+      "threads": 9,
+      "today_posts": 0
+    },
+    "view": "forum",
+    "viewer": {
+      "groupid": 12,
+      "is_admin": false,
+      "is_logged_in": true,
+      "uid": 2,
+      "username": "api_fixture"
+    }
+  },
+  "success": true
+}

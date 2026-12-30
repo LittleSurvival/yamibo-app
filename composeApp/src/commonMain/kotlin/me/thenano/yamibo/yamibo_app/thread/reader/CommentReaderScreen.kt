@@ -15,9 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.LocalPlatformContext
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.Post
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
@@ -99,6 +99,7 @@ internal fun CommentReaderScreen(
 
     /** Current page in the full-view thread where we last fetched */
     var currentFullPage by remember(tid) { mutableIntStateOf(1) }
+    var canReply by remember(tid) { mutableStateOf(false) }
     val commentIndex = remember(tid, authorId) { ChapterCommentIndex(tid, authorId) }
     val scanMutex = remember(tid, authorId) { Mutex() }
     var useCachedPages by remember(tid, authorId) { mutableStateOf(true) }
@@ -108,14 +109,15 @@ internal fun CommentReaderScreen(
         return authRepo.currentUser()?.formHash
     }
 
-    val handleReply: (PostId) -> Unit = { pid ->
-        val replyPageUrl = YamiboRoute.PostReply(tid, pid).build()
+    val handleReply: (PostId?) -> Unit = { pid ->
+        val replyPageUrl = if (pid == null) YamiboRoute.ThreadReply(tid, currentFullPage).build()
+        else YamiboRoute.PostReply(tid, pid).build()
         navigator.navigate(
             IActionWebView(
                 title = i18n("發表回復"),
                 initialUrl = replyPageUrl,
                 successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-            onSuccess = { feedbackController.post(i18n("回復已發表，請刷新頁面查看")) },
+                onSuccess = { feedbackController.post(i18n("回復已發表，請刷新頁面查看")) },
             )
         )
     }
@@ -135,6 +137,7 @@ internal fun CommentReaderScreen(
                 withContext(Dispatchers.Default) { commentIndex.addPage(result.value) }
                 useCachedPages = !refresh
                 currentFullPage = result.value.pageNav?.currentPage ?: 1
+                canReply = result.value.thread.canReply
                 novelCache.setCachedFullPage(tid, currentFullPage, result.value)
                 publishComments()
             }
@@ -252,14 +255,14 @@ internal fun CommentReaderScreen(
                                     onLoadRateOptions = { threadRepository.fetchRatePopoutPage(tid, post.pid) },
                                     onLoadRateResults = { threadRepository.fetchRateResults(tid, post.pid) },
                                     onLoadVoters = { optionId, page -> threadRepository.fetchVoters(tid, optionId, page) },
-                                    onRate = { score, reason, noticeAuthor ->
+                                    onRate = { scores, reason, noticeAuthor ->
                                         val formHash = getFormHash()
                                         if (formHash == null) {
                 feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
                                             return@PostRenderer
                                         }
                                         scope.launch {
-                                            when (val res = threadRepository.ratePost(tid, post.pid, score, reason, formHash, noticeAuthor)) {
+                                            when (val res = threadRepository.ratePost(tid, post.pid, scores, reason, formHash, noticeAuthor)) {
                                                 is YamiboResult.Success -> feedbackController.post(i18n("評分成功，刷新後更新評分/點評狀態"))
                                                 else -> feedbackController.post(i18n("評分失敗: {}", i18n(errorMessages.resolve(res))))
                                             }
@@ -363,19 +366,7 @@ internal fun CommentReaderScreen(
             ReaderBottomBar(
                 visible = true,
                 isFavorited = false,
-                onReply = {
-                    val replyUrl = YamiboRoute.ThreadReply(tid, currentFullPage).build()
-                    navigator.navigate(
-                        IActionWebView(
-                            title = i18n("發表回復"),
-                            initialUrl = replyUrl,
-                            successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-                            onSuccess = {
-                        feedbackController.post(i18n("回復已發表，請刷新頁面查看"))
-                            },
-                        )
-                    )
-                },
+                onReply = if (canReply) ({ handleReply(null) }) else null,
                 onFavorite = {
                     scope.launch {
                         feedbackController.post(i18n("收藏功能開發中"))

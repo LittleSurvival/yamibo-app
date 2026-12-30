@@ -15,15 +15,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.ReplyItem
+import io.github.littlesurvival.dto.value.PostId
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.ReplyItem
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 
 @Composable
 internal fun ReplyGroupCard(
     item: ReplyItem,
     onThreadClick: (ThreadSummary) -> Unit,
-    onQuoteClick: () -> Unit,
+    onQuoteClick: (ThreadSummary, PostId) -> Unit,
 ) {
     val colors = YamiboTheme.colors
     Surface(
@@ -31,23 +32,17 @@ internal fun ReplyGroupCard(
         shape = RoundedCornerShape(12.dp),
         color = colors.creamSurface,
         border = BorderStroke(0.5.dp, colors.brownLight.copy(alpha = 0.35f)),
-        onClick = {
-            onThreadClick(
-                ThreadSummary(
-                    tid = item.tId,
-                    title = item.title,
-                    hasPoll = false,
-                    url = item.url,
-                )
-            )
-        },
+        onClick = { onThreadClick(item.thread) },
     ) {
         Column(Modifier.padding(12.dp)) {
-            Text(item.title, color = colors.textStrong, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(item.thread.title, color = colors.textStrong, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             item.posts.forEach { post ->
                 Surface(
-                    onClick = onQuoteClick,
+                    onClick = {
+                        if (post.pId.value > 0 && post.tId == item.thread.tid) onQuoteClick(item.thread, post.pId)
+                        else onThreadClick(item.thread)
+                    },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     shape = RoundedCornerShape(5.dp),
                     color = colors.creamBackground,

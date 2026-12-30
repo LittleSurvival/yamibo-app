@@ -1,12 +1,11 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
-import kotlin.time.Duration.Companion.hours
-
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
+import kotlin.time.Duration.Companion.hours
 
 class IOSNovelThreadCacheRepository(
     diskCacheFactory: DiskCacheFactory

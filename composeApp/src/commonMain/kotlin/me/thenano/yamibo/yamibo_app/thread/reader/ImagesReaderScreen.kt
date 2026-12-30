@@ -48,11 +48,11 @@ import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.TagPage
-import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job

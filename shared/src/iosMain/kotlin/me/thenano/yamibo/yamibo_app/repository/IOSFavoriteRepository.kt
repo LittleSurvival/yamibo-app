@@ -1,15 +1,16 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
-
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.FavoritePage
-import io.github.littlesurvival.dto.page.FavoriteType
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.UserId
+import me.thenano.yamibo.yamibo_app.model.page.FavoritePage
+import me.thenano.yamibo.yamibo_app.model.page.FavoriteType
+import me.thenano.yamibo.yamibo_app.repository.rest.deleteFavorite
+import me.thenano.yamibo.yamibo_app.repository.rest.loadFavorites
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 
 class IOSFavoriteRepository(
     private val cookieStore: CookieStore,
@@ -21,7 +22,7 @@ class IOSFavoriteRepository(
         page: Int
     ): YamiboResult<FavoritePage> {
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
-        return yamiboClient.fetchFavoritePage(userId, type, page)
+        return yamiboClient.loadFavorites(userId, type, page)
     }
 
     override suspend fun removeFavorite(
@@ -29,6 +30,6 @@ class IOSFavoriteRepository(
         formHash: FormHash,
     ): YamiboResult<String> {
         yamiboClient.setNativeCookies(cookieStore.load() ?: "")
-        return yamiboClient.fetchRemoveFavorite(favoriteId, formHash)
+        return yamiboClient.deleteFavorite(favoriteId, formHash)
     }
 }

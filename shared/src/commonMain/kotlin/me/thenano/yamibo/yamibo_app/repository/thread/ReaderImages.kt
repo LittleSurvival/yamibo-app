@@ -3,10 +3,10 @@ package me.thenano.yamibo.yamibo_app.repository.thread
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.UserId
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository.ImageAnchor
 import me.thenano.yamibo.yamibo_app.repository.download.ArchivedImage
 import me.thenano.yamibo.yamibo_app.repository.download.MissingThreadImage
@@ -34,7 +34,7 @@ fun List<ReaderImage>.positionOf(anchor: ImageAnchor): Int? {
 }
 
 private fun ThreadPage.readerPosts(authorId: UserId?): Sequence<Post> {
-    val author = authorId ?: posts.firstOrNull()?.author?.uid ?: return emptySequence()
+    val author = authorId ?: thread.authorId ?: posts.firstOrNull()?.author?.uid ?: return emptySequence()
     return posts.asSequence().filter { it.author.uid == author }
 }
 
@@ -84,7 +84,7 @@ private fun String.containsImageMarker(marker: String, punctuation: Int): Boolea
     return false
 }
 
-private fun visibleReaderImageSource(raw: String): String? {
+internal fun visibleReaderImageSource(raw: String): String? {
     if (raw.isBlank() || raw.containsImageMarker("none.gif", 4) || raw.containsImageMarker("static/image/", 6) ||
         raw.containsImageMarker("/smiley/", 0)) return null
     return normalizeDownloadImageUrl(raw)

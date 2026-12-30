@@ -10,11 +10,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.dto.model.BlogSummary
-import io.github.littlesurvival.dto.model.PageNav
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.ProfilePage
+import io.github.littlesurvival.dto.value.PostId
+import me.thenano.yamibo.yamibo_app.model.BlogSummary
+import me.thenano.yamibo.yamibo_app.model.PageNav
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.User
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
@@ -37,8 +38,7 @@ internal fun UserSpaceSectionContent(
     onUserClick: (User) -> Unit,
     onOpenPrivateMessage: (User) -> Unit,
     onBlogClick: (BlogSummary) -> Unit,
-    onReplyQuoteClick: () -> Unit,
-    onMessageAction: () -> Unit,
+    onReplyQuoteClick: (ThreadSummary, PostId) -> Unit,
     onOpenWebView: (String, String) -> Unit,
 ) {
     LazyColumn(
@@ -53,6 +53,10 @@ internal fun UserSpaceSectionContent(
                         isSelf = isSelf,
                         onNavigateSection = onNavigateSection,
                         onOpenMessageCenter = { onOpenMessageCenter(MessageCenterTab.PrivateMessages) },
+                        onOpenPrivateMessage = {
+                            val profile = content.page
+                            onOpenPrivateMessage(User(profile.uid, profile.username, profile.avatarUrl))
+                        },
                         onAddFriend = onAddFriend,
                         onOpenWebView = onOpenWebView,
                     )
@@ -67,8 +71,8 @@ internal fun UserSpaceSectionContent(
             }
             is UserSpaceScreenContent.Replies -> {
                 if (content.page.replies.isEmpty()) item { UserSpaceEmptyListMessage(emptyMessage(selectedTab, isSelf)) }
-                items(content.page.replies, key = { it.tId.value }) { reply ->
-                    ReplyGroupCard(reply, onThreadClick = { onThreadClick(it) }, onQuoteClick = onReplyQuoteClick)
+                items(content.page.replies, key = { it.thread.tid.value }) { reply ->
+                    ReplyGroupCard(reply, onThreadClick = onThreadClick, onQuoteClick = onReplyQuoteClick)
                 }
                 content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
             }
@@ -79,7 +83,6 @@ internal fun UserSpaceSectionContent(
                         blog = blog,
                         onClick = { onBlogClick(blog) },
                         onUserClick = onUserClick,
-                        onActionClick = { action -> onOpenWebView(action.name, action.url) },
                     )
                 }
                 content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }
@@ -90,8 +93,7 @@ internal fun UserSpaceSectionContent(
                     FriendCard(
                         item = item,
                         onUserClick = { onUserClick(item.user) },
-                        onMessageClick = item.pmUrl?.let { { onOpenPrivateMessage(item.user) } },
-                        onDeleteClick = onMessageAction,
+                        onMessageClick = if (item.canMessage) ({ onOpenPrivateMessage(item.user) }) else null,
                     )
                 }
                 content.page.pageNav?.let { nav -> item { UserSpacePageNavigation(nav, currentPage, onPageChange) } }

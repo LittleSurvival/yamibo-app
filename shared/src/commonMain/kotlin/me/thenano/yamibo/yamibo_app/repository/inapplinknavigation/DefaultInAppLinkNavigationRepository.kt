@@ -2,9 +2,6 @@ package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PostId
@@ -12,12 +9,15 @@ import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.InAppLinkNavigationRepository
 import me.thenano.yamibo.yamibo_app.repository.NovelPrePostCommentsCacheRepository
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
+import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.settings.ForumReadingMode
 import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 
 class DefaultInAppLinkNavigationRepository(
     private val threadRepository: ThreadRepository,
@@ -414,4 +414,3 @@ class DefaultInAppLinkNavigationRepository(
         }
     }
 }
-

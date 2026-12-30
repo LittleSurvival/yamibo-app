@@ -19,14 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
-import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.BlogComment
-import io.github.littlesurvival.dto.page.BlogInfo
-import io.github.littlesurvival.dto.page.BlogPage
-import io.github.littlesurvival.dto.page.ManageButton
+import me.thenano.yamibo.yamibo_app.model.PageNav
+import me.thenano.yamibo.yamibo_app.model.User
+import me.thenano.yamibo.yamibo_app.model.page.BlogComment
+import me.thenano.yamibo.yamibo_app.model.page.BlogPage
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
@@ -47,6 +45,7 @@ import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackEvent
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.AppTaskResult
 import me.thenano.yamibo.yamibo_app.task.AppTaskState
@@ -67,6 +66,18 @@ fun BlogReaderScreen(
     userId: UserId? = null,
     titleHint: String? = null,
 ) {
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, blogId, userId) {
+        BlogReaderContent(blogId, userId, titleHint)
+    }
+}
+
+@Composable
+private fun BlogReaderContent(
+    blogId: BlogId,
+    userId: UserId?,
+    titleHint: String?,
+) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val repository = LocalBlogRepository.current
@@ -77,7 +88,7 @@ fun BlogReaderScreen(
     val appTaskManager = LocalAppTaskManager.current
     val appTasks by appTaskManager.tasks.collectAsState()
     val commentTaskKey = remember(blogId) {
-        AppTaskKey("blog-comment:$blogId")
+        AppTaskKey("blog-comment:${UserStore.accountRevision}:$blogId")
     }
     var currentPage by remember(blogId, userId) { mutableIntStateOf(1) }
     var state by remember(blogId, userId) {
@@ -167,14 +178,6 @@ fun BlogReaderScreen(
                                 BlogCommentCard(
                                     comment = comment,
                                     onUserClick = { user -> navigator.navigate(IUserSpaceScreen(user.uid, user.name)) },
-                                    onActionClick = { action ->
-                                        navigator.navigate(
-                                            IPlatformWebView(
-                                                YamiboRoute.Domain.toFullLink(action.url),
-                                                title = action.name,
-                                            )
-                                        )
-                                    },
                                 )
                             }
                         }
@@ -185,7 +188,7 @@ fun BlogReaderScreen(
                                 }
                             }
                         }
-                        item {
+                        if (page.canComment) item {
                             BlogCommentEditor(
                                 value = commentText,
                                 enabled = authRepository.currentUser()?.formHash != null && !submitting,
@@ -205,7 +208,7 @@ fun BlogReaderScreen(
                                         else -> appTaskManager.submit(
                                             key = commentTaskKey,
                                         ) {
-                                            when (val result = repository.postBlogComment(blogId, page.rootBlog.author.uid, message, formHash)) {
+                                            when (val result = repository.postBlogComment(blogId, message, formHash)) {
                                                 is YamiboResult.Success -> {
                                                     repository.clearCachedBlog(blogId)
                                                     AppTaskResult.Success(
@@ -269,32 +272,13 @@ private fun RootBlogCard(
         }
         Spacer(Modifier.height(12.dp))
         HtmlRenderer(html = root.contentHtml, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(14.dp))
-        BlogActionRow(page, onUrlClick)
-    }
-}
-
-@Composable
-private fun BlogActionRow(page: BlogPage, onUrlClick: (String, String) -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        resolveRootBlogActions(page.rootBlog.manageButtons, page.blogInfo).forEach { action ->
-            BlogSmallButton(action.name) { onUrlClick(action.name, action.url) }
+        if (page.blogInfo.url.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            YamiboSmallActionButton(
+                text = i18n("在瀏覽器開啟"),
+                onClick = { onUrlClick(page.blogInfo.title, page.blogInfo.url) },
+            )
         }
-    }
-}
-
-internal fun resolveRootBlogActions(
-    parsedActions: List<ManageButton>,
-    blogInfo: BlogInfo,
-): List<ManageButton> {
-    if (parsedActions.isNotEmpty()) return parsedActions
-    return buildList {
-        blogInfo.collectUrl?.let { add(ManageButton("收藏", it)) }
-        blogInfo.shareUrl?.let { add(ManageButton("分享", it)) }
-        blogInfo.inviteUrl?.let { add(ManageButton("邀請", it)) }
     }
 }
 
@@ -318,7 +302,6 @@ private fun BlogCommentSectionTitle() {
 private fun BlogCommentCard(
     comment: BlogComment,
     onUserClick: (User) -> Unit,
-    onActionClick: (ManageButton) -> Unit,
 ) {
     val colors = YamiboTheme.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -341,18 +324,6 @@ private fun BlogCommentCard(
         }
         Spacer(Modifier.height(10.dp))
         HtmlRenderer(html = comment.contentHtml, modifier = Modifier.fillMaxWidth())
-        if (comment.manageButtons.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                comment.manageButtons.forEach { action ->
-                    BlogSmallButton(action.name) { onActionClick(action) }
-                }
-            }
-        }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
 }
@@ -371,7 +342,7 @@ private fun BlogCommentEditor(
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth().height(142.dp),
             enabled = enabled,
-            placeholder = { Text(if (enabled) i18n("內容區") else i18n("請先登入後再評論")) },
+            placeholder = { Text(i18n("內容區")) },
         )
         Spacer(Modifier.height(12.dp))
         YamiboPrimaryButton(
@@ -389,11 +360,6 @@ private fun BlogCommentEditor(
 @Composable
 private fun BlogAuthorLine(user: User, time: String, onUserClick: (User) -> Unit) {
     UserIdentityRow(user = user, time = time, avatarSize = 42, onUserClick = onUserClick)
-}
-
-@Composable
-private fun BlogSmallButton(text: String, onClick: () -> Unit) {
-    YamiboSmallActionButton(text = text, onClick = onClick)
 }
 
 @Composable

@@ -13,11 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import coil3.compose.LocalPlatformContext
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.TagPage
+import me.thenano.yamibo.yamibo_app.model.PageNav
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
 import io.github.littlesurvival.dto.value.TagId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

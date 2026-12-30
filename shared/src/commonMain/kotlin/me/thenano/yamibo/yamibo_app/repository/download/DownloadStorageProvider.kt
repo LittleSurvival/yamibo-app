@@ -1,17 +1,17 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
-import no.synth.kmpzip.io.SeekableSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import io.github.littlesurvival.dto.page.ThreadPage
-import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import no.synth.kmpzip.io.SeekableSource
 import okio.ByteString.Companion.encodeUtf8
 import okio.FileSystem
+import okio.Path
 import okio.SYSTEM
 import okio.buffer
 import okio.use
-import okio.Path
 
 /** Device-local store for immutable 256-bit keys. */
 interface LibraryKeys {

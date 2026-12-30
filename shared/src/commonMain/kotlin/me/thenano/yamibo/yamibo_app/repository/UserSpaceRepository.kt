@@ -1,19 +1,20 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.AddFriendPopoutScreen
-import io.github.littlesurvival.dto.page.PrivateMessagePage
-import io.github.littlesurvival.dto.page.ProfilePage
-import io.github.littlesurvival.dto.page.UserSpaceBlogPage
-import io.github.littlesurvival.dto.page.UserSpaceFriendPage
-import io.github.littlesurvival.dto.page.UserSpaceNoticePage
-import io.github.littlesurvival.dto.page.UserSpacePrivateMessagePage
-import io.github.littlesurvival.dto.page.UserSpaceThreadPage
-import io.github.littlesurvival.dto.page.UserSpaceThreadReplyPage
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.PrivateMessageId
 import io.github.littlesurvival.dto.value.UserId
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.page.AddFriendPopoutScreen
+import me.thenano.yamibo.yamibo_app.model.page.PrivateMessagePage
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceBlogPage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceFriendPage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceNoticePage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpacePrivateMessagePage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceThreadPage
+import me.thenano.yamibo.yamibo_app.model.page.UserSpaceThreadReplyPage
+import me.thenano.yamibo.yamibo_app.repository.forum.MessageTabUnread
 
 interface UserSpaceRepository {
     suspend fun fetchProfile(userId: UserId? = null): YamiboResult<ProfilePage>
@@ -29,6 +30,7 @@ interface UserSpaceRepository {
         type: YamiboRoute.UserSpace.FriendPageType,
         page: Int = 1
     ): YamiboResult<UserSpaceFriendPage>
+    suspend fun fetchUnread(): YamiboResult<MessageTabUnread>
     suspend fun fetchPrivateMessages(page: Int = 1): YamiboResult<UserSpacePrivateMessagePage>
     suspend fun fetchAddFriendPopoutScreen(userId: UserId): YamiboResult<AddFriendPopoutScreen>
     suspend fun addFriend(
@@ -39,7 +41,7 @@ interface UserSpaceRepository {
     ): YamiboResult<String>
     suspend fun fetchPrivateMessagePage(toUser: UserId, page: Int? = null): YamiboResult<PrivateMessagePage>
     suspend fun sendPrivateMessage(
-        privateMessageId: PrivateMessageId,
+        privateMessageId: PrivateMessageId?,
         toUser: UserId,
         message: String,
         formHash: FormHash,

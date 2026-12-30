@@ -1,8 +1,8 @@
 package me.thenano.yamibo.yamibo_app.thread.reader.components.manga
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId

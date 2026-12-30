@@ -22,10 +22,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
-import io.github.littlesurvival.dto.page.*
+import me.thenano.yamibo.yamibo_app.model.page.*
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
@@ -44,7 +44,9 @@ import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
 import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
+import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
@@ -100,6 +102,20 @@ fun UserSpaceScreen(
     initialTab: UserSpaceSubPage = UserSpaceSubPage.Profile,
     mainTabTopBar: Boolean = false,
 ) {
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, userId, group, initialTab) {
+        UserSpaceContent(userId, titleHint, group, initialTab, mainTabTopBar)
+    }
+}
+
+@Composable
+private fun UserSpaceContent(
+    userId: UserId?,
+    titleHint: String?,
+    group: UserSpaceSection,
+    initialTab: UserSpaceSubPage,
+    mainTabTopBar: Boolean,
+) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
@@ -128,27 +144,31 @@ fun UserSpaceScreen(
     var isAddFriendSubmitting by remember { mutableStateOf(false) }
 
     suspend fun loadTab(tab: UserSpaceSubPage, page: Int, preferCache: Boolean = true) {
+        val filter = viewAllBlogFilter.apiType
         if (preferCache) {
-            cachedContent(repository, userId, tab, page, viewAllBlogFilter.apiType)?.let {
+            cachedContent(repository, userId, tab, page, filter)?.let {
+                if (it is UserSpaceScreenContent.Profile) profile = it.page
                 currentPage = page
                 state = UserSpaceState.Success(it)
                 return
             }
         }
 
-        val result = fetchContent(repository, userId, tab, page, viewAllBlogFilter.apiType)
+        val result = fetchContent(repository, userId, tab, page, filter)
+        if (selectedTab != tab || viewAllBlogFilter.apiType != filter) return
         state = when (result) {
             is YamiboResult.Success -> {
-                currentPage = result.value.pageNumber() ?: page
-                UserSpaceState.Success(result.value)
+                val content = result.value
+                if (content is UserSpaceScreenContent.Profile) profile = content.page
+                currentPage = content.pageNumber() ?: page
+                UserSpaceState.Success(content)
             }
             else -> UserSpaceState.Error(i18n(errorMessages.resolve(result)))
         }
     }
 
     LaunchedEffect(userId) {
-        profile = repository.getCachedProfile(userId)
-        if (profile == null) {
+        if (profile == null && !isSelf && titleHint == null && selectedTab != UserSpaceSubPage.Profile) {
             when (val result = repository.fetchProfile(userId)) {
                 is YamiboResult.Success -> profile = result.value
                 else -> Unit
@@ -228,12 +248,6 @@ fun UserSpaceScreen(
                                 isRefreshing = true
                                 scope.launch {
                                     loadTab(selectedTab, currentPage, preferCache = false)
-                                    if (selectedTab == UserSpaceSubPage.Profile) {
-                                        when (val result = repository.fetchProfile(userId)) {
-                                            is YamiboResult.Success -> profile = result.value
-                                            else -> Unit
-                                        }
-                                    }
                                     isRefreshing = false
                                 }
                             },
@@ -286,15 +300,9 @@ fun UserSpaceScreen(
                                         )
                                     )
                                 },
-                                onReplyQuoteClick = {
-                                    scope.launch {
-                                        feedbackController.post(i18n("TODO: 回覆定位跳轉尚未接入"), duration = AppFeedbackDuration.Short)
-                                    }
-                                },
-                                onMessageAction = {
-                                    scope.launch {
-                                        feedbackController.post(i18n("TODO: 消息互動尚未接入"), duration = AppFeedbackDuration.Short)
-                                    }
+                                onReplyQuoteClick = { thread, postId ->
+                                    // Replies are in the full thread, including on boards that default to manga or novels.
+                                    navigator.navigate(IThreadReaderScreen(thread.tid, thread.title, targetPid = postId))
                                 },
                                 onOpenWebView = { title, url ->
                                     navigator.navigate(
@@ -329,9 +337,9 @@ fun UserSpaceScreen(
                 }
             },
             onSubmit = { note, option ->
-                val formHash = authRepository.currentUser()?.formHash ?: targetProfile.formHash
+                val formHash = authRepository.currentUser()?.formHash
                 if (formHash == null) {
-                feedbackController.post(i18n("登入狀態已失效，請重新登入"))
+                    feedbackController.post(i18n("登入狀態已失效，請重新登入"))
                     return@AddFriendDialog
                 }
                 isAddFriendSubmitting = true
@@ -344,6 +352,13 @@ fun UserSpaceScreen(
                             addFriendProfile = null
                             addFriendPopout = null
                             addFriendError = null
+                            scope.launch {
+                                val refreshed = repository.fetchProfile(targetProfile.uid)
+                                if (refreshed is YamiboResult.Success && selectedTab == UserSpaceSubPage.Profile) {
+                                    profile = refreshed.value
+                                    state = UserSpaceState.Success(UserSpaceScreenContent.Profile(refreshed.value))
+                                }
+                            }
                             feedbackController.post(
                                 result.value.takeIf { it.isNotBlank() } ?: i18n("好友請求已送出"),
                                 duration = AppFeedbackDuration.Short,

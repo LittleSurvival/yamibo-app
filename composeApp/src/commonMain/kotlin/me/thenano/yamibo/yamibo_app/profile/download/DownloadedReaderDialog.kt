@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.User
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
 import kotlinx.coroutines.CancellationException
 import me.thenano.yamibo.yamibo_app.*

@@ -20,10 +20,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.PageNav
-import io.github.littlesurvival.dto.page.PrivateMessage
-import io.github.littlesurvival.dto.page.PrivateMessageType
-import io.github.littlesurvival.dto.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.PageNav
+import me.thenano.yamibo.yamibo_app.model.page.PrivateMessage
+import me.thenano.yamibo.yamibo_app.model.page.PrivateMessageType
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
@@ -45,6 +45,7 @@ import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageSendEffect
 import me.thenano.yamibo.yamibo_app.message.controller.PrivateMessageState
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.navigation.StatusBarScrollToTop
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskResult
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
 import me.thenano.yamibo.yamibo_app.task.isActive
@@ -54,7 +55,8 @@ fun PrivateMessageScreen(
     toUser: UserId,
     titleHint: String? = null,
 ) {
-    key(toUser) { PrivateMessageContent(toUser, titleHint) }
+    val accountRevision by UserStore.accountRevisions.collectAsState()
+    key(accountRevision, toUser) { PrivateMessageContent(toUser, titleHint) }
 }
 
 @Composable

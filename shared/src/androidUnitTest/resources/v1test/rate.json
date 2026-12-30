@@ -1,0 +1,49 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "author": {
+      "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+      "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+      "uid": 1,
+      "username": "admin"
+    },
+    "available_scores": [
+      -1,
+      1
+    ],
+    "can_submit": false,
+    "credits": [
+      {
+        "id": 1,
+        "maximum": 1,
+        "minimum": -1,
+        "scores": [
+          -1,
+          1
+        ],
+        "title": "威望",
+        "today_left": 9,
+        "unit": ""
+      }
+    ],
+    "default_reasons": [
+      "很给力!",
+      "神马都是浮云",
+      "赞一个!",
+      "山寨",
+      "淡定"
+    ],
+    "notice_author_default": false,
+    "pid": 4,
+    "tid": 4,
+    "view": "rate",
+    "viewer": {
+      "groupid": 12,
+      "is_admin": false,
+      "is_logged_in": true,
+      "uid": 2,
+      "username": "api_fixture"
+    }
+  },
+  "success": true
+}

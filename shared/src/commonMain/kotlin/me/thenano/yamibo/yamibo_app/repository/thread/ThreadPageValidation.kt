@@ -1,10 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
-import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
-import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
-import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -12,6 +8,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
+import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.download.ThreadPageDownloadKey
+import me.thenano.yamibo.yamibo_app.repository.rest.isMaintenance
 
 /** A parser's successful empty snapshot is not evidence of an empty discussion. */
 fun ThreadPage.isValidThreadPage(
@@ -83,7 +84,8 @@ suspend fun ThreadRepository.readerPageWithPins(
             val cached = if (refresh) null else getCachedThread(tid, null, 1)
             val full = cached ?: if (cacheOnly) null else when (val result = fetchThread(tid)) {
                 is YamiboResult.Success -> result.value
-                is YamiboResult.Failure, YamiboResult.Maintenance -> if (refresh) getCachedThread(tid, null, 1) else null
+                is YamiboResult.Failure -> if (refresh) getCachedThread(tid, null, 1) else null
+                is YamiboResult.ApiFailure -> if (refresh && result.isMaintenance) getCachedThread(tid, null, 1) else null
                 else -> null
             }
             if (full == null) page else page.withPinnedReplies(full, author)
@@ -105,7 +107,7 @@ suspend fun DownloadRepository.getDownloadedReaderPage(
     return read(authorId) ?: if (allowFullView && authorId != null && number == 1) read(null) else null
 }
 
-/** findpost uses full-thread pagination; fromuid is not an author filter. */
+/** findpost locates the page before applying the author filter, so its page is a full-thread index. */
 suspend fun ThreadRepository.fetchReaderStartPage(
     tid: ThreadId,
     target: PostId,

@@ -27,10 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.model.ForumSummary
-import io.github.littlesurvival.dto.page.FilterType
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
+import me.thenano.yamibo.yamibo_app.model.ForumSummary
+import me.thenano.yamibo.yamibo_app.model.page.FilterType
+import me.thenano.yamibo.yamibo_app.model.page.OrderType
+import me.thenano.yamibo.yamibo_app.model.page.PinnedItem
 import io.github.littlesurvival.dto.value.ForumId
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 

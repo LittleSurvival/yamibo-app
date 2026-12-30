@@ -1,6 +1,6 @@
 package me.thenano.yamibo.yamibo_app.util.time
 
-import io.github.littlesurvival.dto.model.TimeInfo
+import me.thenano.yamibo.yamibo_app.model.TimeInfo
 
 fun TimeInfo?.epochMillisOrNull(): Long? {
     val epochSeconds = this?.epoch ?: return null

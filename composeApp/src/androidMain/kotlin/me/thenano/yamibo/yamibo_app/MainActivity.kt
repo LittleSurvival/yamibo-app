@@ -209,8 +209,8 @@ class MainActivity : ComponentActivity() {
                 AndroidForumRepository(cookieStore, yamiboClient, diskCacheFactory, forumFavoriteStore)
             }
             val threadRepository = remember { AndroidThreadRepository(cookieStore, yamiboClient, diskCacheFactory) }
-            val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
-            val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
+            val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
+            val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
             val chineseConversionRepository = remember { createChineseConversionRepository() }
             val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setCookie(it) } }
             val remoteFavoriteRepository = remember { AndroidFavoriteRepository(cookieStore, yamiboClient) }
@@ -313,8 +313,6 @@ class MainActivity : ComponentActivity() {
                 SignRepositoryImpl(
                     signStatusStore = DatabaseSignStatusStore(appDatabase),
                     authRepository = authRepository,
-                    appSettingsRepository = appSettingsRepository,
-                    yamiboClient = yamiboClient,
                 )
             }
             val appUpdateRepository = remember {

@@ -1,7 +1,7 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader.components.tag
 
 import androidx.compose.runtime.Composable
-import io.github.littlesurvival.dto.model.TagValue
+import me.thenano.yamibo.yamibo_app.model.TagValue
 import io.github.littlesurvival.dto.value.ThreadId
 import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.navigation.RestorableNavigatable

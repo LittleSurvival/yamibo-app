@@ -1,9 +1,9 @@
 package me.thenano.yamibo.yamibo_app.repository
 
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 
 /**
  * Cache repository for novel thread reading.

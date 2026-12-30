@@ -3,25 +3,29 @@ package me.thenano.yamibo.yamibo_app.repository.forum
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.SearchPage
+import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.SearchId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
-import io.github.littlesurvival.dto.value.ForumId
-import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
-import me.thenano.yamibo.yamibo_app.repository.AuthRepository
-import me.thenano.yamibo.yamibo_app.repository.ForumRepository
-import me.thenano.yamibo.yamibo_app.i18n.i18n
-import okio.ByteString.Companion.encodeUtf8
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
-import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
+import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.SearchPage
+import me.thenano.yamibo.yamibo_app.repository.AuthRepository
+import me.thenano.yamibo.yamibo_app.repository.ForumRepository
+import me.thenano.yamibo.yamibo_app.repository.rest.invalidRequest
+import me.thenano.yamibo.yamibo_app.repository.rest.loginRequired
+import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.util.auth.refreshFormHash
+import me.thenano.yamibo.yamibo_app.util.auth.setNativeCookies
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import okio.ByteString.Companion.encodeUtf8
 import kotlin.time.Duration.Companion.hours
 
 class SmartComicCatalog(factory: DiskCacheFactory) {
@@ -186,7 +190,10 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
             withContext(Dispatchers.Default) { orderedComicChapters(seed, fid, threads, saved) }
         if (work.nameKey.length < 2) return YamiboResult.Success(ordered(local))
         val account = auth.currentUser()?.uid
-        val key = listOf(account?.value, fid.value, work.nameKey, work.credit ?: seed.author?.uid?.value)
+        val session = auth.cookieStore.load().orEmpty()
+        val scope = readerAccessScope(session)
+        fun sameReader() = auth.currentUser()?.uid == account && readerAccessScope(auth.cookieStore.load().orEmpty()) == scope
+        val key = listOf(account?.value, fid.value, work.nameKey, work.credit ?: seed.author?.uid?.value ?: seed.tid.value)
             .joinToString("|").encodeUtf8().sha256().hex()
         val snapshot = account?.let { withContext(Dispatchers.IO) { cache.get(key) } }
         if (!refresh && snapshot?.verified == true &&
@@ -195,21 +202,37 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
             val ids = snapshot.threads.mapTo(hashSetOf()) { it.tid }
             // A warm hit needs only the saved member IDs, never another decode of the complete directory.
             if (cached.all { it.tid in ids } && compatibleMembership(account, fid, cached, coverSaved = true)) {
-                if (auth.currentUser()?.uid != account) return YamiboResult.NotLoggedIn
+                if (!sameReader()) return loginRequired()
                 onVerified()
-                return YamiboResult.Success(cached)
+                val updated = cached.associateBy { it.tid }
+                return YamiboResult.Success(snapshot.threads.map { updated[it.tid] ?: it })
             }
         }
         val saved = account?.let { savedWork(it, fid, seed.tid) }
         val known = snapshot?.threads.orEmpty() + saved?.members.orEmpty()
         val initial = ordered(local, known)
-        if (auth.currentUser()?.uid != account) return YamiboResult.NotLoggedIn
+        if (!sameReader()) return loginRequired()
         onCached(initial)
-        return searches.read(key) { search(forum, auth, fid, work.query) }.flatMapSuccess { pages ->
-            if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
-            val sorted = ordered(pages.threads + local, known)
-            if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
+        return searches.read("${key}_${seed.tid.value}_$scope") {
+            if (seed.tid.value <= 0 || fid.value <= 0) return@read invalidRequest()
+            val client = auth.yamiboClient
+            client.setNativeCookies(session)
+            val catalog = collectComicCatalog(fid, seed.tid, known + local + seed) { page ->
+                if (!sameReader()) loginRequired() else client.forum.viewthread.comiccatalog.get(seed.tid, page)
+            }
+            // A denial or a partial catalog must never be turned into a second discovery request.
+            if (catalog is YamiboResult.ApiFailure && catalog.code == "comic_thread_unsupported" && sameReader()) {
+                search(forum, auth, fid, work.query)
+            } else catalog
+        }.flatMapSuccess { pages ->
+            if (!sameReader()) return@flatMapSuccess loginRequired()
             val returned = pages.threads.mapTo(hashSetOf()) { it.tid }
+            val sorted = when {
+                !pages.fromCatalog -> ordered(pages.threads + local, known)
+                initial.all { it.tid in returned } -> pages.threads
+                else -> ordered(local, pages.threads + known)
+            }
+            if (!sameReader()) return@flatMapSuccess loginRequired()
             val covered = pages.error == null && sorted.all { it.tid in returned }
             if (!covered) {
                 onCached(sorted)
@@ -218,7 +241,7 @@ class SmartComicCatalog(factory: DiskCacheFactory) {
             if (account != null && compatibleMembership(account, fid, sorted)) {
                 withContext(Dispatchers.IO) { cache.set(key, Snapshot(currentTimeMillis(), sorted, verified = true)) }
                 if (saved != null) saveWork(account, fid, seed, sorted, complete = true)
-                if (auth.currentUser()?.uid != account) return@flatMapSuccess YamiboResult.NotLoggedIn
+                if (!sameReader()) return@flatMapSuccess loginRequired()
                 onVerified()
             }
             YamiboResult.Success(sorted)
@@ -250,12 +273,16 @@ internal fun orderedComicChapters(seed: ThreadSummary, board: ForumId?, candidat
     }.asSequence().filter { it.belongsTo(board) }.distinctBy { it.tid }
         .map { it to smartComicTitle(it.title) }
         .filter { (thread, title) -> thread.tid == seed.tid || thread.tid in known || work.matches(title) &&
-            (work.credit != null && title.credit != null || seed.author != null && seed.author?.uid == thread.author?.uid) }
+            (work.credit != null && title.credit != null || seed.author != null && seed.author.uid == thread.author?.uid) }
         .sortedWith(compareBy({ it.second.chapter ?: Int.MAX_VALUE }, { it.second.part }, { it.first.tid.value }))
         .map { it.first }.toList()
 }
 
-internal data class ComicSearchPages(val threads: List<ThreadSummary>, val error: String? = null)
+internal data class ComicSearchPages(
+    val threads: List<ThreadSummary>,
+    val error: String? = null,
+    val fromCatalog: Boolean = false,
+)
 
 internal suspend fun collectComicSearch(first: SearchPage, board: ForumId,
     fetch: suspend (SearchId, Int) -> YamiboResult<SearchPage>): ComicSearchPages {

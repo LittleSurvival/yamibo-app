@@ -1,0 +1,12 @@
+{
+    "success": true,
+    "api_version": "1.0",
+    "data": {
+        "user": null,
+        "formhash": null,
+        "unread": {
+            "pm": false,
+            "notice": false
+        }
+    }
+}

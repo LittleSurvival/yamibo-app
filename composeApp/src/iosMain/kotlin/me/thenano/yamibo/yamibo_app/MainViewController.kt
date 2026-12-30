@@ -146,8 +146,8 @@ fun MainViewController() = ComposeUIViewController {
         IOSForumRepository(cookieStore, yamiboClient, diskCacheFactory, forumFavoriteStore)
     }
     val threadRepository = remember { IOSThreadRepository(cookieStore, yamiboClient, diskCacheFactory) }
-    val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
-    val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) }
+    val userSpaceRepository = remember { UserSpaceRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
+    val blogRepository = remember { BlogRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory, userStore::currentUid) }
     val chineseConversionRepository = remember { createChineseConversionRepository() }
     val tagRepository = remember { TagRepositoryImpl(cookieStore, yamiboClient, diskCacheFactory) { setNativeCookies(it) } }
     val remoteFavoriteRepository = remember { IOSFavoriteRepository(cookieStore, yamiboClient) }
@@ -246,8 +246,6 @@ fun MainViewController() = ComposeUIViewController {
         SignRepositoryImpl(
             signStatusStore = DatabaseSignStatusStore(appDatabase),
             authRepository = authRepository,
-            appSettingsRepository = appSettingsRepository,
-            yamiboClient = yamiboClient,
         )
     }
     val signReminderScheduler = remember { IOSSignReminderScheduler() }

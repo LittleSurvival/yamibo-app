@@ -20,9 +20,9 @@ internal object AndroidMessageNotificationRuntime {
             settings = AppSettingsRepository(rawSettings),
             deliveryStateStore = MessageNotificationDeliveryStateStore(rawSettings),
             currentUserId = { userStore.load()?.uid?.value },
-            fetchHomePage = {
+            fetchSession = {
                 client.setCookie(cookieStore.load().orEmpty())
-                client.fetchHomePage()
+                client.home.spacecp.appsession.get()
             },
             notificationGateway = AndroidMessageNotificationGateway(appContext),
         )

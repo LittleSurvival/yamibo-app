@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.PlatformContext
-import io.github.littlesurvival.dto.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.Post
 import kotlin.time.TimeSource
 import me.thenano.yamibo.yamibo_app.thread.reader.PreparedReaderBody
 import me.thenano.yamibo.yamibo_app.thread.reader.footerSectionAnchor
@@ -434,10 +434,10 @@ private fun Post.singlePageFooterSections(includeNavigation: Boolean): Set<PostF
         if (lastEditedTime != null) add(PostFooterSection.Metadata)
         if (includeNavigation) add(PostFooterSection.Navigation)
         if (poll != null) add(PostFooterSection.Poll)
-        if (rateBlock.rates.isNotEmpty()) add(PostFooterSection.Rates)
+        if (rateBlock.hasRatings) add(PostFooterSection.Rates)
         if (comments.isNotEmpty()) add(PostFooterSection.Comments)
         if (attachments.isNotEmpty()) add(PostFooterSection.Attachments)
-        add(PostFooterSection.Actions)
+        if (canReply || canComment || canRate) add(PostFooterSection.Actions)
     }
 
 private data class SinglePageFooterUnit(
@@ -533,8 +533,11 @@ private fun Post.singlePageMeasuredFooterUnits(
             (line * 8).coerceAtMost(maxHeight)
         )
     }
-    if (PostFooterSection.Rates in sections && rateBlock.rates.isNotEmpty()) {
+    if (PostFooterSection.Rates in sections && rateBlock.hasRatings) {
         val headerHeight = line * 4
+        if (rateBlock.rates.isEmpty()) {
+            addUnit("rates", ThreadReaderMeasuredUnitKind.RatingRows, setOf(PostFooterSection.Rates), headerHeight)
+        }
         val rateRowHeight = line * 2
         val rowsPerUnit = ((maxHeight - headerHeight).coerceAtLeast(rateRowHeight) / rateRowHeight).coerceAtLeast(1)
         rateBlock.rates.indices.chunked(rowsPerUnit).forEachIndexed { chunkIndex, rows ->
@@ -581,7 +584,7 @@ private fun Post.singlePageMeasuredFooterUnits(
 private fun Post.hasSinglePageSemanticFooter(): Boolean =
     lastEditedTime != null ||
         poll != null ||
-        rateBlock.rates.isNotEmpty() ||
+        rateBlock.hasRatings ||
         comments.isNotEmpty() ||
         attachments.isNotEmpty()
 

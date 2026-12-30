@@ -11,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.littlesurvival.dto.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
 import io.github.littlesurvival.dto.value.ThreadId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

@@ -1,14 +1,14 @@
 package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.download.DailyDownloadQuota
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadLibraryExport
 import me.thenano.yamibo.yamibo_app.repository.download.DownloadQueueEntry

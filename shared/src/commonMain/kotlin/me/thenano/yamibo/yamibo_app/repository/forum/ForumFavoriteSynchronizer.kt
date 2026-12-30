@@ -2,13 +2,12 @@ package me.thenano.yamibo.yamibo_app.repository.forum
 
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.mapSuccess
-import io.github.littlesurvival.dto.page.FavoritePage
-import io.github.littlesurvival.dto.page.HomePage
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.ForumId
-import io.github.littlesurvival.parse.util.ParseUtils
-import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.model.page.FavoritePage
+import me.thenano.yamibo.yamibo_app.model.page.HomePage
+import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
 
 class ForumFavoriteSynchronizer(
     private val store: ForumFavoriteStore,
@@ -56,7 +55,7 @@ class ForumFavoriteSynchronizer(
             when (val result = fetchPage(page)) {
                 is YamiboResult.Success -> {
                     val favoriteId = result.value.items.firstNotNullOfOrNull { item ->
-                        item.favId.takeIf { ParseUtils.extractFid(item.url) == forumId }
+                        item.favId.takeIf { item.targetId == forumId.value }
                     }
                     if (favoriteId != null) {
                         store.enrichFavoriteIds(mapOf(forumId to favoriteId))
@@ -70,9 +69,7 @@ class ForumFavoriteSynchronizer(
                     }
                     page += 1
                 }
-                is YamiboResult.NotLoggedIn,
-                is YamiboResult.NoPermission,
-                is YamiboResult.Maintenance,
+                is YamiboResult.ApiFailure,
                 is YamiboResult.WafChallenge,
                 is YamiboResult.Failure -> return result
             }

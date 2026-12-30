@@ -1,37 +1,7 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
-import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
 import com.fleeksoft.ksoup.Ksoup
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
-import me.thenano.yamibo.yamibo_app.store.auth.UserStore
-import kotlinx.coroutines.flow.map
-import kotlin.uuid.Uuid
-import kotlin.concurrent.Volatile
-import no.synth.kmpzip.crypto.Crypto
-import no.synth.kmpzip.io.SeekableSource
-import no.synth.kmpzip.okio.asSource
-import no.synth.kmpzip.zip.ZipEntry
-import no.synth.kmpzip.zip.ZipFile
-import no.synth.kmpzip.zip.ZipFormatException
-import me.thenano.yamibo.yamibo_app.Database
-import okio.Path
-import okio.buffer
-import okio.use
-import okio.utf8Size
-import okio.ByteString.Companion.toByteString
-import okio.ByteString.Companion.encodeUtf8
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.PostImage
-import io.github.littlesurvival.dto.page.TagPage
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
@@ -39,19 +9,49 @@ import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import me.thenano.yamibo.yamibo_app.Database
 import me.thenano.yamibo.yamibo_app.Logger
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.TagPage
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.DownloadRepository
 import me.thenano.yamibo.yamibo_app.repository.RssSearchSubscriptionRepository
 import me.thenano.yamibo.yamibo_app.repository.TagRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.thread.InFlightReads
+import me.thenano.yamibo.yamibo_app.repository.thread.hasReaderImageTag
 import me.thenano.yamibo.yamibo_app.repository.thread.isValidThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageAttribute
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.settings.SettingsStore
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
+import no.synth.kmpzip.crypto.Crypto
+import no.synth.kmpzip.io.SeekableSource
+import no.synth.kmpzip.okio.asSource
+import no.synth.kmpzip.zip.ZipEntry
+import no.synth.kmpzip.zip.ZipFile
+import no.synth.kmpzip.zip.ZipFormatException
+import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
+import okio.Path
+import okio.buffer
+import okio.use
+import okio.utf8Size
+import kotlin.concurrent.Volatile
+import kotlin.uuid.Uuid
 
 class DownloadRepositoryImpl(
     threadRepository: ThreadRepository,
@@ -780,7 +780,7 @@ class DownloadRepositoryImpl(
 
     private suspend fun hasCompletePage(key: ThreadPageDownloadKey): Boolean {
         val page = getDownloadedPage(key) ?: return false
-        return page.posts.none { post -> post.readerImageUrls().any(MissingThreadImage::isReaderUri) }
+        return page.posts.none { post -> post.pageImageUrls().any(MissingThreadImage::isReaderUri) }
     }
 
     private suspend fun readOriginalPage(key: ThreadPageDownloadKey): ThreadPage? {
@@ -1915,7 +1915,7 @@ class DownloadRepositoryImpl(
             val revised = page.posts.filter { post ->
                 val prior = previous[post.pid]
                 prior != null && post.lastEditedTime != prior.lastEditedTime
-            }.flatMapTo(mutableSetOf()) { it.readerImageUrls() }
+            }.flatMapTo(mutableSetOf()) { it.pageImageUrls() }
             val images = mutableListOf<DownloadedImage>()
             var firstFailure: Throwable? = null
             for (chunk in urls.chunked(3)) {
@@ -2308,16 +2308,22 @@ private fun threadImageSource(raw: String): String? {
 private fun threadImageDocument(html: String) =
     if (html.hasReaderImageTag()) Ksoup.parseBodyFragment(html) else null
 
+private fun Post.pageImageUrls(): List<String> {
+    val body = readerImageUrls()
+    val options = poll?.option ?: return body
+    return body + options.mapNotNull { it.imageUrl?.let(::threadImageSource) }
+}
+
 internal fun ThreadPage.threadImageUrls(): Set<String> = buildSet {
     for (post in posts) {
-        post.readerImageUrls().filterTo(this) { it.startsWith("https://") || it.startsWith("http://") }
+        post.pageImageUrls().filterTo(this) { it.startsWith("https://") || it.startsWith("http://") }
     }
 }
 
 /** Only the read-time copy contains local URIs and manual retry references. */
 private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPage = copy(posts = posts.map { post ->
     val document = threadImageDocument(post.contentHtml)
-    if (document == null && post.images.isEmpty()) return@map post
+    if (document == null && post.images.isEmpty() && post.poll == null) return@map post
     val html = if (document != null) {
         document.outputSettings().prettyPrint(false)
         document.select("img").forEach { element ->
@@ -2326,9 +2332,17 @@ private fun ThreadPage.mapThreadImages(transform: (String) -> String): ThreadPag
         }
         document.body().html()
     } else post.contentHtml
-    post.copy(contentHtml = html, images = post.images.map { image ->
-        threadImageSource(image.url)?.let { PostImage(transform(it), image.alt) } ?: image
-    })
+    post.copy(
+        contentHtml = html,
+        images = post.images.map { image ->
+            threadImageSource(image.url)?.let { image.copy(url = transform(it)) } ?: image
+        },
+        poll = post.poll?.let { poll ->
+            poll.copy(option = poll.option.map { option ->
+                option.imageUrl?.let(::threadImageSource)?.let { option.copy(imageUrl = transform(it)) } ?: option
+            })
+        },
+    )
 })
 
 internal const val DOWNLOAD_QUEUE_TERMINAL_RETENTION_MS: Long = 24L * 60L * 60L * 1000L

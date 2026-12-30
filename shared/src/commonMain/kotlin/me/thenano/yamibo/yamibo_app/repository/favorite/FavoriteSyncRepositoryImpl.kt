@@ -1,27 +1,28 @@
 ﻿package me.thenano.yamibo.yamibo_app.repository.favorite
 
-import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
-import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import io.github.littlesurvival.YamiboForum
 import io.github.littlesurvival.core.YamiboResult
 import io.github.littlesurvival.core.flatMapSuccess
-import io.github.littlesurvival.dto.page.FavoriteType
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.FavoriteId
 import io.github.littlesurvival.dto.value.FormHash
 import io.github.littlesurvival.dto.value.ThreadId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.FavoriteSyncTask
+import me.thenano.yamibo.yamibo_app.LocalFavoriteItem
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.model.page.FavoriteType
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteRepository
+import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncActionResult
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncBulkDeleteResult
@@ -30,12 +31,13 @@ import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSy
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncSnapshot
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncState
 import me.thenano.yamibo.yamibo_app.repository.FavoriteSyncRepository.FavoriteSyncStatus
-import me.thenano.yamibo.yamibo_app.repository.FavoriteStoreRepository
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
 import me.thenano.yamibo.yamibo_app.repository.contentcover.findThreadCoverCandidate
+import me.thenano.yamibo.yamibo_app.repository.rest.isLoginRequired
+import me.thenano.yamibo.yamibo_app.repository.rest.isMaintenance
+import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
 import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import me.thenano.yamibo.yamibo_app.util.time.epochMillisOrNull
-import me.thenano.yamibo.yamibo_app.FavoriteSyncTask
 import kotlin.random.Random
 
 class FavoriteSyncRepositoryImpl(
@@ -314,19 +316,19 @@ class FavoriteSyncRepositoryImpl(
                     page += 1
                 }
 
-                is YamiboResult.NotLoggedIn -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
-                    return
-                }
-
-                is YamiboResult.NoPermission -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), result.reason)
-                    return
-                }
-
-                is YamiboResult.Maintenance -> {
-                    failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
-                    return
+                is YamiboResult.ApiFailure -> when {
+                    result.isLoginRequired -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
+                        return
+                    }
+                    result.isMaintenance -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
+                        return
+                    }
+                    else -> {
+                        failRun(current.copy(failedCount = current.failedCount + 1), result.reason)
+                        return
+                    }
                 }
 
                 is YamiboResult.WafChallenge -> {
@@ -416,24 +418,24 @@ class FavoriteSyncRepositoryImpl(
                                 ?.id
                         }
 
-                        is YamiboResult.NotLoggedIn -> {
-                            failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
-                            return
-                        }
-
-                        is YamiboResult.NoPermission -> {
-                            warnings += importFailureMessage(remoteItem, threadResult.reason)
-                            current = updateSnapshot(
-                                current.copy(failedCount = current.failedCount + 1),
-                                warnings = warnings,
-                                logs = logs,
-                            )
-                            null
-                        }
-
-                        is YamiboResult.Maintenance -> {
-                            failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
-                            return
+                        is YamiboResult.ApiFailure -> when {
+                            threadResult.isLoginRequired -> {
+                                failRun(current.copy(failedCount = current.failedCount + 1), i18n("目前未登入百合會，請重新登入後再同步。"))
+                                return
+                            }
+                            threadResult.isMaintenance -> {
+                                failRun(current.copy(failedCount = current.failedCount + 1), i18n("百合會目前維護中，請稍後再試。"))
+                                return
+                            }
+                            else -> {
+                                warnings += importFailureMessage(remoteItem, threadResult.reason)
+                                current = updateSnapshot(
+                                    current.copy(failedCount = current.failedCount + 1),
+                                    warnings = warnings,
+                                    logs = logs,
+                                )
+                                null
+                            }
                         }
 
                         is YamiboResult.WafChallenge -> {
@@ -473,19 +475,19 @@ class FavoriteSyncRepositoryImpl(
 
         val formHash = when (val formHashResult = ensureFormHash()) {
             is YamiboResult.Success -> formHashResult.value
-            is YamiboResult.NotLoggedIn -> {
-                failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
-                return
-            }
-
-            is YamiboResult.NoPermission -> {
-                failRun(current, formHashResult.reason)
-                return
-            }
-
-            is YamiboResult.Maintenance -> {
-                failRun(current, i18n("百合會目前維護中，請稍後再試。"))
-                return
+            is YamiboResult.ApiFailure -> when {
+                formHashResult.isLoginRequired -> {
+                    failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
+                    return
+                }
+                formHashResult.isMaintenance -> {
+                    failRun(current, i18n("百合會目前維護中，請稍後再試。"))
+                    return
+                }
+                else -> {
+                    failRun(current, formHashResult.reason)
+                    return
+                }
             }
 
             is YamiboResult.WafChallenge -> {
@@ -530,23 +532,23 @@ class FavoriteSyncRepositoryImpl(
                     )
                 }
 
-                is YamiboResult.NotLoggedIn -> {
-                    failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
-                    return
-                }
-
-                is YamiboResult.NoPermission -> {
-                    warnings += uploadFailureMessage(title, threadId, addResult.reason)
-                    current = updateSnapshot(
-                        current.copy(failedCount = current.failedCount + 1),
-                        warnings = warnings,
-                        logs = logs,
-                    )
-                }
-
-                is YamiboResult.Maintenance -> {
-                    failRun(current, i18n("百合會目前維護中，請稍後再試。"))
-                    return
+                is YamiboResult.ApiFailure -> when {
+                    addResult.isLoginRequired -> {
+                        failRun(current, i18n("目前未登入百合會，請重新登入後再同步。"))
+                        return
+                    }
+                    addResult.isMaintenance -> {
+                        failRun(current, i18n("百合會目前維護中，請稍後再試。"))
+                        return
+                    }
+                    else -> {
+                        warnings += uploadFailureMessage(title, threadId, addResult.reason)
+                        current = updateSnapshot(
+                            current.copy(failedCount = current.failedCount + 1),
+                            warnings = warnings,
+                            logs = logs,
+                        )
+                    }
                 }
 
                 is YamiboResult.WafChallenge -> {

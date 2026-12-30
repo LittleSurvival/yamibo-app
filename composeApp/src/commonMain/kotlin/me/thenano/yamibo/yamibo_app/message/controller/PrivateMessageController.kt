@@ -3,11 +3,12 @@ package me.thenano.yamibo.yamibo_app.message.controller
 import me.thenano.yamibo.yamibo_app.repository.servernotice.ForumErrorMessageResolver
 import androidx.compose.runtime.*
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.PrivateMessagePage
+import me.thenano.yamibo.yamibo_app.model.page.PrivateMessagePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.task.AppTaskKey
 import me.thenano.yamibo.yamibo_app.task.AppTaskState
 
@@ -32,7 +33,9 @@ internal class PrivateMessageController(
     var input by mutableStateOf("")
     var refreshing by mutableStateOf(false)
         private set
-    var sendTaskKey by mutableStateOf(initialPage?.let { AppTaskKey("message-send:${it.pmId}") })
+    private val accountRevision = UserStore.accountRevision
+    private fun taskKey(page: PrivateMessagePage) = AppTaskKey("message-send:$accountRevision:${page.toUser.value}")
+    var sendTaskKey by mutableStateOf(initialPage?.let(::taskKey))
         private set
     private var handledSubmissionId: Long? = null
     private var requestId = 0L
@@ -54,7 +57,7 @@ internal class PrivateMessageController(
             when (result) {
                 is YamiboResult.Success -> {
                     currentPage = result.value.pageNav?.currentPage ?: page ?: 1
-                    sendTaskKey = AppTaskKey("message-send:${result.value.pmId}")
+                    sendTaskKey = taskKey(result.value)
                     state = PrivateMessageState.Success(result.value)
                 }
                 else -> {

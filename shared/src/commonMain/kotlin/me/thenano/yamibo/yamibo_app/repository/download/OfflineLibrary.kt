@@ -1,16 +1,16 @@
 package me.thenano.yamibo.yamibo_app.repository.download
 
 import io.github.littlesurvival.dto.value.UserId
-import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
-import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.thenano.yamibo.yamibo_app.Database
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.repository.thread.readerImageUrls
+import me.thenano.yamibo.yamibo_app.util.time.currentTimeMillis
 import no.synth.kmpzip.crypto.Crypto
 import no.synth.kmpzip.okio.ZipOutputStream
 import no.synth.kmpzip.okio.asSource

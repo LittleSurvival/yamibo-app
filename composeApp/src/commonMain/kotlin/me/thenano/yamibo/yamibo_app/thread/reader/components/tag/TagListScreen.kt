@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.TagValue
+import me.thenano.yamibo.yamibo_app.model.TagValue
 import io.github.littlesurvival.dto.value.ThreadId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalTagRepository

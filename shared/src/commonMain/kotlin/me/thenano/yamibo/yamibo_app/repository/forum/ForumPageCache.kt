@@ -1,17 +1,17 @@
 package me.thenano.yamibo.yamibo_app.repository.forum
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ThreadSummary
-import io.github.littlesurvival.dto.page.FilterType
-import io.github.littlesurvival.dto.page.ForumPage
-import io.github.littlesurvival.dto.page.OrderType
-import io.github.littlesurvival.dto.page.PinnedItem
 import io.github.littlesurvival.dto.value.ForumId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.page.FilterType
+import me.thenano.yamibo.yamibo_app.model.page.ForumPage
+import me.thenano.yamibo.yamibo_app.model.page.OrderType
+import me.thenano.yamibo.yamibo_app.model.page.PinnedItem
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadLinkForumId
 import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import kotlin.time.Duration.Companion.hours

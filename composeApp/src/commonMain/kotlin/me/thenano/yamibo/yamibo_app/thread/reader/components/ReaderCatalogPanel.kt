@@ -34,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.littlesurvival.dto.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.Post
 import io.github.littlesurvival.dto.value.PostId
 import me.thenano.yamibo.yamibo_app.LocalChineseConversionRepository
 import me.thenano.yamibo.yamibo_app.forum.components.PagePickerDialog

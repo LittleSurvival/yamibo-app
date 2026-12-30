@@ -1,13 +1,13 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
 import com.fleeksoft.ksoup.Ksoup
-import io.github.littlesurvival.YamiboRoute
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
 import io.ktor.http.Url
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 
 /** Incremental, screen-owned index. Each explicit load adds one full-thread page. */
 class ChapterCommentIndex(private val tid: ThreadId, private val authorId: UserId) {

@@ -1,12 +1,12 @@
 package me.thenano.yamibo.yamibo_app.repository.inapplinknavigation
 
-import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.value.BlogId
 import io.github.littlesurvival.dto.value.ForumId
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.TagId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
 import me.thenano.yamibo.yamibo_app.repository.ReadHistoryRepository
 
 sealed interface InAppLinkTarget {

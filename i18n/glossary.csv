@@ -945,3 +945,20 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 部分已下載,Partially downloaded,部分已下載,部分已下载
 顯示章節分隔頁,Show chapter transition pages,顯示章節分隔頁,显示章节分隔页
 已讀,Read,已讀,已读
+你們已經是好友,You are already friends,你們已經是好友,你们已经是好友
+已達好友人數上限,Friend limit reached,已達好友人數上限,已达好友人数上限
+請求參數無效,Invalid request parameters,請求參數無效,请求参数无效
+單選投票 · {} 人參與,Single choice · {} voters,單選投票 · {} 人參與,单选投票 · {} 人参与
+多選投票 · 最多 {} 項 · {} 人參與,Multiple choice · Up to {} options · {} voters,多選投票 · 最多 {} 項 · {} 人參與,多选投票 · 最多 {} 项 · {} 人参与
+截止時間：{},Closes at {},截止時間：{},截止时间：{}
+最新回覆,Latest reply,最新回覆,最新回复
+最新發表,Newest,最新發表,最新发表
+回覆最多,Most replies,回覆最多,回复最多
+瀏覽最多,Most views,瀏覽最多,浏览最多
+精華,Featured,精華,精华
+簽到及補簽請在每日簽到網頁操作。,Use the daily check-in page to check in or make up missed days.,簽到及補簽請在每日簽到網頁操作。,签到及补签请在每日签到网页操作。
+每日簽到提醒與開啟方式,Check-in reminders and shortcuts,每日簽到提醒與開啟方式,每日签到提醒与打开方式
+在背景檢查未讀私訊及提醒，有新消息時顯示系統通知。,Check unread messages and notices in the background and notify you of new ones.,在背景檢查未讀私訊及提醒，有新消息時顯示系統通知。,在后台检查未读私信及提醒，有新消息时显示系统通知。
+伺服器無法識別此版本，請更新 App 後重試。,Update the app and try again. The server does not recognize this version.,伺服器無法識別此版本，請更新 App 後重試。,服务器无法识别此版本，请更新 App 后重试。
+沒有權限存取此內容。,You do not have permission to access this content.,沒有權限存取此內容。,没有权限访问此内容。
+伺服器回傳的資料格式有誤，請稍後重試。,The server returned invalid data. Try again later.,伺服器回傳的資料格式有誤，請稍後重試。,服务器返回的数据格式有误，请稍后重试。

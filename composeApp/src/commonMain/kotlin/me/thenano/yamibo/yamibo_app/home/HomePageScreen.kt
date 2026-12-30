@@ -40,10 +40,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.SubcomposeAsyncImage
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.model.ForumSummary
-import io.github.littlesurvival.dto.page.ForumCategory
-import io.github.littlesurvival.dto.page.HomePage
-import io.github.littlesurvival.dto.page.SwiperImages
+import me.thenano.yamibo.yamibo_app.model.ForumSummary
+import me.thenano.yamibo.yamibo_app.model.page.ForumCategory
+import me.thenano.yamibo.yamibo_app.model.page.HomePage
+import me.thenano.yamibo.yamibo_app.model.page.SwiperImages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch

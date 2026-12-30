@@ -2,7 +2,7 @@ package me.thenano.yamibo.yamibo_app.repository
 
 import io.github.littlesurvival.YamiboClient
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 

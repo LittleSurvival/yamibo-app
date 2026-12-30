@@ -2,13 +2,18 @@ package me.thenano.yamibo.yamibo_app.repository
 
 import android.webkit.CookieManager
 import io.github.littlesurvival.YamiboClient
-import io.github.littlesurvival.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ProfilePage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.thenano.yamibo.yamibo_app.i18n.i18n
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.page.ProfilePage
+import me.thenano.yamibo.yamibo_app.repository.rest.isLoginRequired
+import me.thenano.yamibo.yamibo_app.repository.rest.isMaintenance
+import me.thenano.yamibo.yamibo_app.repository.rest.loadProfile
+import me.thenano.yamibo.yamibo_app.repository.rest.loginRequired
 import me.thenano.yamibo.yamibo_app.repository.servernotice.isForum524Failure
+import me.thenano.yamibo.yamibo_app.repository.thread.readerAccessScope
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.store.forum.ForumFavoriteStore
@@ -32,28 +37,27 @@ class AndroidAuthRepository(
     override suspend fun fetchStatus(): YamiboResult<Boolean> {
         if (!isLoggedIn()) return YamiboResult.Failure(i18n("查無登入資料，請重新登入"))
 
-        yamiboClient.setCookie(cookieStore.load() ?: "")
-        when (val profileResult = yamiboClient.fetchProfileInfo()) {
+        val session = cookieStore.load().orEmpty()
+        yamiboClient.setCookie(session)
+        val profileResult = yamiboClient.loadProfile()
+        if (readerAccessScope(session) != readerAccessScope(cookieStore.load().orEmpty())) return loginRequired()
+        when (profileResult) {
             is YamiboResult.Success -> {
                 userStore.save(profileResult.value)
                 return YamiboResult.Success(true)
             }
 
-            is YamiboResult.NotLoggedIn -> {
-                logOut()
-                return YamiboResult.Failure(i18n("登入資訊過期，請重新登入"))
-            }
-
-            is YamiboResult.Maintenance -> {
-                return YamiboResult.Failure(i18n("伺服器正在維護中"))
+            is YamiboResult.ApiFailure -> {
+                if (profileResult.isLoginRequired) {
+                    logOut()
+                    return YamiboResult.Failure(i18n("登入資訊過期，請重新登入"))
+                }
+                if (profileResult.isMaintenance) return YamiboResult.Failure(i18n("伺服器正在維護中"))
+                return profileResult
             }
 
             is YamiboResult.Failure -> {
                 if (isForum524Failure(profileResult.reason)) return profileResult
-                return YamiboResult.Failure(i18n("獲取用戶資料失敗: {}", profileResult.reason))
-            }
-
-            is YamiboResult.NoPermission -> {
                 return YamiboResult.Failure(i18n("獲取用戶資料失敗: {}", profileResult.reason))
             }
 

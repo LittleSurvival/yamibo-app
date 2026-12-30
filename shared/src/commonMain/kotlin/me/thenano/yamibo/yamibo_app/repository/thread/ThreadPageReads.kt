@@ -1,7 +1,6 @@
 package me.thenano.yamibo.yamibo_app.repository.thread
 
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.ThreadPage
 import io.github.littlesurvival.dto.value.PostId
 import io.github.littlesurvival.dto.value.ThreadId
 import io.github.littlesurvival.dto.value.UserId
@@ -11,7 +10,9 @@ import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.ReaderFloorPageQueries
 import me.thenano.yamibo.yamibo_app.core.cache.DiskCacheFactory
 import me.thenano.yamibo.yamibo_app.core.cache.ThreadForumInfo
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import me.thenano.yamibo.yamibo_app.repository.AuthRepository
+import me.thenano.yamibo.yamibo_app.repository.rest.loginRequired
 import me.thenano.yamibo.yamibo_app.store.auth.CookieStore
 import me.thenano.yamibo.yamibo_app.util.auth.parseCookieStringToMap
 import okio.ByteString.Companion.encodeUtf8
@@ -70,12 +71,12 @@ internal class ThreadPageReads(factory: DiskCacheFactory, private val cookies: C
         pending.read("${key}_${reverse}") {
             val result = request(session).validatedThreadPage(tid, page = page, authorId = author)
             val currentSession = cookies.load().orEmpty()
-            if (currentSession != session && readerAccessScope(currentSession) != scope) return@read YamiboResult.NotLoggedIn
+            if (currentSession != session && readerAccessScope(currentSession) != scope) return@read loginRequired()
             if (result is YamiboResult.Success) {
                 val value = result.value
                 if (!reverse) store(tid, author, page, scope, value)
-                val firstAuthor = value.posts.firstOrNull { it.floor == 1 }?.author?.uid?.takeIf { it.value > 0 }
-                threadForums.remember(scope, tid, ThreadForumInfo(value.thread.forum.fid, firstAuthor, value.thread.title))
+                val thread = value.thread
+                threadForums.remember(scope, tid, ThreadForumInfo(thread.forum.fid, thread.authorId, thread.title))
             }
             result
         }

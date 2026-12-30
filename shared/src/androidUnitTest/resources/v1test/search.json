@@ -1,0 +1,194 @@
+{
+  "api_version": "1.0",
+  "data": {
+    "forum_id": null,
+    "pagination": {
+      "has_more": false,
+      "page": 1,
+      "page_size": 20,
+      "returned": 6,
+      "total": 6,
+      "total_pages": 1
+    },
+    "query": "REST",
+    "search_id": 3,
+    "threads": [
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=2&size=middle",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=2",
+          "uid": 2,
+          "username": "api_fixture"
+        },
+        "dateline": {
+          "datetime": "2026-09-01 00:33:35",
+          "timestamp": 1788194015
+        },
+        "fid": 2,
+        "forum_name": "默认版块",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=2",
+        "is_poll": false,
+        "lastpost": {
+          "datetime": "2026-09-01 01:55:10",
+          "timestamp": 1788198910
+        },
+        "lastposter": "api_moderator",
+        "replies": 1,
+        "special": 3,
+        "subject": "[fixture] REST API open reward thread",
+        "summary": "REST API reward fixture question.",
+        "tid": 8,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=8",
+        "views": 0
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=2&size=middle",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=2",
+          "uid": 2,
+          "username": "api_fixture"
+        },
+        "dateline": {
+          "datetime": "2026-08-31 23:42:53",
+          "timestamp": 1788190973
+        },
+        "fid": 2,
+        "forum_name": "默认版块",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=2",
+        "is_poll": false,
+        "lastpost": {
+          "datetime": "2026-09-01 00:04:04",
+          "timestamp": 1788192244
+        },
+        "lastposter": "api_fixture",
+        "replies": 1,
+        "special": 0,
+        "subject": "[acceptance] REST API post 1788190973",
+        "summary": "Created through the local REST acceptance test.",
+        "tid": 7,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=7",
+        "views": 6
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle&ts=1",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+          "uid": 1,
+          "username": "admin"
+        },
+        "dateline": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "fid": 2,
+        "forum_name": "默认版块",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=2",
+        "is_poll": false,
+        "lastpost": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "lastposter": "admin",
+        "replies": 0,
+        "special": 0,
+        "subject": "[fixture] REST API readaccess 30 thread",
+        "summary": "REST API readaccess boundary fixture body.",
+        "tid": 1,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=1",
+        "views": 27
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle&ts=1",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+          "uid": 1,
+          "username": "admin"
+        },
+        "dateline": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "fid": 3,
+        "forum_name": "[fixture] REST API readaccess 30 forum",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=3",
+        "is_poll": false,
+        "lastpost": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "lastposter": "admin",
+        "replies": 0,
+        "special": 0,
+        "subject": "[fixture] REST API protected forum thread",
+        "summary": "REST API readaccess boundary fixture body.",
+        "tid": 2,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=2",
+        "views": 18
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=2&size=middle",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=2",
+          "uid": 2,
+          "username": "api_fixture"
+        },
+        "dateline": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "fid": 2,
+        "forum_name": "默认版块",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=2",
+        "is_poll": false,
+        "lastpost": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "lastposter": "api_fixture",
+        "replies": 0,
+        "special": 0,
+        "subject": "[fixture] REST API ordinary thread",
+        "summary": "REST API fixture body with searchable keyword yamiboapifixture. [attach]1[/attach]",
+        "tid": 3,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=3",
+        "views": 98
+      },
+      {
+        "author": {
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle&ts=1",
+          "profile_url": "http://127.0.0.1:8088/home.php?mod=space&uid=1",
+          "uid": 1,
+          "username": "admin"
+        },
+        "dateline": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "fid": 2,
+        "forum_name": "默认版块",
+        "forum_url": "http://127.0.0.1:8088/forum.php?mod=forumdisplay&fid=2",
+        "is_poll": true,
+        "lastpost": {
+          "datetime": "2026-08-31 01:37:25",
+          "timestamp": 1788111445
+        },
+        "lastposter": "admin",
+        "replies": 0,
+        "special": 1,
+        "subject": "[fixture] REST API overt poll",
+        "summary": "REST API fixture poll body.",
+        "tid": 4,
+        "url": "http://127.0.0.1:8088/forum.php?mod=viewthread&tid=4",
+        "views": 0
+      }
+    ],
+    "viewer": {
+      "groupid": 1,
+      "is_admin": true,
+      "is_logged_in": true,
+      "uid": 1,
+      "username": "admin"
+    }
+  },
+  "success": true
+}

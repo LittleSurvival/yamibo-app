@@ -353,6 +353,7 @@ class AppSyncService(
     private val blogProvider = YamiboAppSyncBlogProvider(
         cookieStore = authRepository.cookieStore,
         yamiboClient = authRepository.yamiboClient,
+        currentUid = { authRepository.currentUser()?.uid?.value ?: 0 },
     )
     private val remoteBlogStore = SqlDelightAppSyncRemoteBlogStore(db)
     private val recoveryStore = SqlDelightAppSyncRecoveryStore(db)

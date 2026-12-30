@@ -1,6 +1,6 @@
 ﻿package me.thenano.yamibo.yamibo_app.thread.reader.components.post
 
-import me.thenano.yamibo.yamibo_app.LocalAuthRepository
+import io.github.littlesurvival.rest.forum.misc.CreditScore
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 
 import YamiboIcons
@@ -8,14 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,8 +26,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -39,15 +33,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.RatePopoutPage
-import io.github.littlesurvival.dto.page.RateResultPopoutPage
-import io.github.littlesurvival.dto.page.ManageButton
-import io.github.littlesurvival.dto.page.VotersPopoutScreen
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.RatePopoutPage
+import me.thenano.yamibo.yamibo_app.model.page.RateResultPopoutPage
+import me.thenano.yamibo.yamibo_app.model.page.ManageButton
+import me.thenano.yamibo.yamibo_app.model.page.VotersPopoutScreen
 import io.github.littlesurvival.dto.value.PollOptionId
 import me.thenano.yamibo.yamibo_app.components.text.rememberConvertedText
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
-import me.thenano.yamibo.yamibo_app.repository.forum.ForumSupplementalMetadata
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
@@ -115,9 +108,10 @@ fun PostRenderer(
     onLoadVoters: (suspend (PollOptionId?, Int) -> YamiboResult<VotersPopoutScreen>)? = null,
     onLoadRateOptions: (suspend () -> YamiboResult<RatePopoutPage>)? = null,
     onLoadRateResults: (suspend () -> YamiboResult<RateResultPopoutPage>)? = null,
-    onRate: ((Int, String, Boolean) -> Unit)? = null,
+    onRate: ((List<CreditScore>, String, Boolean) -> Unit)? = null,
     onComment: ((String) -> Unit)? = null,
     onReply: (() -> Unit)? = null,
+    networkActions: Boolean = true,
     cachedHeightPx: Int? = null,
     onHeightChanged: ((Int) -> Unit)? = null,
     onImageSuccess: ((String) -> Unit)? = null,
@@ -195,9 +189,12 @@ fun PostRenderer(
         return
     }
 
-    var showRateDialog by remember { mutableStateOf(false) }
-    var showRateResultsDialog by remember { mutableStateOf(false) }
-    var showCommentDialog by remember { mutableStateOf(false) }
+    val canRate = networkActions && post.canRate && onRate != null
+    val canComment = networkActions && post.canComment && onComment != null
+    val canReply = networkActions && post.canReply && onReply != null
+    var showRateDialog by remember(post.pid) { mutableStateOf(false) }
+    var showRateResultsDialog by remember(post.pid) { mutableStateOf(false) }
+    var showCommentDialog by remember(post.pid) { mutableStateOf(false) }
     var showManageDialog by remember { mutableStateOf(false) }
     val navigator = LocalNavigator.current
 
@@ -375,15 +372,19 @@ fun PostRenderer(
 
                 // Poll
                 if (PostFooterSection.Poll in footerSections) post.poll?.let { poll ->
-                    PollRenderer(poll, onVote = onVote, onLoadVoters = onLoadVoters)
+                    PollRenderer(
+                        poll,
+                        onVote = onVote.takeIf { networkActions },
+                        onLoadVoters = onLoadVoters.takeIf { networkActions },
+                    )
                 }
 
                 // Rates
-                if (PostFooterSection.Rates in footerSections && post.rateBlock.rates.isNotEmpty()) {
+                if (PostFooterSection.Rates in footerSections && post.rateBlock.hasRatings) {
                     RateRenderer(
                         rateBlock = post.rateBlock,
                         rateRange = footerRenderOptions.rateRange,
-                        onShowAllRatings = onLoadRateResults?.let { { showRateResultsDialog = true } },
+                        onShowAllRatings = onLoadRateResults?.takeIf { networkActions }?.let { { showRateResultsDialog = true } },
                     )
                 }
 
@@ -401,14 +402,14 @@ fun PostRenderer(
                 }
 
                 // Action Buttons Row (Bottom)
-                if (PostFooterSection.Actions in footerSections && (onRate != null || onComment != null || onReply != null)) {
+                if (PostFooterSection.Actions in footerSections && (canRate || canComment || canReply)) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp, color = YamiboTheme.colors.brownPrimary.copy(alpha = 0.15f))
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (onRate != null) {
+                        if (canRate) {
                             TextButton(onClick = { showRateDialog = true }) {
                                 Icon(imageVector = YamiboIcons.Heart, contentDescription = i18n("評分"), modifier = Modifier.size(18.dp), tint = YamiboTheme.colors.brownPrimary)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -416,7 +417,7 @@ fun PostRenderer(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                         }
-                        if (onComment != null) {
+                        if (canComment) {
                             TextButton(onClick = { showCommentDialog = true }) {
                                 Icon(imageVector = YamiboIcons.Comment, contentDescription = i18n("點評"), modifier = Modifier.size(18.dp), tint = YamiboTheme.colors.brownPrimary)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -424,8 +425,8 @@ fun PostRenderer(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                         }
-                        if (onReply != null) {
-                            TextButton(onClick = { onReply() }) {
+                        if (canReply) {
+                            TextButton(onClick = onReply) {
                                 Icon(imageVector = YamiboIcons.Reply, contentDescription = i18n("回復"), modifier = Modifier.size(18.dp), tint = YamiboTheme.colors.brownPrimary)
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(i18n("回復"), fontSize = 13.sp, color = YamiboTheme.colors.brownPrimary, fontWeight = FontWeight.SemiBold)
@@ -437,138 +438,22 @@ fun PostRenderer(
         }
     }
 
-    if (showRateResultsDialog && onLoadRateResults != null) {
+    if (networkActions && showRateResultsDialog && onLoadRateResults != null) {
         RateResultsDialog(
             onLoad = onLoadRateResults,
             onDismiss = { showRateResultsDialog = false },
         )
     }
 
-    if (showRateDialog) {
-        var scoreInput by remember { mutableStateOf("") }
-        var reasonInput by remember { mutableStateOf("") }
-        var noticeAuthor by remember { mutableStateOf(false) }
-        var rateOptions by remember { mutableStateOf<RatePopoutPage?>(null) }
-        var rateHint by remember { mutableStateOf<String?>(null) }
-        var dailyRemaining by remember { mutableStateOf<Int?>(null) }
-        var loadingDailyRemaining by remember { mutableStateOf(true) }
-        val ratingAuth = LocalAuthRepository.current
-        LaunchedEffect(post.pid, linkContext.currentTid) {
-            dailyRemaining = linkContext.currentTid?.let { tid ->
-                ForumSupplementalMetadata.ratingRemaining(
-                    tid, post.pid, ratingAuth.cookieStore.load().orEmpty(),
-                )
-            }
-            loadingDailyRemaining = false
-        }
-        val loadingHint = i18n("正在載入選項")
-        val failedHint = i18n("載入失敗, 可選擇直接填寫")
-
-        LaunchedEffect(post.pid) {
-            if (onLoadRateOptions == null) return@LaunchedEffect
-            rateHint = loadingHint
-            when (val result = onLoadRateOptions()) {
-                is YamiboResult.Success -> {
-                    rateOptions = result.value
-                    rateHint = null
-                }
-
-                else -> {
-                    rateOptions = null
-                    rateHint = failedHint
-                }
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = {
-                showRateDialog = false
-            },
-            title = { Text(i18n("本帖評分"), fontWeight = FontWeight.Bold, fontSize = 20.sp) },
-            text = {
-                Column {
-                    val remaining = dailyRemaining
-                    Text(
-                        text = when {
-                            loadingDailyRemaining -> i18n("今日剩餘評分：載入中")
-                            remaining != null -> i18n("今日剩餘評分：{}", remaining)
-                            else -> i18n("今日剩餘評分：暫無資料")
-                        },
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                    RateOptionTextField(
-                        value = scoreInput,
-                        onValueChange = { scoreInput = it },
-                        label = { Text(i18n("分數"), fontSize = 12.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        pickerTitle = i18n("選擇分數"),
-                        options = rateOptions?.availableScores.orEmpty().distinct().sortedDescending().map { it.toString() },
-                        compactGrid = true,
-                    )
-                    RateOptionTextField(
-                        value = reasonInput,
-                        onValueChange = { reasonInput = it },
-                        label = { Text(i18n("評分理由"), fontSize = 12.sp) },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        pickerTitle = i18n("選擇評分理由"),
-                        options = rateOptions?.defaultReasons.orEmpty(),
-                    )
-                    if (rateHint != null) {
-                        Text(
-                            text = rateHint.orEmpty(),
-                            color = YamiboTheme.colors.textDark.copy(alpha = 0.55f),
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { noticeAuthor = !noticeAuthor }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = i18n("通知作者"),
-                            color = YamiboTheme.colors.textDark,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Checkbox(
-                            checked = noticeAuthor,
-                            onCheckedChange = { noticeAuthor = it },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = YamiboTheme.colors.brownPrimary,
-                                uncheckedColor = YamiboTheme.colors.textDark.copy(alpha = 0.5f),
-                                checkmarkColor = YamiboTheme.colors.creamBackground,
-                            )
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val score = scoreInput.toIntOrNull() ?: 0
-                        onRate?.invoke(score, reasonInput, noticeAuthor)
-                        showRateDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = YamiboTheme.colors.brownPrimary)
-                ) { Text(i18n("提交"), color = YamiboTheme.colors.creamBackground) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRateDialog = false }) { Text(i18n("取消"), color = YamiboTheme.colors.brownPrimary) }
-            },
-            containerColor = YamiboTheme.colors.creamSurface,
-            titleContentColor = YamiboTheme.colors.brownPrimary,
-            textContentColor = YamiboTheme.colors.textDark
+    if (networkActions && showRateDialog && post.canRate && onRate != null && onLoadRateOptions != null) {
+        RateDialog(
+            onLoad = onLoadRateOptions,
+            onRate = onRate,
+            onDismiss = { showRateDialog = false },
         )
     }
 
-    if (showCommentDialog) {
+    if (showCommentDialog && canComment) {
         var commentInput by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showCommentDialog = false }) {
             Surface(
@@ -622,7 +507,7 @@ fun PostRenderer(
                     
                     Button(
                         onClick = {
-                            onComment?.invoke(commentInput)
+                            onComment(commentInput)
                             showCommentDialog = false
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -692,201 +577,6 @@ private fun ManageActionsDialog(
         },
         containerColor = colors.creamSurface,
     )
-}
-
-@Composable
-private fun RateOptionTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: @Composable (() -> Unit),
-    pickerTitle: String,
-    options: List<String>,
-    modifier: Modifier = Modifier,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    compactGrid: Boolean = false,
-) {
-    var showPicker by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = label,
-            keyboardOptions = keyboardOptions,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            trailingIcon = {
-                if (options.isNotEmpty()) {
-                    TextButton(
-                        onClick = { showPicker = true },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = YamiboTheme.colors.brownPrimary),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            i18n("選擇"),
-                            color = YamiboTheme.colors.brownPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = YamiboTheme.colors.brownPrimary,
-                unfocusedBorderColor = YamiboTheme.colors.brownPrimary.copy(alpha = 0.35f),
-                focusedLabelColor = YamiboTheme.colors.brownPrimary,
-                cursorColor = YamiboTheme.colors.brownPrimary,
-            )
-        )
-    }
-
-    if (showPicker) {
-        RateOptionPickerDialog(
-            title = pickerTitle,
-            options = options,
-            selected = value,
-            compactGrid = compactGrid,
-            onSelected = { option ->
-                onValueChange(option)
-                showPicker = false
-            },
-            onDismiss = { showPicker = false },
-        )
-    }
-}
-
-@Composable
-private fun RateOptionPickerDialog(
-    title: String,
-    options: List<String>,
-    selected: String,
-    compactGrid: Boolean,
-    onSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.creamSurface),
-            elevation = CardDefaults.cardElevation(8.dp),
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textDark,
-                )
-                Spacer(Modifier.height(16.dp))
-
-                if (compactGrid) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        modifier = Modifier.heightIn(max = 260.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(options) { option ->
-                            RateOptionButton(
-                                text = option,
-                                selected = option == selected,
-                                onClick = { onSelected(option) },
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 360.dp).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(options) { option ->
-                            RateOptionListRow(
-                                text = option,
-                                selected = option == selected,
-                                onClick = { onSelected(option) },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = i18n("取消"),
-                            color = colors.brownPrimary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RateOptionButton(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) colors.brownDeep else colors.creamBackground,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(),
-            color = if (selected) Color.White else colors.textDark,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun RateOptionListRow(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = YamiboTheme.colors
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) colors.brownPrimary.copy(alpha = 0.12f) else Color.Transparent,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = text,
-                color = colors.textDark,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-            )
-            if (selected) {
-                Text(
-                    text = i18n("已選擇"),
-                    color = colors.textStrong,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
 }
 
 @Composable

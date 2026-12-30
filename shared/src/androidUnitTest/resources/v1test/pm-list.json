@@ -1,0 +1,62 @@
+{
+  "success": true,
+  "api_version": "1.0",
+  "data": {
+    "view": "list",
+    "viewer": {
+      "uid": 2,
+      "username": "api_fixture",
+      "groupid": 12,
+      "is_logged_in": true,
+      "is_admin": false
+    },
+    "target": null,
+    "conversation_id": null,
+    "unread_count": 1,
+    "pagination": {
+      "page": 1,
+      "page_size": 15,
+      "total": 2,
+      "total_pages": 1,
+      "returned": 2,
+      "has_more": false
+    },
+    "conversations": [
+      {
+        "pmid": 6,
+        "plid": 6,
+        "target": {
+          "uid": 1,
+          "username": "admin",
+          "avatar_url": "http://web/uc_server/avatar.php?uid=1&size=middle",
+          "profile_url": "http://127.0.0.1:18089/home.php?mod=space&uid=1"
+        },
+        "subject": "M6 PM",
+        "last_message": "M6_PRIVATE_SECRET",
+        "last_dateline": {
+          "timestamp": 1791901596,
+          "datetime": "2026-10-13 22:26:36"
+        },
+        "unread_count": 0
+      },
+      {
+        "pmid": 3,
+        "plid": 3,
+        "target": {
+          "uid": 3,
+          "username": "api_moderator",
+          "avatar_url": "http://web/uc_server/avatar.php?uid=3&size=middle",
+          "profile_url": "http://127.0.0.1:18089/home.php?mod=space&uid=3"
+        },
+        "subject": "api_moderator  向您的专辑《[test] REST collection updated》推荐了一个主题：[url]forum.php?mod=v",
+        "last_message": "api_moderator向您的专辑《[test] REST collection updated》推荐了一个主题：forum.php?mod=viewthreadtid=3",
+        "last_dateline": {
+          "timestamp": 1791901197,
+          "datetime": "2026-10-13 22:19:57"
+        },
+        "unread_count": 1
+      }
+    ],
+    "messages": []
+  }
+}

@@ -1,7 +1,7 @@
 package me.thenano.yamibo.yamibo_app.thread.reader
 
 import androidx.compose.foundation.gestures.scrollBy
-import io.github.littlesurvival.dto.model.ThreadSummary
+import me.thenano.yamibo.yamibo_app.model.ThreadSummary
 import me.thenano.yamibo.yamibo_app.components.feedback.resolvedUrl
 import me.thenano.yamibo.yamibo_app.feedback.AppFeedbackDuration
 import me.thenano.yamibo.yamibo_app.forum.ReaderModeDialog
@@ -55,12 +55,13 @@ import coil3.request.CachePolicy
 import coil3.request.SuccessResult
 import coil3.size.Dimension
 import io.github.littlesurvival.YamiboForum
-import io.github.littlesurvival.YamiboRoute
+import me.thenano.yamibo.yamibo_app.model.YamiboRoute
 import io.github.littlesurvival.core.YamiboResult
-import io.github.littlesurvival.dto.page.Post
-import io.github.littlesurvival.dto.page.ThreadInfo
-import io.github.littlesurvival.dto.page.ThreadPage
+import me.thenano.yamibo.yamibo_app.model.page.Post
+import me.thenano.yamibo.yamibo_app.model.page.ThreadInfo
+import me.thenano.yamibo.yamibo_app.model.page.ThreadPage
 import io.github.littlesurvival.dto.value.*
+import io.github.littlesurvival.rest.forum.misc.CreditScore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.StateFlow
@@ -975,13 +976,13 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val handleRate: (PostId, Int, String, Boolean) -> Unit = { pid, score, reason, noticeAuthor ->
+    val handleRate: (PostId, List<CreditScore>, String, Boolean) -> Unit = { pid, scores, reason, noticeAuthor ->
         val formHash = getFormHash()
         if (formHash == null) {
             feedbackController.post(i18n("獲取登入資訊失敗，請重新登入"))
         } else {
             scope.launch {
-                when (val res = threadRepository.ratePost(tid, pid, score, reason, formHash, noticeAuthor)) {
+                when (val res = threadRepository.ratePost(tid, pid, scores, reason, formHash, noticeAuthor)) {
                     is YamiboResult.Success -> feedbackController.post(i18n("評分成功，刷新後更新評分/點評狀態"))
                     else -> feedbackController.post(i18n("評分失敗: {}", i18n(errorMessages.resolve(res))))
                 }
@@ -1003,8 +1004,9 @@ internal fun ThreadReaderScreen(
         }
     }
 
-    val handleReply: (PostId) -> Unit = { pid ->
-        val replyPageUrl = YamiboRoute.PostReply(tid, pid).build()
+    val handleReply: (PostId?) -> Unit = { pid ->
+        val replyPageUrl = if (pid == null) YamiboRoute.ThreadReply(tid, loadedPages.maxOrNull() ?: 1).build()
+        else YamiboRoute.PostReply(tid, pid).build()
         navigator.navigate(
             IActionWebView(
                 title = i18n("發表回復"),
@@ -1048,7 +1050,11 @@ internal fun ThreadReaderScreen(
             singlePagePlanningCache.seedNormalizedBlocks(projected.newlyParsedBlocks)
             preparedBodies = projected.bodies
             if (pageNumber != null) loadedPostsByPage[pageNumber] = incoming
-            posts = projected.posts
+            // Hide the network-only action row in both the page planner and the actual footer.
+            // The cached page must retain the viewer's original permissions.
+            posts = if (offlineOnly) projected.posts.map {
+                it.copy(canRate = false, canComment = false, canReply = false)
+            } else projected.posts
             postIndexByPid = projected.postIndexByPid
             pageByPid = projected.pageByPid
             pageIndexBounds = projected.pageIndexBounds
@@ -2927,6 +2933,7 @@ internal fun ThreadReaderScreen(
             ThreadReaderMeasureHost(
                 specs = singlePageFooterMeasurementSpecs,
                 widthPx = readerViewportWidthPx,
+                networkActions = !offlineOnly,
                 linkContext = htmlLinkContext,
                 onMeasured = { measurements ->
                     val changed = measurements.filter { (key, height) ->
@@ -3028,7 +3035,7 @@ internal fun ThreadReaderScreen(
             val handleImageDoubleTap: (String) -> Unit = { url ->
                 val cleanUrl = normalizeImageUrl(url)
                 val target = posts.firstNotNullOfOrNull { post ->
-                    val images = post.readerImageUrls()
+                    val images = post.readerImageUrls() + post.poll?.option.orEmpty().mapNotNull { it.imageUrl }
                     val index = images.indexOf(cleanUrl)
                     if (index >= 0) Triple(post, images, index) else null
                 }
@@ -3351,7 +3358,8 @@ internal fun ThreadReaderScreen(
                                                     footerSections = segmentFooterSections - PostFooterSection.Navigation,
                                                     footerRenderOptions = entry.footerRenderOptions,
                                                     verticalPadding = 0.dp,
-                                                    onVote = { optionIds -> handleVote(optionIds) },
+                                                    networkActions = !offlineOnly,
+                                                    onVote = handleVote,
                                                     onLoadRateOptions = {
                                                         threadRepository.fetchRatePopoutPage(
                                                             tid,
@@ -3435,7 +3443,8 @@ internal fun ThreadReaderScreen(
                                                 footerRenderOptions = entry.footerRenderOptions,
                                                 linkContext = htmlLinkContext,
                                                 verticalPadding = 0.dp,
-                                                onVote = { optionIds -> handleVote(optionIds) },
+                                                networkActions = !offlineOnly,
+                                                onVote = handleVote,
                                                 onLoadRateOptions = {
                                                     threadRepository.fetchRatePopoutPage(
                                                         tid,
@@ -3573,7 +3582,8 @@ internal fun ThreadReaderScreen(
                                                     totalViews = threadInfo?.totalViews.takeIf { post.floor == 1 },
                                                     totalReplies = threadInfo?.totalReplies.takeIf { post.floor == 1 },
                                                     linkContext = htmlLinkContext,
-                                                    onVote = { optionIds -> handleVote(optionIds) },
+                                                    networkActions = !offlineOnly,
+                                                    onVote = handleVote,
                                                     onLoadRateOptions = {
                                                         threadRepository.fetchRatePopoutPage(
                                                             tid,
@@ -3816,7 +3826,8 @@ internal fun ThreadReaderScreen(
                                                             footerRenderOptions = entry.footerRenderOptions,
                                                             linkContext = htmlLinkContext,
                                                             verticalPadding = 0.dp,
-                                                            onVote = { optionIds -> handleVote(optionIds) },
+                                                            networkActions = !offlineOnly,
+                                                            onVote = handleVote,
                                                             onLoadRateOptions = {
                                                                 threadRepository.fetchRatePopoutPage(
                                                                     tid,
@@ -3907,7 +3918,8 @@ internal fun ThreadReaderScreen(
                                                         linkContext = htmlLinkContext,
                                                         verticalPadding = 0.dp,
                                                         bottomPadding = if (entry.separateHeavyFooter) 8.dp else 0.dp,
-                                                        onVote = { optionIds -> handleVote(optionIds) },
+                                                        networkActions = !offlineOnly,
+                                                        onVote = handleVote,
                                                         onLoadRateOptions = {
                                                             threadRepository.fetchRatePopoutPage(
                                                                 tid,
@@ -4235,19 +4247,7 @@ internal fun ThreadReaderScreen(
                             val url = YamiboRoute.Thread(tid).build()
                             shareText(platformContext, url, title)
                         },
-                        onReply = {
-                            val replyUrl = YamiboRoute.ThreadReply(tid, loadedPages.maxOrNull() ?: 1).build()
-                            navigator.navigate(
-                                IActionWebView(
-                                    title = i18n("發表回復"),
-                                    initialUrl = replyUrl,
-                                    successCondition = { url -> url.contains("mod=viewthread") && url.contains("tid=") },
-                                    onSuccess = {
-                                        feedbackController.post(i18n("回復已發表，請刷新頁面查看"))
-                                    },
-                                )
-                            )
-                        },
+                        onReply = if (threadInfo?.canReply == true && !offlineOnly) ({ handleReply(null) }) else null,
                         // Reload the current page
                         onRefresh = {
                             scope.launch {
@@ -4775,6 +4775,7 @@ private fun calculateReaderCatalogCurrentPosition(
 private fun ThreadReaderMeasureHost(
     specs: List<SinglePageFooterMeasurementSpec>,
     widthPx: Int,
+    networkActions: Boolean,
     linkContext: InAppLinkContext,
     onMeasured: (Map<String, Int>) -> Unit,
 ) {
@@ -4828,7 +4829,10 @@ private fun ThreadReaderMeasureHost(
                                 footerRenderOptions = spec.renderOptions,
                                 linkContext = linkContext,
                                 verticalPadding = 0.dp,
+                                networkActions = networkActions,
                                 onVote = { true },
+                                onLoadRateResults = { error("Measurement does not load ratings") },
+                                onLoadVoters = { _, _ -> error("Measurement does not load voters") },
                                 onRate = { _, _, _ -> },
                                 onComment = {},
                                 onReply = {},
