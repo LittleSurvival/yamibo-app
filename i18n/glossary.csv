@@ -57,7 +57,7 @@ All,All,全部,全部
 目前第 {} / {} 頁,Page {} of {},目前第 {} / {} 頁,目前第 {} / {} 页
 刪除,Delete,刪除,删除
 停用,Disabled,停用,停用
-{} · {} 次下載,{} · {} downloads,{} · {} 次下載,{} · {} 次下载
+{} · {} 次下載,{} · Downloads ({}),{} · {} 次下載,{} · {} 次下载
 {} 項收藏,{} favorites,{} 項收藏,{} 项收藏
 {} 項,{} items,{} 項,{} 项
 、,", ",、,、
@@ -344,7 +344,7 @@ App 系統設定,App system settings,App 系統設定,App 系統設定
 電池最佳化,Battery Optimization,電池最佳化,電池最佳化
 生日,Birthday,生日,生日
 日志,Blog,日志,日志
-日誌,Blog,日誌,日誌
+日誌,Blog,日誌,日志
 書櫃,bookcase,書櫃,書櫃
 已新增書籤,Bookmark added,已新增書籤,已新增書籤
 收藏本版,Bookmark this edition,收藏本版,收藏本版
@@ -407,7 +407,7 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 評論中...,Commenting...,評論中...,評論中...
 完全移除收藏預設動作,Completely remove favorite preset actions,完全移除收藏預設動作,完全移除收藏預設動作
 確定要取消收藏嗎,Are you sure you want to remove this favorite?,確定要取消收藏嗎,確定要取消收藏嗎
-內容區,content area,內容區,內容區
+內容區,Content,內容區,内容区
 內容寬度,content width,內容寬度,內容寬度
 繼續,continue,繼續,繼續
 繼續閱讀,Continue reading,繼續閱讀,繼續閱讀
@@ -426,7 +426,7 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 自定義頭銜,Custom title,自定義頭銜,自定義頭銜
 每日簽到,Daily check-in,每日簽到,每日簽到
 每日维护,daily maintenance,每日维护,每日维护
-日,day,日,日
+日,Day,日,日
 刪除類別,Delete category,刪除類別,刪除類別
 解散,Disband,解散,解散
 已解散集合,Disbanded collection,已解散集合,已解散集合
@@ -439,7 +439,7 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 下載失敗,Download failed,下載失敗,下載失敗
 下載更新,Download update,下載更新,下载更新
 正在下載更新...,Downloading update...,正在下載更新...,正在下载更新...
-編輯,edit,編輯,編輯
+編輯,Edit,編輯,编辑
 編輯類別,Edit categories,編輯類別,編輯類別
 編輯集合,Edit collection,編輯集合,編輯集合
 編輯筆記,Edit notes,編輯筆記,編輯筆記
@@ -499,7 +499,7 @@ App 啟動時清除緩存,Clear cache when app starts,App 啟動時清除緩存,
 &gt;目录&lt;/div&gt;,&gt;Directory&lt;/div&gt;,&gt;目录&lt;/div&gt;,&gt;目录&lt;/div&gt;
 &gt;-简称征集中-&lt;/div&gt;,&gt;-referred to as solicitation-&lt;/div&gt;,&gt;-简称征集中-&lt;/div&gt;,&gt;-简称征集中-&lt;/div&gt;
 #標籤漫畫,#hashtagcomics,#標籤漫畫,#標籤漫畫
-隱藏,hide,隱藏,隱藏
+隱藏,Hide,隱藏,隐藏
 沒有找到Ta的日志,His log was not found,沒有找到Ta的日志,沒有找到Ta的日志
 沒有找到Ta的主題,His topic was not found,沒有找到Ta的主題,沒有找到Ta的主題
 直方圖,Histogram,直方圖,直方圖
@@ -533,7 +533,7 @@ iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力�
  / 最後更新 ,/Last updated, / 最後更新 , / 最後更新 
 最後訪問,last visited,最後訪問,最後訪問
 最新發表的日志,Latest published logs,最新發表的日志,最新發表的日志
-發表回復,Leave a Reply,發表回復,發表回復
+發表回復,Reply,發表回復,发表回复
 折線圖,Line chart,折線圖,折線圖
 行距,line spacing,行距,行距
 行距比例,line spacing ratio,行距比例,行距比例
@@ -607,7 +607,7 @@ iOS 目前沒有 Android 那種常駐前景通知與長時間背景同步能力�
 通知權限,Notification permissions,通知權限,通知權限
 系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。,"Notifications for this app are currently turned off. Please turn it back on, otherwise synchronization will still not be displayed in the notification bar.",系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。,系統目前已關閉這個 App 的通知。請重新打開，不然同步仍然不會顯示在通知欄。
 通知作者,Notify author,通知作者,通知作者
-小說,novel,小說,小說
+小說,Novel,小說,小说
 頁數,Number of pages,頁數,頁數
 對象,object,對象,對象
 已取得,Obtained,已取得,已取得
@@ -627,7 +627,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 } 頁,} Page,} 頁,} 頁
 個人資料,personal data,個人資料,個人資料
 個人主頁,Personal homepage,個人主頁,個人主頁
-個人簽名,personal signature,個人簽名,個人簽名
+個人簽名,Signature,個人簽名,个人签名
 圖片載入中,Picture loading,圖片載入中,圖片載入中
 圓餅圖,pie chart,圓餅圖,圓餅圖
 置頂,pin to top,置頂,置頂
@@ -648,7 +648,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 定位中,Positioning,定位中,定位中
 定位失敗,Positioning failed,定位失敗,定位失敗
 帖子,Post,帖子,帖子
-發表帖子,post,發表帖子,發表帖子
+發表帖子,New thread,發表帖子,发表帖子
 發日志,Post a log,發日志,發日志
 發帖成功,Post successfully,發帖成功,發帖成功
 準備定位,Prepare for positioning,準備定位,準備定位
@@ -683,11 +683,11 @@ App 內打開,Open in app,App 內打開,App 內打開
 推薦閱讀的日志,Recommended reading diary,推薦閱讀的日志,推薦閱讀的日志
 建議處理,Recommended treatment,建議處理,建議處理
 -简称征集中-,-Referred to as solicitation-,-简称征集中-,-简称征集中-
-重新整理,refresh,重新整理,重新整理
+重新整理,Refresh,重新整理,刷新
 刷新,refresh,刷新,刷新
 刷新週期,refresh cycle,刷新週期,刷新週期
 注冊時間,Registration time,注冊時間,注冊時間
-發布,release,發布,發布
+發布,Publish,發布,发布
 發布頁,Release page,發布頁,发布页
 重新載入,Reload,重新載入,重新載入
 記住這次選擇,Remember this choice,記住這次選擇,記住這次選擇
@@ -702,7 +702,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 回復成功,Reply successful,回復成功,回復成功
 回覆,Reply,回覆,回覆
 重新同步,Resync,重新同步,重新同步
-返回,return,返回,返回
+返回,Back,返回,返回
 返回签详情,Return to signature details,返回签详情,返回签详情
 保存,save,保存,保存
 儲存失敗,Save failed,儲存失敗,儲存失敗
@@ -721,8 +721,8 @@ App 內打開,Open in app,App 內打開,App 內打開
 選擇評分理由,Select rating reason,選擇評分理由,选择评分理由
 選擇分數,Select score,選擇分數,选择分数
 已選擇,Selected,已選擇,已選擇
-發送,send,發送,發送
-發消息,send message,發消息,發消息
+發送,Send,發送,发送
+發消息,New message,發消息,发消息
 發送回覆,Send reply,發送回覆,發送回覆
 發送中,Sending,發送中,發送中
 設為封面,Set as cover,設為封面,設為封面
@@ -744,7 +744,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,"Some brands impose additional restrictions on background synchronization. If you have turned on notifications and battery optimization, but tasks are still frequently suspended, please check the instructions for the corresponding model.",部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。,部分品牌會額外限制背景同步。若你已開通知與電池最佳化，但任務仍常被中止，請查看對應機型說明。
 部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。,Some devices will terminate the background network early due to battery optimization. It is recommended to add this app to the ignore optimization list.,部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。,部分裝置會因電池最佳化提早中止背景網路。建議將本 App 加入忽略最佳化名單。
 宋体,Song Dynasty,宋体,宋体
-排序,sort,排序,排序
+排序,Sort,排序,排序
 排序方式,sort by,排序方式,排序方式
 }」開始,"}""start",}」開始,}」開始
 開始全域刷新收藏更新,Start global refresh of favorite updates,開始全域刷新收藏更新,開始全域刷新收藏更新
@@ -752,7 +752,7 @@ App 內打開,Open in app,App 內打開,App 內打開
 開始刷新,Start refreshing,開始刷新,開始刷新
 狀態,state,狀態,狀態
 儲存空間使用情形,Storage usage,儲存空間使用情形,儲存空間使用情形
-儲存,store,儲存,儲存
+儲存,Save,儲存,保存
 提交,submit,提交,提交
 提交投票,Submit a vote,提交投票,提交投票
 提交中...,Submitting...,提交中...,提交中...
@@ -813,7 +813,7 @@ tip：長按可詳細編輯收藏路徑,Tip: Long press to edit the favorite pat
 "💡 tips : 標籤頁面類似常規漫畫App, 推薦用於收藏漫畫","💡 tips: The tab page is similar to a regular comic app, recommended for collecting comics","💡 tips : 標籤頁面類似常規漫畫App, 推薦用於收藏漫畫","💡 tips : 標籤頁面類似常規漫畫App, 推薦用於收藏漫畫"
 已複製標題,Title copied,已複製標題,已複製標題
 <title>百合会每日维护</title>,<title>Yamibo Daily Maintenance</title>,<title>百合会每日维护</title>,<title>百合会每日维护</title>
-今日,today,今日,今日
+今日,Today,今日,今日
 今天,today,今天,今天
 今天狀態：未簽到,Today's status: Not signed in,今天狀態：未簽到,今天狀態：未簽到
 今天狀態：已簽到,Today's status: Signed in,今天狀態：已簽到,今天狀態：已簽到
@@ -1001,3 +1001,591 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 送出點評,Post comment,送出點評,提交点评
 私訊服務暫時無法使用，請稍後再試。,Private messages are temporarily unavailable. Please try again later.,私訊服務暫時無法使用，請稍後再試。,私信服务暂时无法使用，请稍后再试。
 重新載入表單,Reload form,重新載入表單,重新加载表单
+檔案內容為空,The file is empty,檔案內容為空,文件内容为空
+檔案超過大小限制（{} 位元組）,File exceeds the limit of {} bytes,檔案超過大小限制（{} 位元組）,文件超过大小限制（{} 字节）
+無法儲存附件，請重試,Could not save the attachment. Try again.,無法儲存附件，請重試,无法保存附件，请重试
+無法讀取檔案，請重新選擇,Could not read the file. Select it again.,無法讀取檔案，請重新選擇,无法读取文件，请重新选择
+無法開啟檔案選擇器,Could not open the file picker,無法開啟檔案選擇器,无法打开文件选择器
+附件已儲存,Attachment saved,附件已儲存,附件已保存
+網站收藏,Website favorites,網站收藏,网站收藏
+取消網站收藏,Remove from website favorites,取消網站收藏,取消网站收藏
+修改收藏說明,Edit note,修改收藏說明,修改收藏说明
+加入網站收藏,Add to website favorites,加入網站收藏,加入网站收藏
+網站收藏已更新,Website favorites updated,網站收藏已更新,网站收藏已更新
+從網站移除此收藏？本機書架會保留。,Remove this favorite from the website? It will stay on your device.,從網站移除此收藏？本機書架會保留。,从网站移除此收藏？本机书架会保留。
+收藏說明,Favorite note,收藏說明,收藏说明
+清除說明,Clear note,清除說明,清除说明
+請填寫有效的說明或選擇清除,Enter a valid note or choose Clear note,請填寫有效的說明或選擇清除,请填写有效的说明或选择清除
+處理中…,Working…,處理中…,处理中…
+群組,Groups,群組,群组
+相簿,Albums,相簿,相册
+文章,Articles,文章,文章
+尚無收藏,No favorites yet,尚無收藏,尚无收藏
+收藏 #{},Favorite #{},收藏 #{},收藏 #{}
+網站未提供文章清單。這裡只列出此帳號在本機收藏的文章。,The website does not list saved articles. Only articles saved here with this account appear below.,網站未提供文章清單。這裡只列出此帳號在本機收藏的文章。,网站未提供文章列表。这里只列出此账号在本机收藏的文章。
+文章編號,Article ID,文章編號,文章编号
+管理文章收藏,Manage article favorite,管理文章收藏,管理文章收藏
+文章 #{},Article #{},文章 #{},文章 #{}
+今日 {} 帖 · {} 主題 · 共 {} 帖,Today ({}) · Threads ({}) · Total posts ({}),今日 {} 帖 · {} 主題 · 共 {} 帖,今日 {} 帖 · {} 主题 · 共 {} 帖
+排名 {},Rank {},排名 {},排名 {}
+在線 {} 人,{} online,在線 {} 人,在线 {} 人
+{} 人收藏,Favorites ({}),{} 人收藏,{} 人收藏
+版主 {},Moderators {},版主 {},版主 {}
+版規,Forum rules,版規,版规
+推薦主題,Recommended threads,推薦主題,推荐主题
+全部分類資訊,All listings,全部分類資訊,全部分类信息
+發帖時間,Posted,發帖時間,发帖时间
+作者,Author,作者,作者
+瀏覽,Views,瀏覽,浏览
+熱度,Popularity,熱度,热度
+活動,Event,活動,活动
+辯論,Debate,辯論,辩论
+投票,Poll,投票,投票
+懸賞,Reward,懸賞,悬赏
+交易,Trade,交易,交易
+未解決懸賞,Open rewards,未解決懸賞,未解决悬赏
+已解決懸賞,Resolved rewards,已解決懸賞,已解决悬赏
+近 {} 天,Past {} days,近 {} 天,近 {} 天
+分類資訊,Listings,分類資訊,分类信息
+特殊主題,Special threads,特殊主題,特殊主题
+指定日期（YYYYMMDD）,Specific date (YYYYMMDD),指定日期（YYYYMMDD）,指定日期（YYYYMMDD）
+存檔,Archives,存檔,存档
+目前版面,Current forum,目前版面,目前版面
+顯示主題摘要,Show thread previews,顯示主題摘要,显示主题摘要
+版面資訊,Forum info,版面資訊,版面信息
+熱門推薦,Hot picks,熱門推薦,热门推荐
+{} 則回覆,Replies ({}),{} 則回覆,{} 则回复
+收合,Show less,收合,收起
+顯示全部 {} 篇,Show all posts ({}),顯示全部 {} 篇,显示全部 {} 篇
+正在儲存附件,Saving attachment,正在儲存附件,正在保存附件
+瀏覽與搜尋標籤,Browse and search tags,瀏覽與搜尋標籤,浏览与搜索标签
+信箱公告,Mailbox announcements,信箱公告,信箱公告
+刪除與 {} 的整段對話,Delete the entire conversation with {},刪除與 {} 的整段對話,删除与 {} 的整段对话
+沒有信箱公告,No mailbox announcements,沒有信箱公告,没有信箱公告
+刪除這則私訊,Delete this message,刪除這則私訊,删除这则私信
+已從我的信箱刪除,Removed from your inbox,已從我的信箱刪除,已从我的信箱删除
+僅從你的信箱刪除，無法復原。,This only deletes the message from your inbox. You cannot undo this.,僅從你的信箱刪除，無法復原。,仅从你的信箱删除，无法复原。
+刪除公告,Delete announcement,刪除公告,删除公告
+未讀,Unread,未讀,未读
+訊息已送出,Message sent,訊息已送出,消息已送出
+收件人 UID,Recipient UID,收件人 UID,收件人 UID
+請輸入其他會員的有效 UID。,Enter the valid UID of another member.,請輸入其他會員的有效 UID。,请输入其他会员的有效 UID。
+訊息內容,Message,訊息內容,消息内容
+最近對話,Recent conversations,最近對話,最近对话
+這一頁沒有可選擇的收件人。,No recipients to select on this page.,這一頁沒有可選擇的收件人。,这一页没有可选择的收件人。
+刪除整段對話,Delete conversation,刪除整段對話,删除整段对话
+標籤瀏覽,Browse tags,標籤瀏覽,标签浏览
+完整標籤名稱,Exact tag name,完整標籤名稱,完整标签名称
+名稱須符合標籤格式且不超過 20 位元組,Enter a valid tag name of up to 20 bytes.,名稱須符合標籤格式且不超過 20 位元組,名称须符合标签格式且不超过 20 字节
+尚無標籤,No tags yet,尚無標籤,尚无标签
+公開標籤（最多 100 個）,Public tags (up to 100),公開標籤（最多 100 個）,公开标签（最多 100 个）
+共 {} 筆標籤關聯，部分內容可能無法查看,{} tag associations. Some content may be hidden.,共 {} 筆標籤關聯，部分內容可能無法查看,共 {} 笔标签关联，部分内容可能无法查看
+重新取得統計,Retry count,重新取得統計,重新取得统计
+總覽,Overview,總覽,总览
+漫畫目錄,Manga chapters,漫畫目錄,漫画目录
+目前沒有可查看的內容,No visible content,目前沒有可查看的內容,目前没有可查看的内容
+標籤總覽,Tag overview,標籤總覽,标签总览
+附件狀態已變更，請重新載入表單,Attachments changed. Reload the form.,附件狀態已變更，請重新載入表單,附件状态已变更，请重新加载表单
+此版面不允許新增附件,Attachments are disabled in this forum.,此版面不允許新增附件,此版面不允许添加附件
+附件數量不得超過 {} 個,Attach up to {} files,附件數量不得超過 {} 個,附件数量不得超过 {} 个
+已儲存為私人草稿,Saved as a private draft,已儲存為私人草稿,已保存为私人草稿
+已送出，等待審核,Submitted for review,已送出，等待審核,已送出，等待审核
+帖子已更新,Post updated,帖子已更新,帖子已更新
+回覆已發表,Reply posted,回覆已發表,回复已发表
+帖子已發表,Thread published,帖子已發表,帖子已发表
+載入最新原文,Load latest original,載入最新原文,加载最新原文
+一般主題,Regular thread,一般主題,一般主题
+無法確認送出結果。請先核對帖子或草稿，避免重複送出。,Could not confirm submission. Check your post or draft before submitting again.,無法確認送出結果。請先核對帖子或草稿，避免重複送出。,无法确认送出结果。请先核对帖子或草稿，避免重复送出。
+核對狀態,Check status,核對狀態,核对状态
+已核對，重新載入表單,"Checked, reload form",已核對，重新載入表單,已核对，重新加载表单
+儲存草稿,Save draft,儲存草稿,保存草稿
+進階網頁編輯器,Advanced web editor,進階網頁編輯器,高级网页编辑器
+捨棄未儲存的變更？,Discard unsaved changes?,捨棄未儲存的變更？,舍弃未保存的变更？
+尚未送出的內容將會清除。,You will lose your unsent content.,尚未送出的內容將會清除。,尚未送出的内容将会清除。
+捨棄,Discard,捨棄,舍弃
+目前無法回覆,Replies are currently unavailable,目前無法回覆,目前无法回复
+此帖子需要使用網頁編輯器,Use the web editor for this post.,此帖子需要使用網頁編輯器,此帖子需要使用网页编辑器
+目前無法引用此樓層,This post cannot be quoted right now.,目前無法引用此樓層,目前无法引用此楼层
+原帖已變更，請確認最新內容後再編輯,The original post changed. Check the latest version before editing.,原帖已變更，請確認最新內容後再編輯,原帖已变更，请确认最新内容后再编辑
+標題長度須為 {} 至 {} 字,Use {} to {} characters for the title,標題長度須為 {} 至 {} 字,标题长度须为 {} 至 {} 字
+請輸入標題,Enter a title,請輸入標題,请输入标题
+正文至少需要 {} 字,Enter at least {} characters,正文至少需要 {} 字,正文至少需要 {} 字
+正文最多可輸入 {} 字,Enter up to {} characters,正文最多可輸入 {} 字,正文最多可输入 {} 字
+引用回覆,Quote and reply,引用回覆,引用回复
+請選擇主題分類,Select a thread category,請選擇主題分類,请选择主题分类
+請重新選擇閱讀權限,Select the reading permission again,請重新選擇閱讀權限,请重新选择阅读权限
+此版面不允許發起投票,Polls are disabled in this forum,此版面不允許發起投票,此版面不允许发起投票
+請填寫 {} 至 {} 個投票選項,Enter {} to {} poll options,請填寫 {} 至 {} 個投票選項,请填写 {} 至 {} 个投票选项
+最多可選 {} 項,Choose up to {} options,最多可選 {} 項,最多可选 {} 项
+投票期限最多 {} 天,A poll can last up to {} days,投票期限最多 {} 天,投票期限最多 {} 天
+此版面需要使用網頁編輯器,Use the web editor for this forum.,此版面需要使用網頁編輯器,此版面需要使用网页编辑器
+請選擇分類資訊,Select a listing type,請選擇分類資訊,请选择分类信息
+請填寫「{}」,Enter a value for “{}”,請填寫「{}」,请填写「{}」
+「{}」不得超過 {} 位元組,“{}” must be at most {} bytes,「{}」不得超過 {} 位元組,「{}」不得超过 {} 字节
+請重新選擇「{}」,Select “{}” again,請重新選擇「{}」,请重新选择「{}」
+請檢查「{}」的數值範圍,Check the allowed range for “{}”,請檢查「{}」的數值範圍,请检查「{}」的数值范围
+請檢查帖子售價,Check the post price,請檢查帖子售價,请检查帖子售价
+重試載入圖片,Retry loading image,重試載入圖片,重试加载图片
+附件說明,Attachment description,附件說明,附件说明
+附件售價（上限 {}）,Attachment price (max {}),附件售價（上限 {}）,附件售价（上限 {}）
+閱讀權限（0 至 255）,Reading permission (0–255),閱讀權限（0 至 255）,阅读权限（0 至 255）
+數值留空會保留原設定，填入 0 可清除。,Leave blank to keep the current value. Enter 0 to clear it.,數值留空會保留原設定，填入 0 可清除。,数值留空会保留原设置，填入 0 可清除。
+此版面不支援這種附件格式,This forum does not accept this file type.,此版面不支援這種附件格式,此版面不支持这种附件格式
+請先重新整理附件清單，確認操作結果,Refresh the attachment list to check the result.,請先重新整理附件清單，確認操作結果,请先刷新附件列表，确认操作结果
+附件,Attachments,附件,附件
+檔案,Files,檔案,文件
+單檔上限 {},Up to {} per file,單檔上限 {},单个文件上限 {}
+還可上傳 {} 個檔案,Remaining uploads ({}),還可上傳 {} 個檔案,还可上传 {} 个文件
+選擇並上傳,Choose and upload,選擇並上傳,选择并上传
+取消發帖後，已上傳的檔案仍會保留在未使用附件中。,Uploaded files remain in Unused attachments if you cancel the post.,取消發帖後，已上傳的檔案仍會保留在未使用附件中。,取消发帖后，已上传的文件仍会保留在未使用附件中。
+沒有附件,No attachments,沒有附件,没有附件
+帖子現有附件,Current attachments,帖子現有附件,帖子现有附件
+未使用附件,Unused attachments,未使用附件,未使用附件
+附於文末,Attach at end,附於文末,附于文末
+插入正文,Insert into post,插入正文,插入正文
+附件設定,Attachment settings,附件設定,附件设置
+取消移除,Undo removal,取消移除,取消移除
+移除,Remove,移除,移除
+儲存帖子時將移除此附件及正文中的引用。,Saving the post will remove this attachment and its references.,儲存帖子時將移除此附件及正文中的引用。,保存帖子时将移除此附件及正文中的引用。
+此附件會立即刪除，正文中的引用也會移除。,This immediately deletes the attachment and removes its references.,此附件會立即刪除，正文中的引用也會移除。,此附件会立即删除，正文中的引用也会移除。
+文字投票,Text poll,文字投票,文本投票
+引用 {},Quoting {},引用 {},引用 {}
+標題,Title,標題,标题
+編輯原文時保留原有的匿名、格式與主題設定。,"Editing the original preserves its anonymity, formatting and thread settings.",編輯原文時保留原有的匿名、格式與主題設定。,编辑原文时保留原有的匿名、格式与主题设置。
+匿名發表,Post anonymously,匿名發表,匿名发表
+投票選項（唯讀）,Poll options (read-only),投票選項（唯讀）,投票选项（唯读）
+正文,Post body,正文,正文
+粗體,Bold,粗體,粗体
+斜體,Italic,斜體,斜体
+連結,Link,連結,链接
+媒體,Media,媒體,媒体
+圖片網址,Image URL,圖片網址,图片网址
+相簿選圖,Choose from album,相簿選圖,相册选图
+表情,Emoji,表情,表情
+將附加 {} 個檔案、移除 {} 個檔案,"Attach ({}), remove ({})",將附加 {} 個檔案、移除 {} 個檔案,将附加 {} 个文件、移除 {} 个文件
+主題分類（必填）,Thread category (required),主題分類（必填）,主题分类（必填）
+主題分類,Thread category,主題分類,主题分类
+分類資訊（必填）,Listing type (required),分類資訊（必填）,分类信息（必填）
+投票選項，每行一項,"Poll options, one per line",投票選項，每行一項,投票选项，每行一项
+最多可選,Maximum choices,最多可選,最多可选
+期限（天）,Duration (days),期限（天）,期限（天）
+投票後可見結果,Show results after voting,投票後可見結果,投票后可见结果
+公開投票人,Show voter names,公開投票人,公开投票人
+發表設定,Posting options,發表設定,发表设置
+使用簽名,Use signature,使用簽名,使用签名
+停用 BBCode,Disable BBCode,停用 BBCode,停用 BBCode
+停用表情,Disable emoji,停用表情,停用表情
+停用網址解析,Disable automatic links,停用網址解析,停用网址解析
+回覆通知,Reply notifications,回覆通知,回复通知
+隱藏回覆,Hide replies,隱藏回覆,隐藏回复
+倒序顯示,Newest first,倒序顯示,倒序显示
+閱讀權限,Reading permission,閱讀權限,阅读权限
+帖子售價（上限 {}）,Post price (max {}),帖子售價（上限 {}）,帖子售价（上限 {}）
+未選擇,None selected,未選擇,未选择
+沒有可用的表情,No emoji available,沒有可用的表情,没有可用的表情
+預設相簿,Default album,預設相簿,默认相册
+本頁沒有可用的照片,No photos available on this page,本頁沒有可用的照片,本页没有可用的照片
+插入後，讀者可從帖子取得這張照片的網址。,Readers will be able to see the photo URL in this post.,插入後，讀者可從帖子取得這張照片的網址。,插入后，读者可从帖子取得这张照片的网址。
+插入圖片,Insert image,插入圖片,插入图片
+請回到一般閱讀後下載主題。,Return to the standard reading view to download the thread.,請回到一般閱讀後下載主題。,请回到一般阅读后下载主题。
+主題工具,Thread tools,主題工具,主题工具
+解鎖,Unlock,解鎖,解锁
+無法載入受保護的圖片，請刷新帖子並確認權限。,Cannot load the protected image. Refresh the thread and check your permissions.,無法載入受保護的圖片，請刷新帖子並確認權限。,无法加载受保护的图片，请刷新帖子并确认权限。
+附件 {},Attachment {},附件 {},附件 {}
+重新載入樓層,Reload post,重新載入樓層,重新加载楼层
+下載原檔,Download original,下載原檔,下载原档
+讀取中,Loading,讀取中,读取中
+所有附件,All attachments,所有附件,所有附件
+縮圖,Thumbnail,縮圖,缩略图
+適合寬度,Fit to width,適合寬度,适合宽度
+原圖,Original image,原圖,原图
+將分段下載，完整驗證後才會開啟儲存視窗。,The save dialog opens once all parts are downloaded and verified.,將分段下載，完整驗證後才會開啟儲存視窗。,将分段下载，完整验证后才会打开保存窗口。
+分段下載,Download in parts,分段下載,分段下载
+第 {} 樓的點評,Comments on post #{},第 {} 樓的點評,第 {} 楼的点评
+暫無點評,No comments yet,暫無點評,暂无点评
+樓層操作,Post actions,樓層操作,楼层操作
+第 {} 樓,Post #{},第 {} 樓,第 {} 楼
+查看全部點評,View all comments,查看全部點評,查看全部点评
+查看附件,View attachments,查看附件,查看附件
+只看此樓,Show only this post,只看此樓,只看此楼
+只看此作者,Show only this author,只看此作者,只看此作者
+刪除主題,Delete thread,刪除主題,删除主题
+刪除回覆,Delete reply,刪除回覆,删除回复
+已刪除,Deleted,已刪除,已删除
+已解鎖,Unlocked,已解鎖,已解锁
+處理中,Working,處理中,处理中
+確定刪除整個主題及所有回覆嗎？此操作無法復原。,Delete this thread and all replies? You cannot undo this.,確定刪除整個主題及所有回覆嗎？此操作無法復原。,确定删除整个主题及所有回复吗？此操作无法复原。
+確定刪除此回覆嗎？此操作無法復原。,Delete this reply? You cannot undo this.,確定刪除此回覆嗎？此操作無法復原。,确定删除此回复吗？此操作无法复原。
+樓層密碼,Post password,樓層密碼,楼层密码
+查看全部,View all,查看全部,查看全部
+主題詳情,Thread details,主題詳情,主题详情
+{} 次瀏覽 · {} 則回覆 · {} 則點評,Views ({}) · Replies ({}) · Comments ({}),{} 次瀏覽 · {} 則回覆 · {} 則點評,{} 次浏览 · {} 则回复 · {} 则点评
+推薦分數 {},Recommendation score {},推薦分數 {},推荐分数 {}
+{} 人推薦,{} upvotes,{} 人推薦,{} 人推荐
+{} 人反對,{} downvotes,{} 人反對,{} 人反对
+已開啟回覆提醒,Reply notifications on,已開啟回覆提醒,已打开回复提醒
+已關閉回覆提醒,Reply notifications off,已關閉回覆提醒,已关闭回复提醒
+正在讀取首帖,Loading original post,正在讀取首帖,正在读取首帖
+首帖目前無法閱讀。,Original post unavailable.,首帖目前無法閱讀。,首帖目前无法阅读。
+懸賞 {} 點,Reward of {} points,懸賞 {} 點,悬赏 {} 点
+查看最佳回覆,View best reply,查看最佳回覆,查看最佳回复
+商品,Product,商品,商品
+售價 {},Price {},售價 {},售价 {}
+所需積分 {},Required points {},所需積分 {},所需积分 {}
+已到期,Expired,已到期,已到期
+剩餘 {} 天,{} days left,剩餘 {} 天,剩余 {} 天
+查看商品樓層,View product post,查看商品樓層,查看商品楼层
+地點 {},Location {},地點 {},地点 {}
+開始時間 {},Starts {},開始時間 {},开始时间 {}
+結束時間 {},Ends {},結束時間 {},结束时间 {}
+報名截止 {},Registration closes {},報名截止 {},报名截止 {}
+費用 {},Fee {},費用 {},费用 {}
+報名人數 {},{} registrations,報名人數 {},报名人数 {}
+人數上限 {},Limit {},人數上限 {},人数上限 {}
+已報名,Registered,已報名,已报名
+活動已結束,Event ended,活動已結束,活动已结束
+正方「{}」,For “{}”,正方「{}」,正方「{}」
+反方「{}」,Against “{}”,反方「{}」,反方「{}」
+正方 {} 票,{} votes for,正方 {} 票,正方 {} 票
+反方 {} 票,{} votes against,反方 {} 票,反方 {} 票
+我支持正方,I voted for,我支持正方,我支持正方
+我支持反方,I voted against,我支持反方,我支持反方
+尚未投票,Not voted yet,尚未投票,尚未投票
+裁判 {},Judge {},裁判 {},裁判 {}
+最佳辯手 {},Best debater {},最佳辯手 {},最佳辩手 {}
+主題插件 {},Thread plugin {},主題插件 {},主题插件 {}
+標籤格式不正確，請檢查名稱與長度。,Check the tag name and length.,標籤格式不正確，請檢查名稱與長度。,标签格式不正确，请检查名称与长度。
+已清空標籤,Tags cleared,已清空標籤,已清空标签
+已儲存標籤「{}」,Saved tag “{}”,已儲存標籤「{}」,已保存标签「{}」
+主題標籤,Thread tags,主題標籤,主题标签
+確認清空,Confirm removal,確認清空,确认清空
+清空標籤,Clear tags,清空標籤,清空标签
+沒有管理此主題標籤的權限。,You cannot manage tags for this thread.,沒有管理此主題標籤的權限。,没有管理此主题标签的权限。
+目前標籤（{} / 5）,Current tags ({} / 5),目前標籤（{} / 5）,目前标签（{} / 5）
+全部移除,Remove all,全部移除,全部移除
+確定移除此主題的所有標籤嗎？,Remove all tags from this thread?,確定移除此主題的所有標籤嗎？,确定移除此主题的所有标签吗？
+新增標籤,Add tag,新增標籤,添加标签
+至少兩個字元，最多 20 個 UTF-8 位元組。可用文字、數字、空格、底線與連字號。,"Use at least two characters and up to 20 UTF-8 bytes. Letters, numbers, spaces, underscores and hyphens are allowed.",至少兩個字元，最多 20 個 UTF-8 位元組。可用文字、數字、空格、底線與連字號。,至少两个字符，最多 20 个 UTF-8 字节。可用文本、数字、空格、底线与连字号。
+加入,Add,加入,加入
+最近使用,Recently used,最近使用,最近使用
+查找,Find,查找,查找
+管理標籤,Manage tags,管理標籤,管理标签
+回到一般閱讀,Return to normal reading,回到一般閱讀,回到一般阅读
+閱讀方式,Reading mode,閱讀方式,阅读方式
+完整主題,Full thread,完整主題,完整主题
+查找樓層,Find post,查找樓層,查找楼层
+單一樓層,Single post,單一樓層,单一楼层
+帖子編號（PID）,Post ID (PID),帖子編號（PID）,帖子编号（PID）
+依網站設定,Website default,依網站設定,依网站设置
+正序,Oldest first,正序,正序
+倒序,Newest first,倒序,倒序
+原生正序,Website ascending order,原生正序,原生正序
+只看指定作者（UID，選填）,Filter by author UID (optional),只看指定作者（UID，選填）,只看指定作者（UID，选填）
+全文,Full text,全文,全文
+指定分段,Choose section,指定分段,指定分段
+長文顯示,Long posts,長文顯示,长文显示
+分段編號,Section number,分段編號,分段编号
+辯論立場,Debate position,辯論立場,辩论立场
+中立,Neutral,中立,中立
+正方,For,正方,正方
+反方,Against,反方,反方
+搶樓檢查,Check rush replies,搶樓檢查,抢楼检查
+開啟,On,開啟,打开
+存檔編號（選填）,Archive ID (optional),存檔編號（選填）,存档编号（选填）
+留言板,Message board,留言板,留言板
+編輯個人資料,Edit profile,編輯個人資料,编辑个人资料
+更換頭像,Change avatar,更換頭像,更换头像
+我的相簿,My albums,我的相簿,我的相册
+日誌管理,Manage blogs,日誌管理,日志管理
+加入黑名單,Block user,加入黑名單,加入黑名单
+最後活動,Last active,最後活動,最后活动
+最後發帖,Last post,最後發帖,最后发帖
+好友申請,Friend requests,好友申請,好友申请
+黑名單,Blocked users,黑名單,黑名单
+可選分組　{},Available groups  {},可選分組　{},可选分组　{}
+沒有待處理的好友申請,No pending friend requests,沒有待處理的好友申請,没有待处理的好友申请
+黑名單為空,No blocked users,黑名單為空,黑名单为空
+照片,Photos,照片,照片
+相簿內容,Album contents,相簿內容,相册内容
+新增相簿,New album,新增相簿,添加相册
+上傳照片,Upload photo,上傳照片,上传照片
+{} 張照片 · {},Photos ({}) · {},{} 張照片 · {},{} 张照片 · {}
+完成管理,Done,完成管理,完成管理
+管理照片,Manage photos,管理照片,管理照片
+編輯相簿,Edit album,編輯相簿,编辑相册
+刪除相簿,Delete album,刪除相簿,删除相册
+這本相簿還沒有照片,This album has no photos yet,這本相簿還沒有照片,这本相册还没有照片
+待審核,Pending review,待審核,待审核
+暫無預覽,No preview available,暫無預覽,暂无预览
+僅供查看,View only,僅供查看,仅供查看
+請輸入有效的相簿名稱。,Enter a valid album name.,請輸入有效的相簿名稱。,请输入有效的相册名称。
+請先選擇可見範圍。,Choose who can view this.,請先選擇可見範圍。,请先选择可见范围。
+請填寫讀者帳號。,Enter the readers’ usernames.,請填寫讀者帳號。,请填写读者账号。
+密碼限 1 至 10 字，請避免特殊符號、首尾空格或單個 0。,"Use a password of 1–10 characters. Avoid special characters, leading or trailing spaces and a single 0.",密碼限 1 至 10 字，請避免特殊符號、首尾空格或單個 0。,密码限 1 至 10 字，请避免特殊符号、首尾空格或单个 0。
+請選擇站方分類。,Choose a site category.,請選擇站方分類。,请选择站方分类。
+已更新相簿,Album updated,已更新相簿,已更新相册
+已新增相簿，請確認可見範圍再上傳。,Album created. Check its visibility before uploading.,已新增相簿，請確認可見範圍再上傳。,已添加相册，请确认可见范围再上传。
+可能沿用同名相簿，請先核對可見範圍。,An existing album may have the same name. Check who can view it first.,可能沿用同名相簿，請先核對可見範圍。,可能沿用同名相册，请先核对可见范围。
+相簿名稱,Album name,相簿名稱,相册名称
+相簿描述,Album description,相簿描述,相册描述
+站方分類,Site category,站方分類,站方分类
+未分類,Uncategorized,未分類,未分类
+{} · {},{} · {},{} · {},{} · {}
+照片待審核,Photo pending review,照片待審核,照片待审核
+留言,Comment,留言,留言
+儲存標題,Save title,儲存標題,保存标题
+確認刪除,Confirm deletion,確認刪除,确认删除
+照片已刪除,Photo deleted,照片已刪除,照片已删除
+已更新相簿封面,Album cover updated,已更新相簿封面,已更新相册封面
+標題已送出，等待審核。,Title submitted for review.,標題已送出，等待審核。,标题已送出，等待审核。
+已更新照片標題,Photo title updated,已更新照片標題,已更新照片标题
+照片 #{} · {},Photo #{} · {},照片 #{} · {},照片 #{} · {}
+修改標題,Edit title,修改標題,修改标题
+移動照片,Move photo,移動照片,移动照片
+刪除照片,Delete photo,刪除照片,删除照片
+目前沒有可用的照片管理操作。,No photo management options are currently available.,目前沒有可用的照片管理操作。,目前没有可用的照片管理操作。
+標題（留空可清除）,Title (leave blank to clear),標題（留空可清除）,标题（留空可清除）
+將此照片設為「{}」的封面？,Use this photo as the cover for “{}”?,將此照片設為「{}」的封面？,将此照片设为「{}」的封面？
+刪除後無法復原。是否永久刪除此照片？,Permanently delete this photo? You cannot undo this.,刪除後無法復原。是否永久刪除此照片？,删除后无法复原。是否永久删除此照片？
+請選擇刪除「{}」後如何處理 {} 張照片。,"When you delete “{}”, what should happen to its photos ({})?",請選擇刪除「{}」後如何處理 {} 張照片。,请选择删除「{}」后如何处理 {} 张照片。
+連同全部照片刪除,Delete all photos as well,連同全部照片刪除,连同全部照片删除
+移動到,Move to,移動到,移动到
+本頁沒有其他相簿,No other albums on this page,本頁沒有其他相簿,本页没有其他相册
+同意變更可見範圍,I accept the change in visibility,同意變更可見範圍,同意变更可见范围
+確認移動,Confirm move,確認移動,确认移动
+確認永久刪除,Delete permanently,確認永久刪除,确认永久删除
+移動並刪除相簿,Move photos and delete album,移動並刪除相簿,移动并删除相册
+已刪除相簿及 {} 張照片,Deleted the album and all photos ({}),已刪除相簿及 {} 張照片,已删除相册及 {} 张照片
+已移動 {} 張照片並刪除相簿,Moved all photos ({}) and deleted the album,已移動 {} 張照片並刪除相簿,已移动 {} 张照片并删除相册
+照片已移至「{}」,Photo moved to “{}”,照片已移至「{}」,照片已移至「{}」
+將永久刪除「{}」及其中的 {} 張照片，無法復原。,Permanently delete “{}” and all photos ({})? You cannot undo this.,將永久刪除「{}」及其中的 {} 張照片，無法復原。,将永久删除「{}」及其中的 {} 张照片，无法复原。
+會將 {} 張照片移到新相簿並刪除原相簿。,Move all photos ({}) to the new album and delete the original.,會將 {} 張照片移到新相簿並刪除原相簿。,会将 {} 张照片移到新相册并删除原相册。
+移動「{}」,Move “{}”,移動「{}」,移动「{}」
+原相簿「{}」 · {},Original album “{}” · {},原相簿「{}」 · {},原相册「{}」 · {}
+新相簿「{}」 · {},New album “{}” · {},新相簿「{}」 · {},新相册「{}」 · {}
+移動後可能有更多人看見照片。請確認你願意讓新相簿的讀者查看，再繼續。,Moving the photos may expose them to more people. Confirm that everyone with access to the new album can view them.,移動後可能有更多人看見照片。請確認你願意讓新相簿的讀者查看，再繼續。,移动后可能有更多人看见照片。请确认你愿意让新相册的读者查看，再继续。
+重新選擇,Choose again,重新選擇,重新选择
+不支援此圖片格式。,This image format is not supported.,不支援此圖片格式。,不支持此图片格式。
+確認上傳,Confirm upload,確認上傳,确认上传
+照片已上傳，等待審核。,Photo uploaded and pending review.,照片已上傳，等待審核。,照片已上传，等待审核。
+照片已上傳，暫無預覽。,Photo uploaded. Preview unavailable.,照片已上傳，暫無預覽。,照片已上传，暂无预览。
+照片已上傳,Photo uploaded,照片已上傳,照片已上传
+目前帳號無法上傳照片。,This account cannot upload photos.,目前帳號無法上傳照片。,目前账号无法上传照片。
+相簿空間已用完。,No album storage left.,相簿空間已用完。,相册空间已用完。
+已使用 {},{} used,已使用 {},已使用 {}
+剩餘 {},{} remaining,剩餘 {},剩余 {}
+單張照片上限 {},Up to {} per photo,單張照片上限 {},单张照片上限 {}
+允許格式 {},Allowed formats {},允許格式 {},允许格式 {}
+上傳方式,Upload to,上傳方式,上传方式
+新增公開相簿,New public album,新增公開相簿,添加公开相册
+現有相簿,Existing album,現有相簿,现有相册
+公開相簿名稱,Public album name,公開相簿名稱,公开相册名称
+此方式會建立公開相簿，若已有同名相簿將沿用原本的可見範圍。私人照片請先建立私人相簿。,This creates a public album. An existing album with the same name retains its visibility. Create a private album first for private photos.,此方式會建立公開相簿，若已有同名相簿將沿用原本的可見範圍。私人照片請先建立私人相簿。,此方式会创建公开相册，若已有同名相册将沿用原本的可见范围。私人照片请先创建私人相册。
+目標相簿,Destination album,目標相簿,目标相册
+請選擇,Choose,請選擇,请选择
+相簿不可用,Album unavailable,相簿不可用,相册不可用
+可見範圍為「{}」,Visibility is set to “{}”,可見範圍為「{}」,可见范围为「{}」
+預設相簿不適合存放私人照片。,Avoid using the default album for private photos.,預設相簿不適合存放私人照片。,默认相册不适合存放私人照片。
+照片標題（選填）,Photo title (optional),照片標題（選填）,照片标题（选填）
+選擇照片,Select photo,選擇照片,选择照片
+重新選擇照片,Choose another photo,重新選擇照片,重新选择照片
+寫日誌,Write blog post,寫日誌,写日志
+編輯日誌,Edit blog post,編輯日誌,编辑日志
+密碼限 1 至 10 字，首尾不能有空格，也不能只填 0。,Use a password of 1–10 characters with no leading or trailing spaces. A single 0 is not allowed.,密碼限 1 至 10 字，首尾不能有空格，也不能只填 0。,密码限 1 至 10 字，首尾不能有空格，也不能只填 0。
+請填寫日誌內容。,Enter the blog post content.,請填寫日誌內容。,请填写日志内容。
+標題最多 {} 字。,Use up to {} characters for the title.,標題最多 {} 字。,标题最多 {} 字。
+請輸入有效的熱度。,Enter a valid popularity score.,請輸入有效的熱度。,请输入有效的热度。
+日誌已送出，等待審核。,Blog post submitted for review.,日誌已送出，等待審核。,日志已送出，等待审核。
+已送出，請在日誌清單確認。,Submitted. Check your blog list.,已送出，請在日誌清單確認。,已送出，请在日志列表确认。
+日誌已儲存,Blog post saved,日誌已儲存,日志已保存
+此日誌需要網站驗證，請到網頁完成。返回時會保留本頁草稿。,This post requires verification on the website. Your draft will remain here when you return.,此日誌需要網站驗證，請到網頁完成。返回時會保留本頁草稿。,此日志需要网站验证，请到网页完成。返回时会保留本页草稿。
+開啟網站編輯器,Open web editor,開啟網站編輯器,打开网站编辑器
+日誌原文,Blog post source,日誌原文,日志原文
+標籤，以逗號分隔，最多 5 個,"Up to 5 tags, separated by commas",標籤，以逗號分隔，最多 5 個,标签，以逗号分隔，最多 5 个
+分類與顯示,Categories and display,分類與顯示,分类与显示
+個人分類,Personal category,個人分類,个人分类
+開放,Open,開放,开放
+內文格式,Post format,內文格式,正文格式
+純文字,Plain text,純文字,纯文本
+HTML,HTML,HTML,HTML
+沿用預設,Use default,沿用預設,沿用默认
+發佈動態,Publish to feed,發佈動態,发布动态
+發佈,Publish,發佈,发布
+不發佈,Do not publish,不發佈,不发布
+熱度（選填）,Popularity (optional),熱度（選填）,热度（选填）
+儲存變更,Save changes,儲存變更,保存变更
+發表日誌,Publish blog post,發表日誌,发表日志
+儲存中…,Saving…,儲存中…,保存中…
+沒有找到日誌,No blog posts found,沒有找到日誌,没有找到日志
+全部日誌,All blog posts,全部日誌,全部日志
+新增分類,New category,新增分類,添加分类
+刪除分類,Delete category,刪除分類,删除分类
+已將 {} 篇日誌移回未分類,Moved {} posts back to Uncategorized,已將 {} 篇日誌移回未分類,已将 {} 篇日志移回未分类
+已儲存分類「{}」,Category “{}” saved,已儲存分類「{}」,已保存分类「{}」
+刪除「{}」後，分類內的日誌會保留並移回未分類。,Deleting “{}” moves its posts back to Uncategorized and keeps them available.,刪除「{}」後，分類內的日誌會保留並移回未分類。,删除「{}」后，分类内的日志会保留并移回未分类。
+分類名稱（最多 40 字）,Category name (up to 40 characters),分類名稱（最多 40 字）,分类名称（最多 40 字）
+日誌留言,Blog comment,日誌留言,日志留言
+照片留言,Photo comment,照片留言,照片留言
+分享留言,Comment on a share,分享留言,分享留言
+日誌 #{},Blog post #{},日誌 #{},日志 #{}
+照片 #{},Photo #{},照片 #{},照片 #{}
+會員 #{} 的留言板,Member #{}’s message board,會員 #{} 的留言板,会员 #{} 的留言板
+分享 #{},Share #{},分享 #{},分享 #{}
+回覆留言 #{},Reply to comment #{},回覆留言 #{},回复留言 #{}
+留言內容,Comment,留言內容,留言内容
+送出留言,Send comment,送出留言,送出留言
+送出中…,Sending…,送出中…,送出中…
+留言已送出,Comment sent,留言已送出,留言已送出
+刪除日誌,Delete blog post,刪除日誌,删除日志
+已刪除日誌,Blog post deleted,已刪除日誌,已删除日志
+將永久刪除「{}」及其留言，無法復原。,Permanently delete “{}” and its comments? You cannot undo this.,將永久刪除「{}」及其留言，無法復原。,将永久删除「{}」及其留言，无法复原。
+此日誌需要密碼才能閱讀。,Enter a password to read this blog post.,此日誌需要密碼才能閱讀。,此日志需要密码才能阅读。
+日誌密碼,Blog password,日誌密碼,日志密码
+驗證中…,Verifying…,驗證中…,验证中…
+取得留言原文,Get original comment,取得留言原文,取得留言原文
+編輯留言,Edit comment,編輯留言,编辑留言
+刪除留言,Delete comment,刪除留言,删除留言
+回覆 {} 的留言,Reply to {}’s comment,回覆 {} 的留言,回复 {} 的留言
+送出,Send,送出,送出
+已刪除留言,Comment deleted,已刪除留言,已删除留言
+確認永久刪除 {} 的這則留言？,Permanently delete this comment by {}?,確認永久刪除 {} 的這則留言？,确认永久删除 {} 的这则留言？
+留言原文,Original comment,留言原文,留言原文
+請檢查輸入的內容與格式。,Check the content and format of your input.,請檢查輸入的內容與格式。,请检查输入的内容与格式。
+載入中…,Loading…,載入中…,加载中…
+所有人,Everyone,所有人,所有人
+好友,Friends,好友,好友
+指定讀者,Selected readers,指定讀者,指定读者
+僅自己,Only me,僅自己,仅自己
+需要密碼,Password required,需要密碼,需要密码
+未提供可見範圍,Visibility unknown,未提供可見範圍,未提供可见范围
+可見範圍,Visibility,可見範圍,可见范围
+保持原設定（{}）,Keep current setting ({}),保持原設定（{}）,保持原设置（{}）
+讀者帳號，以空格或逗號分隔,Usernames separated by spaces or commas,讀者帳號，以空格或逗號分隔,读者账号，以空格或逗号分隔
+送出後會取代原有的讀者名單。,Submitting will replace the current reader list.,送出後會取代原有的讀者名單。,送出后会取代原有的读者名单。
+新密碼（1 至 10 字）,New password (1–10 characters),新密碼（1 至 10 字）,新密码（1 至 10 字）
+此好友申請已無法接受，請重新整理清單。,This friend request can no longer be accepted. Refresh the list.,此好友申請已無法接受，請重新整理清單。,此好友申请已无法接受，请刷新列表。
+檔案超過頭像大小限制。,The file exceeds the avatar size limit.,檔案超過頭像大小限制。,文件超过头像大小限制。
+圖片超過頭像像素限制。,The image exceeds the avatar pixel limit.,圖片超過頭像像素限制。,图片超过头像像素限制。
+已移除頭像,Avatar removed,已移除頭像,已移除头像
+已更換頭像,Avatar updated,已更換頭像,已更换头像
+無法確認結果，請檢查重新載入的頭像。,Could not confirm the result. Check the reloaded avatar.,無法確認結果，請檢查重新載入的頭像。,无法确认结果，请检查重新加载的头像。
+確認移除,Confirm removal,確認移除,确认移除
+上傳頭像,Upload avatar,上傳頭像,上传头像
+將移除目前的大、中、小頭像，確定繼續？,"Remove the current small, medium and large avatars?",將移除目前的大、中、小頭像，確定繼續？,将移除目前的大、中、小头像，确定继续？
+上限 {} bytes，{} 像素,Up to {} bytes and {} pixels,上限 {} bytes，{} 像素,上限 {} bytes，{} 像素
+選擇圖片,Choose image,選擇圖片,选择图片
+移除頭像,Remove avatar,移除頭像,移除头像
+整張圖片,Entire image,整張圖片,整张图片
+裁切,Crop,裁切,裁切
+由原圖左上角起算，單位為像素。,Enter pixel coordinates from the original image’s top left corner.,由原圖左上角起算，單位為像素。,由原图左上角起算，单位为像素。
+寬度,Width,寬度,宽度
+高度,Height,高度,高度
+請輸入有效的裁切範圍。,Enter a valid crop area.,請輸入有效的裁切範圍。,请输入有效的裁切范围。
+解除封鎖,Unblock,解除封鎖,解除封锁
+拒絕,Decline,拒絕,拒绝
+拒絕好友申請,Decline friend request,拒絕好友申請,拒绝好友申请
+已拒絕好友申請,Friend request declined,已拒絕好友申請,已拒绝好友申请
+拒絕 {} 的好友申請？,Decline the friend request from {}?,拒絕 {} 的好友申請？,拒绝 {} 的好友申请？
+變更好友分組,Change friend group,變更好友分組,变更好友分组
+修改好友備註,Edit friend note,修改好友備註,修改好友备注
+解除好友,Unfriend,解除好友,解除好友
+將同時解除雙方的好友關係，確定繼續？,This removes each of you from the other’s friend list. Continue?,將同時解除雙方的好友關係，確定繼續？,将同时解除双方的好友关系，确定继续？
+解除封鎖後不會自動恢復好友關係。,Unblocking does not restore the friendship automatically.,解除封鎖後不會自動恢復好友關係。,解除封锁后不会自动恢复好友关系。
+好友備註,Friend note,好友備註,好友备注
+清除備註,Clear note,清除備註,清除备注
+封鎖,Block,封鎖,封锁
+已加入黑名單,User blocked,已加入黑名單,已加入黑名单
+確定封鎖 {}？若你們已是好友，將同時解除雙方的好友關係。,"Block {}? If you are friends, each of you will also be removed from the other’s friend list.",確定封鎖 {}？若你們已是好友，將同時解除雙方的好友關係。,确定封锁 {}？若你们已是好友，将同时解除双方的好友关系。
+請檢查必填欄位、日期及文字格式。,"Check required fields, dates and text formatting.",請檢查必填欄位、日期及文字格式。,请检查必填字段、日期及文本格式。
+已更新個人資料,Profile updated,已更新個人資料,已更新个人资料
+已更新 {} 項，另有 {} 項待審核,"{} fields updated, {} pending review",已更新 {} 項，另有 {} 項待審核,已更新 {} 项，另有 {} 项待审核
+請先儲存變更，再切換分組。,Save changes before switching sections.,請先儲存變更，再切換分組。,请先保存变更，再切换分组。
+簽名長度限制 {},Signature length limit {},簽名長度限制 {},签名长度限制 {}
+公開,Public,公開,公开
+僅好友,Friends only,僅好友,仅好友
+未設定,Not set,未設定,未设置
+男,Male,男,男
+女,Female,女,女
+保密,Private,保密,保密
+唯讀,Read only,唯讀,唯读
+不公開顯示,Hidden from public view,不公開顯示,不公开显示
+修改待審中，目前顯示已發表的內容,Changes pending review. Showing published content.,修改待審中，目前顯示已發表的內容,修改待审中，目前显示已发表的内容
+修改後需審核,Changes require review,修改後需審核,修改后需审核
+年,Year,年,年
+月,Month,月,月
+留空可清除對應的年月日。,Leave blank to clear the corresponding date fields.,留空可清除對應的年月日。,留空可清除对应的年月日。
+此頁含密碼保護內容，無法離線儲存。,Password-protected content on this page prevents offline storage.,此頁含密碼保護內容，無法離線儲存。,此页含密码保护内容，无法离线保存。
+伺服器不支援分段下載，或附件內容已變更。請重新載入樓層。,Partial downloads are unavailable or the attachment changed. Reload the post.,伺服器不支援分段下載，或附件內容已變更。請重新載入樓層。,服务器不支持分段下载，或附件内容已变更。请重新加载楼层。
+附件內容已變更，請重新載入樓層。,The attachment changed. Reload the post.,附件內容已變更，請重新載入樓層。,附件内容已变更，请重新加载楼层。
+附件狀態已變更，請重新選擇附件,Attachments changed. Select them again.,附件狀態已變更，請重新選擇附件,附件状态已变更，请重新选择附件
+目前無法匿名發表，請確認是否以帳號發表,Anonymous posting is no longer available. Confirm whether to post with your account.,目前無法匿名發表，請確認是否以帳號發表,目前无法匿名发表，请确认是否以账号发表
+取消失效的附件變更,Discard invalid attachment changes,取消失效的附件變更,取消失效的附件变更
+改用帳號發表,Post with my account,改用帳號發表,改用账号发表
+核對最新原文,Check the latest original,核對最新原文,核对最新原文
+目前編輯內容,Your current draft,目前編輯內容,目前编辑内容
+最新原文,Latest original,最新原文,最新原文
+部分發表設定已無法使用，請確認閱讀權限和售價,Some publishing settings are no longer available. Check the reading permission and price.,部分發表設定已無法使用，請確認閱讀權限和售價,部分发表设置已无法使用，请确认阅读权限和售价
+清除已失效的發表設定,Clear unavailable publishing settings,清除已失效的發表設定,清除已失效的发表设置
+標籤最多 5 個。,You can add up to 5 tags.,標籤最多 5 個。,标签最多 5 个。
+目前無法選擇日誌的可見範圍，請到網站發表。,Visibility options are unavailable. Publish this blog post on the website.,目前無法選擇日誌的可見範圍，請到網站發表。,目前无法选择日志的可见范围，请到网站发表。
+另存圖片,Save image as,另存圖片,另存图片
+變更太多，請分批加入。,Too many changes. Add fewer items at a time.,變更太多，請分批加入。,变更太多，请分批加入。
+尚未到可重建書架的時間。,You can’t rebuild the shelf yet.,尚未到可重建書架的時間。,尚未到可重建书架的时间。
+上次的變更尚未確認，請重試原操作或重新載入後捨棄。,The last change is unconfirmed. Retry the original request or reload before discarding it.,上次的變更尚未確認，請重試原操作或重新載入後捨棄。,上次的变更尚未确认，请重试原操作或重新加载后舍弃。
+無法儲存書架操作紀錄，請檢查可用空間。,Couldn’t save the shelf operation. Check the available storage.,無法儲存書架操作紀錄，請檢查可用空間。,无法保存书架操作纪录，请检查可用空间。
+雲端書架,Cloud shelf,雲端書架,云端书架
+本站目前未提供雲端書架。,The cloud shelf is unavailable on this site.,本站目前未提供雲端書架。,本站目前未提供云端书架。
+書架已在其他裝置變更，請重新整理後再操作。,The shelf changed on another device. Refresh before making changes.,書架已在其他裝置變更，請重新整理後再操作。,书架已在其他设备变更，请刷新后再操作。
+已達書架限制，請減少項目或縮短名稱。,Shelf limit reached. Select fewer items or use shorter names.,已達書架限制，請減少項目或縮短名稱。,已达书架限制，请减少项目或缩短名称。
+書架已更新,Shelf updated,書架已更新,书架已更新
+只管理這個帳號的雲端書架。加入或移除主題也會更新網站收藏，本機書架保持不變。,This shelf belongs to your account. Adding or removing threads also updates your website favorites. Your local library is unchanged.,只管理這個帳號的雲端書架。加入或移除主題也會更新網站收藏，本機書架保持不變。,只管理这个账号的云端书架。加入或移除主题也会更新网站收藏，本机书架保持不变。
+重試原操作,Retry original request,重試原操作,重试原操作
+捨棄待送紀錄,Discard pending request,捨棄待送紀錄,舍弃待送纪录
+從本機加入,Add from library,從本機加入,从本机加入
+更新卡片,Refresh cards,更新卡片,更新卡片
+已更新 {} 張卡片,Cards updated ({}),已更新 {} 張卡片,已更新 {} 张卡片
+重建書架,Rebuild shelf,重建書架,重建书架
+有一筆變更尚未確認。重試會沿用原始內容。,One change is unconfirmed. Retrying sends the same request.,有一筆變更尚未確認。重試會沿用原始內容。,有一笔变更尚未确认。重试会沿用原始内容。
+新增合集,New collection,新增合集,添加合集
+前移,Move earlier,前移,前移
+後移,Move later,後移,后移
+從雲端書架移除「{}」？,Remove “{}” from your cloud shelf?,從雲端書架移除「{}」？,从云端书架移除「{}」？
+若是主題的最後一筆收藏，網站收藏也會移除。,Removing the last copy of a thread also removes it from website favorites.,若是主題的最後一筆收藏，網站收藏也會移除。,若是主题的最后一笔收藏，网站收藏也会移除。
+刪除「{}」？,Delete “{}”?,刪除「{}」？,删除「{}」？
+分類和其中的合集會刪除，書籍會移至預設分類。,This deletes the category and its collections. Books move to the default category.,分類和其中的合集會刪除，書籍會移至預設分類。,分类和其中的合集会删除，书籍会移至缺省分类。
+只存在此合集的書籍會從雲端書架移除，並可能取消網站收藏。,Books that only appear in this collection will be removed from the cloud shelf and may also leave website favorites.,只存在此合集的書籍會從雲端書架移除，並可能取消網站收藏。,只存在此合集的书籍会从云端书架移除，并可能取消网站收藏。
+從網站收藏重建書架？,Rebuild from website favorites?,從網站收藏重建書架？,从网站收藏重建书架？
+所有雲端分類、合集、搜尋和閱讀方式都會清除，只重新匯入網站收藏的主題。每天限一次。,"All cloud categories, collections, searches and reading modes will be cleared. Only favorited website threads will be imported. You can do this once a day.",所有雲端分類、合集、搜尋和閱讀方式都會清除，只重新匯入網站收藏的主題。每天限一次。,所有云端分类、合集、搜索和阅读方式都会清除，只重新导入网站收藏的主题。每天限一次。
+已重新匯入 {} 個主題,Threads reimported ({}),已重新匯入 {} 個主題,已重新导入 {} 个主题
+捨棄待送紀錄？,Discard the pending request?,捨棄待送紀錄？,舍弃待送纪录？
+已在網站完成的變更不會撤銷。尚未送達的變更將遺失。,Changes already saved on the site will remain. Any unsent changes will be lost.,已在網站完成的變更不會撤銷。尚未送達的變更將遺失。,已在网站完成的变更不会撤销。尚未送达的变更将遗失。
+已捨棄待送紀錄,Pending request discarded,已捨棄待送紀錄,已舍弃待送纪录
+編輯書架項目,Edit shelf item,編輯書架項目,编辑书架项目
+版面編號（選填）,Forum ID (optional),版面編號（選填）,版面编号（选填）
+封面網址（選填）,Cover URL (optional),封面網址（選填）,封面网址（选填）
+更新卡片時保留封面,Keep this cover when refreshing,更新卡片時保留封面,更新卡片时保留封面
+選擇分類或合集（1 至 64 個）,Choose 1 to 64 categories or collections,選擇分類或合集（1 至 64 個）,选择分类或合集（1 至 64 个）
+編輯「{}」,Edit “{}”,編輯「{}」,编辑「{}」
+玫瑰,Rose,玫瑰,玫瑰
+藍色,Blue,藍色,蓝色
+綠色,Green,綠色,绿色
+金色,Gold,金色,金色
+分類名稱最多 {} 個字,Category names can have up to {} characters,分類名稱最多 {} 個字,分类名称最多 {} 个字
+加入 {} 項,Add selected ({}),加入 {} 項,加入 {} 项
+加入「{}」。主題也會加入網站收藏，不會上傳本機封面。,Add to “{}”. Threads will also be added to website favorites. Local cover images will stay on this device.,加入「{}」。主題也會加入網站收藏，不會上傳本機封面。,加入「{}」。主题也会加入网站收藏，不会上传本机封面。
+沒有可加入的本機收藏。,No eligible local favorites.,沒有可加入的本機收藏。,没有可加入的本机收藏。
+主題帖,Threads,主題帖,主题帖
+漫畫,Manga,漫畫,漫画
+搜尋訂閱,Saved searches,搜尋訂閱,搜索订阅
+版塊,Forums,版塊,版块
+套用,Apply,套用,套用
+系統消息,System message,系統消息,系统消息
+標籤,Tags,標籤,标签
+下載,Download,下載,下载
+管理,Manage,管理,管理
+將書籍移至預設分類,Move books to the default category,將書籍移至預設分類,将书籍移至默认分类
+分類和其中的合集會刪除。沒有其他分類或合集的書籍也會移除，並可能取消網站收藏。,This deletes the category and its collections. Books stored only here will be removed and may disappear from website favorites too.,分類和其中的合集會刪除。沒有其他分類或合集的書籍也會移除，並可能取消網站收藏。,分类和其中的合集会删除。没有其他分类或合集的书籍也会移除，并可能取消网站收藏。
+棕色,Brown,棕色,棕色
+近 24 小時,Past 24 hours,近 24 小時,近 24 小时
+連載中,Ongoing,連載中,连载中
+已完結,Completed,已完結,已完结
