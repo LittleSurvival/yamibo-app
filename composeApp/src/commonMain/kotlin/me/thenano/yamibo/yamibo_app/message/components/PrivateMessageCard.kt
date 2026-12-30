@@ -1,6 +1,7 @@
 ﻿package me.thenano.yamibo.yamibo_app.message.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,11 +25,20 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.userspace.components.SmallBadge
 
 @Composable
-internal fun PrivateMessageCard(item: Conversation, onUserClick: (() -> Unit)?, onAction: (() -> Unit)?) {
+internal fun PrivateMessageCard(
+    item: Conversation,
+    onUserClick: (() -> Unit)?,
+    onAction: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
     val colors = YamiboTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(enabled = onAction != null) { onAction?.invoke() }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            enabled = onAction != null,
+            onClick = { onAction?.invoke() },
+            onLongClickLabel = i18n("刪除整段對話"),
+            onLongClick = onDelete,
+        ).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(if (onUserClick != null) Modifier.clickable(onClick = onUserClick) else Modifier) {
