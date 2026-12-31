@@ -33,7 +33,11 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.userspace.profileChanges
 
 @Composable
-internal fun ProfileEditorDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
+internal fun ProfileEditorDialog(
+    initialSection: ProfileSection?,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
     val repository = LocalUserSpaceRepository.current
     val auth = LocalAuthRepository.current
     val errors = LocalForumErrorMessageResolver.current
@@ -41,7 +45,7 @@ internal fun ProfileEditorDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
     val colors = YamiboTheme.colors
     val scope = rememberCoroutineScope()
     var groups by remember { mutableStateOf(emptyList<ProfileEditorGroup>()) }
-    var section by remember { mutableStateOf<ProfileSection?>(null) }
+    var section by remember { mutableStateOf(initialSection) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var form by remember(section, retry) { mutableStateOf<ProfileFormResponse?>(null) }
@@ -55,7 +59,7 @@ internal fun ProfileEditorDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
     LaunchedEffect(section, retry) {
         when (val result = repository.fetchProfileForm(section)) {
             is YamiboResult.Success -> {
-                if (section == null) groups = result.value.groups
+                if (section == null || groups.isEmpty()) groups = result.value.groups
                 form = result.value
             }
             else -> error = i18n(errors.resolve(result))

@@ -46,29 +46,31 @@ import me.thenano.yamibo.yamibo_app.message.IMessageCenterScreen
 import me.thenano.yamibo.yamibo_app.message.IPrivateMessageScreen
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarget
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.SpaceTab
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogReaderScreen
-import me.thenano.yamibo.yamibo_app.userspace.components.AddFriendDialog
+import me.thenano.yamibo.yamibo_app.userspace.components.UserSpaceDialog
 import me.thenano.yamibo.yamibo_app.webview.action.IActionWebView
 
-enum class UserSpaceSubPage(val selfTitle: String, val otherTitle: String = selfTitle) {
-    Profile(i18n("我的資料"), i18n("Ta的資料")),
-    Threads(i18n("我的主題"), i18n("Ta的主題")),
-    Replies(i18n("我的回覆"), i18n("Ta的回覆")),
-    MyBlogs(i18n("我的日志"), i18n("Ta的日志")),
-    FriendBlogs(i18n("好友的日志")),
-    ViewAllBlogs(i18n("隨便看看")),
-    Friends(i18n("我的好友")),
-    FriendRequests(i18n("好友申請")),
-    Blacklist(i18n("黑名單")),
-    Online(i18n("在線成員")),
-    Visitors(i18n("我的訪客")),
-    Traces(i18n("我的足跡"));
+typealias UserSpaceSubPage = SpaceTab
 
-    fun title(isSelf: Boolean): String = if (isSelf) selfTitle else otherTitle
+private fun UserSpaceSubPage.title(isSelf: Boolean) = when (this) {
+    UserSpaceSubPage.Profile -> if (isSelf) i18n("我的資料") else i18n("Ta的資料")
+    UserSpaceSubPage.Threads -> if (isSelf) i18n("我的主題") else i18n("Ta的主題")
+    UserSpaceSubPage.Replies -> if (isSelf) i18n("我的回覆") else i18n("Ta的回覆")
+    UserSpaceSubPage.MyBlogs -> if (isSelf) i18n("我的日志") else i18n("Ta的日志")
+    UserSpaceSubPage.FriendBlogs -> i18n("好友的日志")
+    UserSpaceSubPage.ViewAllBlogs -> i18n("隨便看看")
+    UserSpaceSubPage.Friends -> i18n("我的好友")
+    UserSpaceSubPage.FriendRequests -> i18n("好友申請")
+    UserSpaceSubPage.Blacklist -> i18n("黑名單")
+    UserSpaceSubPage.Online -> i18n("在線成員")
+    UserSpaceSubPage.Visitors -> i18n("我的訪客")
+    UserSpaceSubPage.Traces -> i18n("我的足跡")
 }
 
 enum class UserSpaceSection {
@@ -105,10 +107,17 @@ fun UserSpaceScreen(
     group: UserSpaceSection = UserSpaceSection.Space,
     initialTab: UserSpaceSubPage = UserSpaceSubPage.Profile,
     mainTabTopBar: Boolean = false,
+    initialPage: Int = 1,
+    initialBlogOrder: BlogOrder = BlogOrder.Latest,
+    initialDialog: InAppLinkTarget.SpaceDialog? = null,
 ) {
     val accountRevision by UserStore.accountRevisions.collectAsState()
-    key(accountRevision, userId, group, initialTab) {
-        UserSpaceContent(userId, titleHint, group, initialTab, mainTabTopBar)
+    val openingAccount = remember { accountRevision }
+    key(accountRevision, userId, group, initialTab, initialPage, initialBlogOrder, initialDialog) {
+        UserSpaceContent(
+            userId, titleHint, group, initialTab, mainTabTopBar, initialPage, initialBlogOrder,
+            initialDialog.takeIf { accountRevision == openingAccount },
+        )
     }
 }
 
@@ -119,6 +128,9 @@ private fun UserSpaceContent(
     group: UserSpaceSection,
     initialTab: UserSpaceSubPage,
     mainTabTopBar: Boolean,
+    initialPage: Int,
+    initialBlogOrder: BlogOrder,
+    initialDialog: InAppLinkTarget.SpaceDialog?,
 ) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
@@ -134,12 +146,12 @@ private fun UserSpaceContent(
     var selectedTab by remember(userId, group, initialTab) {
         mutableStateOf(if (initialTab in tabs) initialTab else tabs.first())
     }
-    var currentPage by remember { mutableIntStateOf(1) }
+    var currentPage by remember { mutableIntStateOf(initialPage) }
     var state by remember { mutableStateOf<UserSpaceState>(UserSpaceState.Loading) }
     var profile by remember { mutableStateOf(repository.getCachedProfile(userId)) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var viewAllBlogFilter by remember(userId, group) { mutableStateOf(BlogOrder.Latest) }
-    var addFriendProfile by remember { mutableStateOf<ProfilePage?>(null) }
+    var viewAllBlogFilter by remember { mutableStateOf(initialBlogOrder) }
+    var dialog by remember { mutableStateOf(initialDialog) }
 
     suspend fun loadTab(tab: UserSpaceSubPage, page: Int, preferCache: Boolean = true) {
         val filter = viewAllBlogFilter
@@ -175,10 +187,16 @@ private fun UserSpaceContent(
         }
     }
 
-    LaunchedEffect(userId, group, selectedTab, viewAllBlogFilter) {
-        currentPage = 1
+    fun reload() {
+        val tab = selectedTab
+        val page = currentPage
         state = UserSpaceState.Loading
-        loadTab(selectedTab, 1)
+        scope.launch { loadTab(tab, page, preferCache = false) }
+    }
+
+    LaunchedEffect(userId, group, selectedTab, viewAllBlogFilter) {
+        state = UserSpaceState.Loading
+        loadTab(selectedTab, currentPage, preferCache = dialog == null)
     }
 
     Scaffold(
@@ -216,13 +234,24 @@ private fun UserSpaceContent(
                     tabs = tabs,
                     selectedTab = selectedTab,
                     isSelf = isSelf,
-                    onSelect = { selectedTab = it }
+                    onSelect = {
+                        if (selectedTab != it) {
+                            dialog = null
+                            currentPage = 1
+                            selectedTab = it
+                        }
+                    }
                 )
             }
             if (selectedTab == UserSpaceSubPage.ViewAllBlogs) {
                 UserSpaceViewAllBlogFilterRow(
                     selected = viewAllBlogFilter,
-                    onSelect = { viewAllBlogFilter = it },
+                    onSelect = {
+                        if (viewAllBlogFilter != it) {
+                            currentPage = 1
+                            viewAllBlogFilter = it
+                        }
+                    },
                 )
             }
 
@@ -269,13 +298,8 @@ private fun UserSpaceContent(
                                 onOpenMessageCenter = { tab ->
                                     navigator.navigate(IMessageCenterScreen(initialTab = tab))
                                 },
-                                onAddFriend = { addFriendProfile = it },
-                                onChanged = {
-                                    val tab = selectedTab
-                                    val page = currentPage
-                                    state = UserSpaceState.Loading
-                                    scope.launch { loadTab(tab, page, preferCache = false) }
-                                },
+                                onOpenDialog = { dialog = it },
+                                onChanged = ::reload,
                                 onPageChange = { page ->
                                     state = UserSpaceState.Loading
                                     scope.launch { loadTab(selectedTab, page) }
@@ -313,19 +337,14 @@ private fun UserSpaceContent(
         }
     }
 
-    addFriendProfile?.let { target ->
-        AddFriendDialog(
-            user = target.user,
-            onDismiss = { addFriendProfile = null },
-            onAdded = {
-                addFriendProfile = null
-                scope.launch {
-                    val refreshed = repository.fetchProfile(target.user.uid)
-                    if (refreshed is YamiboResult.Success && selectedTab == UserSpaceSubPage.Profile) {
-                        profile = refreshed.value
-                        state = UserSpaceState.Success(UserSpaceScreenContent.Profile(refreshed.value))
-                    }
-                }
+    val content = (state as? UserSpaceState.Success)?.content
+    if (content != null) dialog?.let { target ->
+        UserSpaceDialog(
+            target, content, isSelf,
+            onDismiss = { dialog = null },
+            onChanged = {
+                dialog = null
+                reload()
             },
         )
     }
@@ -526,8 +545,12 @@ private fun topBarTitle(
     val name = profile?.user?.name ?: titleHint ?: i18n("用戶")
     return when (group) {
         UserSpaceSection.Space -> if (isSelf) i18n("我的資料") else i18n("{}的資料", name)
-        UserSpaceSection.Threads -> if (isSelf) i18n("我的主題") else i18n("{} - Ta的主題", name)
-        UserSpaceSection.Blogs -> if (isSelf) i18n("我的日志") else i18n("{} - Ta的日志", name)
+        UserSpaceSection.Threads -> when {
+            isSelf -> tab.title(true)
+            tab == UserSpaceSubPage.Replies -> i18n("{} - Ta的回覆", name)
+            else -> i18n("{} - Ta的主題", name)
+        }
+        UserSpaceSection.Blogs -> if (isSelf) tab.title(true) else i18n("{} - Ta的日志", name)
         UserSpaceSection.Friends -> tab.title(isSelf)
     }
 }

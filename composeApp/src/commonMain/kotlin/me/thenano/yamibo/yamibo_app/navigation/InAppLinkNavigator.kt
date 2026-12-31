@@ -43,6 +43,7 @@ import me.thenano.yamibo.yamibo_app.thread.reader.ICommentReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IImageReaderScreen
 import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
+import me.thenano.yamibo.yamibo_app.userspace.userSpaceDestination
 import me.thenano.yamibo.yamibo_app.userspace.album.IAlbumScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogEditorScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
@@ -289,6 +290,8 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
         )
 
         is InAppLinkTarget.UserSpaceTarget -> open(IUserSpaceScreen(target.userId, target.titleHint))
+        is InAppLinkTarget.SpaceList -> open(target.userSpaceDestination())
+        is InAppLinkTarget.SpaceDialog -> open(target.userSpaceDestination())
         is InAppLinkTarget.BlogReaderTarget -> open(IBlogReaderScreen(target.blogId, target.userId, target.titleHint))
         is InAppLinkTarget.TagDetailTarget -> open(ITagDetailScreen(target.tagId, target.title, target.page))
         is InAppLinkTarget.Tags -> open(ITagBrowseScreen(target.id, target.name, target.type, target.page))
@@ -297,7 +300,15 @@ private fun ComposableNavigator.navigateInAppLinkTarget(
         )
         is InAppLinkTarget.WebsiteFavorites -> open(IWebsiteFavoritesScreen(target.type))
         is InAppLinkTarget.PrivateMessage -> open(
-            if (target.uid == null) IMessageCenterScreen() else IPrivateMessageScreen(target.uid)
+            if (target.uid == null) IMessageCenterScreen(initialPage = target.page ?: 1)
+            else IPrivateMessageScreen(target.uid, initialPage = target.page)
+        )
+        InAppLinkTarget.ComposeMessage -> open(IMessageCenterScreen(composeOnOpen = true))
+        is InAppLinkTarget.GroupMessage -> open(
+            IPrivateMessageScreen(toUser = null, plid = target.plid, initialPage = target.page)
+        )
+        is InAppLinkTarget.Announcements -> open(
+            IMessageCenterScreen(MessageCenterTab.Announcements, initialPage = target.page, announcementId = target.id)
         )
         InAppLinkTarget.Notices -> open(IMessageCenterScreen(MessageCenterTab.Notices))
         is InAppLinkTarget.BlogEditor -> open(IBlogEditorScreen(target.id))

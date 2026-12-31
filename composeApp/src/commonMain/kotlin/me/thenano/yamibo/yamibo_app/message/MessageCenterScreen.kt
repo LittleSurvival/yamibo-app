@@ -24,6 +24,7 @@ import io.github.littlesurvival.dto.page.Conversation
 import io.github.littlesurvival.dto.page.PrivateMessageListPage
 import io.github.littlesurvival.dto.page.UserSpaceNoticePage
 import io.github.littlesurvival.dto.payload.DeleteConversationPayload
+import io.github.littlesurvival.dto.value.AnnouncementId
 import io.github.littlesurvival.dto.value.UserId
 import kotlinx.coroutines.launch
 import me.thenano.yamibo.yamibo_app.LocalAuthRepository
@@ -41,6 +42,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.user.UserAvatar
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.components.AnnouncementCard
+import me.thenano.yamibo.yamibo_app.message.components.AnnouncementDialog
 import me.thenano.yamibo.yamibo_app.message.components.MailboxDeleteDialog
 import me.thenano.yamibo.yamibo_app.message.components.NewPrivateMessageDialog
 import me.thenano.yamibo.yamibo_app.message.components.NoticeCard
@@ -51,10 +53,15 @@ import me.thenano.yamibo.yamibo_app.repository.UserSpaceRepository
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 import me.thenano.yamibo.yamibo_app.userspace.IUserSpaceScreen
 
-enum class MessageCenterTab(val title: String) {
-    PrivateMessages(i18n("我的消息")),
-    Notices(i18n("我的提醒")),
-    Announcements(i18n("信箱公告")),
+enum class MessageCenterTab {
+    PrivateMessages, Notices, Announcements;
+
+    val title: String
+        get() = when (this) {
+            PrivateMessages -> i18n("我的消息")
+            Notices -> i18n("我的提醒")
+            Announcements -> i18n("信箱公告")
+        }
 }
 
 private sealed interface MessageCenterState {
@@ -73,11 +80,20 @@ private sealed interface MessageCenterContent {
 fun MessageCenterScreen(
     initialTab: MessageCenterTab = MessageCenterTab.PrivateMessages,
     mainTabTopBar: Boolean = false,
+    initialPage: Int = 1,
+    composeOnOpen: Boolean = false,
+    announcementId: AnnouncementId? = null,
     onPrivateMessageUnreadChange: (Boolean) -> Unit = {},
 ) {
     val accountRevision by UserStore.accountRevisions.collectAsState()
-    key(accountRevision, initialTab) {
-        MessageCenterBody(initialTab, mainTabTopBar, onPrivateMessageUnreadChange)
+    val openingAccount = remember { accountRevision }
+    key(accountRevision, initialTab, initialPage, composeOnOpen, announcementId) {
+        MessageCenterBody(
+            initialTab, mainTabTopBar, initialPage,
+            composeOnOpen && accountRevision == openingAccount,
+            announcementId.takeIf { accountRevision == openingAccount },
+            onPrivateMessageUnreadChange,
+        )
     }
 }
 
@@ -85,6 +101,9 @@ fun MessageCenterScreen(
 private fun MessageCenterBody(
     initialTab: MessageCenterTab,
     mainTabTopBar: Boolean,
+    initialPage: Int,
+    composeOnOpen: Boolean,
+    announcementId: AnnouncementId?,
     onPrivateMessageUnreadChange: (Boolean) -> Unit,
 ) {
     val errorMessages = LocalForumErrorMessageResolver.current
@@ -96,13 +115,14 @@ private fun MessageCenterBody(
     val currentUser = authRepository.currentUser()?.user
 
     var selectedTab by remember { mutableStateOf(initialTab) }
-    var currentPage by remember { mutableIntStateOf(1) }
+    var currentPage by remember { mutableIntStateOf(initialPage) }
     var state by remember { mutableStateOf<MessageCenterState>(MessageCenterState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
     var unreadMessages by remember(currentUser?.uid) { mutableStateOf(false) }
     var unreadNotices by remember(currentUser?.uid) { mutableStateOf(false) }
     var unreadAnnouncements by remember { mutableStateOf(false) }
-    var composing by remember { mutableStateOf(false) }
+    var composing by remember { mutableStateOf(composeOnOpen) }
+    var announcement by remember { mutableStateOf(announcementId) }
     val canCompose = selectedTab == MessageCenterTab.PrivateMessages && currentUser != null
 
     suspend fun refreshUnreadTabs() {
@@ -144,10 +164,15 @@ private fun MessageCenterBody(
         }
     }
 
-    LaunchedEffect(selectedTab) {
-        currentPage = 1
+    LaunchedEffect(selectedTab, announcement) {
+        // Opening a delivery marks it read. Fetch the list afterwards, including when the detail is on another page.
+        if (announcement != null) return@LaunchedEffect
         launch { refreshUnreadTabs() }
-        loadTab(selectedTab, 1, preferCache = false)
+        loadTab(selectedTab, currentPage, preferCache = false)
+    }
+
+    announcement?.let { id ->
+        AnnouncementDialog(id, onDismiss = { announcement = null })
     }
 
     if (composing && currentUser != null) {

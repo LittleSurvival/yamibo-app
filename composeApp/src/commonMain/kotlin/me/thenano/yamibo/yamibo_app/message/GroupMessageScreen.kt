@@ -20,13 +20,13 @@ import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 
 /** Group conversations are read-only. Keep their history in the active screen only. */
 @Composable
-internal fun GroupMessageScreen(plid: ConversationId) {
+internal fun GroupMessageScreen(plid: ConversationId, initialPage: Int?) {
     val accountRevision by UserStore.accountRevisions.collectAsState()
     val repository = LocalUserSpaceRepository.current
     val errors = LocalForumErrorMessageResolver.current
     val navigator = LocalNavigator.current
     key(accountRevision, plid) {
-        var page by remember { mutableStateOf<Int?>(null) }
+        var page by remember { mutableStateOf(initialPage) }
         var reload by remember { mutableIntStateOf(0) }
         var history by remember(page, reload) { mutableStateOf<GroupMessagePage?>(null) }
         var error by remember(page, reload) { mutableStateOf<String?>(null) }
