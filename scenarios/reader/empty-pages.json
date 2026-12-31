@@ -1,0 +1,392 @@
+{
+  "home_page": {
+    "viewer": {
+      "uid": 0,
+      "username": "",
+      "groupid": 0,
+      "is_logged_in": false,
+      "is_admin": false
+    },
+    "platform": {
+      "discuz_version": "",
+      "family": ""
+    },
+    "site": {
+      "name": "",
+      "url": "",
+      "forum_url": ""
+    },
+    "category_count": 0,
+    "forum_count": 0,
+    "favorite_forum_count": 0,
+    "categories": [
+      {
+        "fid": 0,
+        "name": "",
+        "description": "",
+        "description_html": "",
+        "url": "",
+        "display_order": 0,
+        "columns": 0,
+        "moderators": [],
+        "forum_count": 0,
+        "forums": [
+          {
+            "fid": 0,
+            "name": "",
+            "url": "",
+            "parent_fid": 0,
+            "type": "",
+            "description": "",
+            "description_html": "",
+            "icon_url": "",
+            "icon_width": 0,
+            "name_color": "",
+            "redirect_url": "",
+            "is_link": false,
+            "display_order": 0,
+            "threads": 0,
+            "posts": 0,
+            "today_posts": 0,
+            "has_new_posts": false,
+            "is_favorite": false,
+            "is_private": false,
+            "permission": 0,
+            "can_view": false,
+            "moderators": [],
+            "last_post": {
+              "tid": 0,
+              "subject": "",
+              "author": "",
+              "timeCreate": {
+                "datetime": ""
+              },
+              "url": ""
+            }
+          }
+        ]
+      }
+    ],
+    "favorite_forums": [],
+    "stats": {
+      "threads": 0,
+      "posts": 0,
+      "today_posts": 0
+    },
+    "mobile_swiper": {
+      "available": false,
+      "visible": false,
+      "status": "",
+      "items": [],
+      "configured_bid": 0,
+      "bid": 0,
+      "resolved_by": "",
+      "block_name": "",
+      "block_class": "",
+      "script": "",
+      "shownum": 0,
+      "pic_width": 0,
+      "pic_height": 0,
+      "cache": {
+        "lifetime_seconds": 0,
+        "updated_at": 0,
+        "expires_at": 0,
+        "is_stale": false,
+        "was_refreshed": false
+      },
+      "item_count": 0
+    }
+  },
+  "forum_page": {
+    "viewer": {
+      "uid": 0,
+      "username": "",
+      "groupid": 0,
+      "is_logged_in": false,
+      "is_moderator": false,
+      "is_admin": false,
+      "read_access": 0
+    },
+    "platform": {
+      "discuz_version": "",
+      "family": ""
+    },
+    "forum": {
+      "fid": 0,
+      "parent_fid": 0,
+      "name": "",
+      "type": "",
+      "status": 0,
+      "url": "",
+      "description_html": "",
+      "description_text": "",
+      "rules_html": "",
+      "rules_text": "",
+      "rules_displayed_on_this_page": false,
+      "icon": "",
+      "banner": "",
+      "domain_url": "",
+      "moderators": [],
+      "is_group": false,
+      "is_subforum_only": false,
+      "list_style": "",
+      "is_password_protected": false,
+      "price": 0,
+      "paid_credits": 0,
+      "archive_enabled": false,
+      "favorite_count": 0,
+      "online_count": null,
+      "viewer_pending_thread_count": 0,
+      "stats": {
+        "threads": 0,
+        "posts": 0,
+        "today_posts": 0,
+        "yesterday_posts": 0,
+        "rank": 0,
+        "previous_rank": 0
+      },
+      "thread_types": [],
+      "thread_sorts": []
+    },
+    "threads": [
+      {
+        "tid": 0,
+        "fid": 0,
+        "subject": "",
+        "url": "",
+        "author": {
+          "uid": 0,
+          "username": "",
+          "avatar_url": "",
+          "profile_url": "",
+          "anonymous": false
+        },
+        "special": 0,
+        "replies": 0,
+        "views": 0,
+        "dateline": {
+          "datetime": "",
+          "timestamp": 0
+        },
+        "lastpost": {
+          "datetime": "",
+          "timestamp": 0
+        },
+        "lastposter": "",
+        "lastpost_url": "",
+        "readperm": 0,
+        "price": 0,
+        "attachment": 0,
+        "digest": 0,
+        "displayorder": 0,
+        "closed": false,
+        "folder": "",
+        "is_new": false,
+        "listing": null
+      }
+    ],
+    "pagination": {
+      "page": 0,
+      "requested_page": 0,
+      "page_size": 0,
+      "total": 0,
+      "total_pages": 0,
+      "accessible_pages": 0,
+      "page_cap": 0,
+      "is_page_capped": false,
+      "returned": 0,
+      "returned_sticky": 0,
+      "returned_normal": 0,
+      "has_more": false,
+      "page_was_reset": false,
+      "cross_forum_sticky_may_be_extra": false
+    },
+    "permissions": {
+      "can_view": false,
+      "can_post_thread": false,
+      "can_post_normal_thread": false,
+      "requires_special_thread": false,
+      "can_reply": false,
+      "can_post_attachment": false,
+      "can_moderate": false,
+      "can_fast_post": false,
+      "can_post_poll": false,
+      "can_post_trade": false,
+      "can_post_reward": false,
+      "can_post_activity": false,
+      "can_post_debate": false
+    },
+    "breadcrumbs": [],
+    "filters": {
+      "current": {
+        "filter": "",
+        "orderby": "",
+        "ascdesc": "",
+        "typeid": 0,
+        "sortid": 0,
+        "specialtype": "",
+        "rewardtype": "",
+        "dateline": 0,
+        "digest": false,
+        "sortall": false,
+        "time": "",
+        "archiveid": 0
+      },
+      "allowed_filters": [],
+      "allowed_orderby": [],
+      "allowed_special_types": [],
+      "thread_type_counts": {},
+      "thread_sort_counts": {}
+    },
+    "archives": [],
+    "sections": {
+      "sticky_thread_ids": [],
+      "normal_thread_ids": []
+    },
+    "subforums": [],
+    "announcement": {
+      "id": 0,
+      "subject": "",
+      "type": "",
+      "author": {
+        "uid": 0,
+        "username": ""
+      },
+      "url": "",
+      "startTime": {
+        "datetime": "",
+        "timestamp": 0
+      },
+      "displayed_on_this_page": false,
+      "end_timestamp": 0
+    },
+    "recommended_threads": [],
+    "recommended_groups": [],
+    "live_thread": null
+  },
+  "thread_page": {
+    "viewer": {
+      "uid": 0,
+      "username": "",
+      "groupid": 0,
+      "is_logged_in": false,
+      "is_moderator": false
+    },
+    "forum": {
+      "fid": 0,
+      "name": "",
+      "is_group": false,
+      "is_moderator": false
+    },
+    "thread": {
+      "tid": 0,
+      "fid": 0,
+      "subject": "",
+      "author": {
+        "uid": 0,
+        "username": "",
+        "anonymous": false
+      },
+      "timeCreate": {
+        "datetime": "",
+        "timestamp": 0
+      },
+      "lastUpdate": {
+        "datetime": "",
+        "timestamp": 0
+      },
+      "replies": 0,
+      "views": 0,
+      "comments": 0,
+      "all_replies": 0,
+      "typeid": 0,
+      "threadtype_name": "",
+      "sortid": 0,
+      "threadsort_name": "",
+      "special": 0,
+      "displayorder": 0,
+      "is_stick": false,
+      "closed": 0,
+      "digest": 0,
+      "price": 0,
+      "is_paid": false,
+      "payment_required": false,
+      "readperm": 0,
+      "tags": []
+    },
+    "posts": [
+      {
+        "pid": 0,
+        "tid": 0,
+        "position": 0,
+        "number": 0,
+        "first": false,
+        "is_stick": false,
+        "subject": "",
+        "author": {
+          "uid": 0,
+          "username": "",
+          "avatar_url": "",
+          "anonymous": false
+        },
+        "timeCreate": {
+          "datetime": "",
+          "timestamp": 0
+        },
+        "message": "",
+        "content_visible": false,
+        "content_state": "",
+        "deleted": false,
+        "is_hot": false,
+        "invisible": 0,
+        "permissions": {
+          "can_reply": false,
+          "can_comment": false,
+          "can_rate": false
+        },
+        "attachments": [],
+        "image_ids": [],
+        "attachment_ids": [],
+        "comments": [],
+        "comment_count": 0,
+        "comment_summary": null,
+        "rateBlock": {
+          "rate": 0,
+          "rate_times": 0,
+          "rate_user_count": null,
+          "rate_user_count_exact": false,
+          "rate_summary": [],
+          "ratelog": [],
+          "ratelog_more": false,
+          "ratelog_endpoint": ""
+        },
+        "tags": [],
+        "support": 0,
+        "against": 0,
+        "debate": {
+          "stand": 0,
+          "voters": 0
+        }
+      }
+    ],
+    "pagination": {
+      "page": 0,
+      "page_size": 0,
+      "total_posts": 0,
+      "total_pages": 0,
+      "order_type": 0,
+      "authorid": null,
+      "viewpid": null,
+      "is_single_post": false
+    },
+    "permissions": {
+      "can_reply_thread": false
+    },
+    "special": null,
+    "threadsort": null,
+    "platform": {
+      "discuz_version": "",
+      "family": ""
+    }
+  }
+}

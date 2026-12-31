@@ -1,0 +1,64 @@
+name: Yamibo benchmark
+run-name: Benchmark · ${{ github.ref_name }}
+on:
+  push:
+    branches:
+      - 'benchmark/runs/*'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure disposable emulator
+        shell: bash
+        run: |
+          set -eu
+          echo "BENCH_ID=${GITHUB_REF_NAME##*/}" >> "$GITHUB_ENV"
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          api=$(python -c 'import json; v=json.load(open(".request.json"))["config"]["api"]; assert type(v) is int and 31<=v<=36; print(v)')
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "emulator" "system-images;android-$api;google_apis;x86_64"
+      - name: Run the same Android runner as local
+        run: python -u ci.py
+      - name: Export only the report, raw samples and metadata
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          d=".tmp/qa/benchmark/$BENCH_ID"
+          mkdir -p export/details
+          if [[ -f "$d/details/manifest.json" ]]; then
+            cp "$d/details/manifest.json" export/details/
+            cp "$d/raw.csv" "$d/report.html" export/
+            python -c 'import json; m=json.load(open("export/details/manifest.json"));print("## Yamibo benchmark",m["status"],"·",m["completed"],"iterations")' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Benchmark did not start. Inspect the setup log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        id: archive
+        if: always()
+        with:
+          name: yamibo-benchmark-${{ env.BENCH_ID }}
+          path: export/
+          if-no-files-found: warn
+          retention-days: 14
+      - if: always() && steps.archive.outputs.artifact-url
+        run: echo '[Download report.html and raw.csv](${{ steps.archive.outputs.artifact-url }})' >> "$GITHUB_STEP_SUMMARY"

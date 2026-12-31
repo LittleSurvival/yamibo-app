@@ -1,0 +1,13 @@
+{
+  "target": "local",
+  "mode": "auto",
+  "scenario": "reader.long_thread",
+  "runs": 5,
+  "warmup": 1,
+  "swipes": 5,
+  "swipe_ms": 400,
+  "duration_s": 30,
+  "timeout_s": 25,
+  "sample_ms": 500,
+  "api": 35
+}

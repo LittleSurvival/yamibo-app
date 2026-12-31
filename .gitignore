@@ -1,0 +1,9 @@
+.tmp/
+__pycache__/
+*.py[cod]
+.venv/
+*.apk
+*.local.json
+/.request.json
+
+.ruff_cache/

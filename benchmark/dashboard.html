@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Yamibo · Performance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f9;color:#18223b;font:14px system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1220px;padding:28px 4%;margin:auto}
+header,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #d8dce7;padding-bottom:17px}b.logo{letter-spacing:2px}i{font-style:normal;color:#7755d6}
+#status{padding:6px 12px;border-radius:20px;font-weight:bold;background:#fce4da;color:#963413}
+#status.ok{background:#daf5ec;color:#12684b}h1{font-size:clamp(24px,4vw,36px);margin:25px 0 6px}h2{font-size:17px;margin:0 0 6px}
+p,small,.note{color:#5d6981;line-height:1.65;margin:3px 0;overflow-wrap:anywhere}
+.panel,.stat{background:white;border:1px solid #e1e4ef;border-radius:16px;padding:19px;min-width:0}
+.cards,.charts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}
+.charts{grid-template-columns:1.25fr 1fr}.stat strong{font-size:clamp(22px,3vw,31px);display:block;margin:6px 0}
+select,button{font:inherit;color:inherit;border:1px solid #d3d8e6;background:white;border-radius:9px;padding:8px 12px}
+svg{display:block;width:100%;margin:auto;overflow:visible}svg text{font-size:12px;fill:#536079}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}
+td,th{text-align:right;padding:11px;border-bottom:1px solid #eff0f6}td:first-child,th:first-child{text-align:left}
+summary{cursor:pointer;font-weight:600}details{margin-top:18px}pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+#legend{margin:16px 0 0;font-weight:600;overflow-wrap:anywhere}
+#warning{color:#9b3917;font-weight:600}.note{font-size:12px;margin:10px 0}
+@media(max-width:800px){.charts{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr}.panel,.stat{padding:12px}main{padding:16px 3%}}
+@media print{main{padding:0}.panel{break-inside:avoid}body{background:white}}
+</style>
+<main>
+<header><b class="logo"><i>◈</i> YAMIBO　/　BENCHMARK</b><span id="status"></span></header>
+<h1 id="title"></h1><p id="sub"></p><p id="warning"></p>
+<div class="row"><div id="legend"></div>
+<div class="row"><label>區間 <select id="window"><option value="scroll">滑動與慣性</option><option value="open">開帖</option><option value="all">所有觀測幀</option></select></label>
+<label>樣本 <select id="phase"><option value="measure">正式</option><option value="warmup">預熱</option></select></label></div></div>
+<div id="cards" class="cards"></div>
+<div class="charts">
+<section class="panel"><h2>幀耗時分布</h2><p>每個區間占該版本觀測幀的比例 · ms</p><svg id="hist" role="img" aria-label="幀耗時直方圖"></svg><div id="histinfo" class="note"></div></section>
+<section class="panel"><div class="row"><h2>相對效能</h2><select id="axes" aria-label="雷達圖維度"><option value="6">六維</option><option value="8">八維</option></select></div>
+<svg id="radar" role="img" aria-label="相對指標雷達圖"></svg><div id="basis" class="note"></div></section></div>
+<section class="panel"><div class="row"><h2>逐幀時間軸</h2><select id="round" aria-label="輪次"></select></div>
+<svg id="timeline" role="img" aria-label="逐幀耗時"></svg><div class="note">橫軸為該區間經過秒數，縱軸為幀耗時（ms）。橙點表示超過該幀期限，資料間隙不補值。</div></section>
+<section class="panel" style="margin-top:18px"><h2>逐輪數據</h2><div class="tablewrap"><table><thead><tr><th>版本 / 輪</th><th>狀態</th><th>幀數</th><th>P50 ms</th><th>P95 ms</th><th>最慢 ms</th><th>超時率</th><th>峰值 PSS MiB</th><th>正文觀測 ms</th><th>滑動</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="note">幀耗時來自 gfxinfo 的 FrameCompleted − IntendedVsync，包含排隊。超時率僅計有 FrameDeadline 的幀。主卡片只統計完成輪，逐輪表保留失敗。PSS 與正文觀測使用整輪數據。</p>
+<p class="note">正文觀測包含 ADB 與 UI 樹查詢延遲，不代表精確首幀時間。未取得的數值顯示「—」。模擬器結果只代表該環境。未經實機等效校準。</p></section>
+<details class="panel"><summary>執行設定與版本紀錄</summary><pre id="meta"></pre></details>
+</main>
+<script>
+const data=/*PAYLOAD*/,m=data.meta,$=id=>document.getElementById(id);
+const colors={A:'#00867d',B:'#7354d6'}, manual=m.config.mode==='record';
+$('status').textContent=m.status.toUpperCase()+' · '+m.completed+' 輪完成';
+$('status').className=m.status==='passed'?'ok':'';
+$('title').textContent=manual?'手動紀錄':'長帖閱讀 · 開啟與滑動';
+$('sub').textContent=[m.model,m.android?'Android '+m.android:'',m.environment,m.source,m.run_id].filter(Boolean).join('   /   ');
+$('warning').textContent=m.reason||'';
+$('meta').textContent=JSON.stringify(m,null,2);
+if(manual){$('window').value='all';$('window').disabled=true;$('phase').disabled=true}
+for(const [v,o] of Object.entries(m.variants)){
+ let s=document.createElement('span');s.style.color=colors[v];s.textContent='● '+v+'  '+(o.sha||o.apk_sha256||o.versionName||'Installed').slice(0,14)+'　';$('legend').append(s)
+}
+const fmt=(x,d=1)=>Number.isFinite(x)?x.toFixed(d):'—',max=a=>a.length?a.reduce((x,y)=>Math.max(x,y)):null;
+function metrics(list){
+ let win=$('window').value,f=list.flatMap(r=>r.frames.filter(a=>win==='all'||a[3]===win)),a=f.map(x=>x[1]).sort((x,y)=>x-y);
+ const q=p=>a[Math.ceil(p*a.length)-1], timed=f.filter(x=>x[2]>0),body=list.map(r=>r.body).filter(Number.isFinite).sort((x,y)=>x-y);
+ return {f,n:f.length,v:[q(.5),q(.95),max(a),timed.length?100*timed.filter(x=>x[1]>x[2]).length/timed.length:null,
+ max(list.flatMap(r=>r.pss)),q(.9),a.length?a.reduce((x,y)=>x+y,0)/a.length:null,body[Math.floor((body.length-1)/2)]]}
+}
+function svg(id,h){
+ const e=$(id),w=Math.max(245,Math.floor(e.clientWidth));e.setAttribute('viewBox','0 0 '+w+' '+h);e.innerHTML='';return [e,w]
+}
+function shape(e,name,attrs,t){
+ const s=document.createElementNS('http://www.w3.org/2000/svg',name);
+ for(let k in attrs)s.setAttribute(k,attrs[k]);if(t!==undefined)s.textContent=t;e.append(s);return s
+}
+const label=(e,x,y,t,anchor='middle')=>shape(e,'text',{x,y,'text-anchor':anchor},t);
+function grid(e,w,h,top,unit){
+ for(let i=0;i<=4;i++){let y=h-i*(h-22)/4;shape(e,'line',{x1:47,x2:w-10,y1:y,y2:y,stroke:'#e6e9f2'});label(e,41,y+4,Math.round(top*i/4)+unit,'end')}
+}
+function histogram(groups){
+ let [e,w]=svg('hist',283),n=w<390?6:10,step=(w-60)/n;
+ let ceiling=Math.max(20,Math.ceil(Math.max(...groups.map(g=>g.v[1]||0))*1.4/(n-1)/5)*5*(n-1)),size=ceiling/(n-1);
+ let bins=groups.map(g=>{let b=Array(n).fill(0);g.f.forEach(x=>b[Math.min(n-1,Math.floor(x[1]/size))]++);return b});
+ let peak=Math.max(20,...bins.map((b,j)=>Math.ceil(100*Math.max(...b)/(groups[j].n||1)/20)*20));grid(e,w,244,peak,'%');
+ for(let i=0;i<n;i++){
+  let x=47+step*i,word=Math.round(i*size)+(i===n-1?'+':'');
+  if(i%(step<36?2:1)===0||i===n-1)label(e,x+step/2,267,word);
+  groups.forEach((g,j)=>{let value=bins[j][i],bh=222*100*value/(g.n||1)/peak;
+  let bar=shape(e,'rect',{x:x+step*.06+j*step*.88/groups.length,y:244-bh,width:step*.86/groups.length,height:bh,fill:colors[g.id],rx:2});
+  shape(bar,'title',{},g.id+' · '+word+' ms · '+value+' 幀')})
+ }
+ $('histinfo').textContent='每組 '+size+' ms，末組含所有更慢的幀。'+groups.map(g=>g.id+' · '+g.n+' 幀').join('　')
+}
+function radar(groups,good){
+ let [e,w]=svg('radar',252),n=+$('axes').value,c=w/2,R=Math.min(88,c-57),y=126;
+ let names=['P50','P95','最慢幀','超時率','PSS','P90','平均幀','正文觀測'];
+ const point=(i,r)=>[c+r*Math.sin(2*Math.PI*i/n),y-r*Math.cos(2*Math.PI*i/n)];
+ const pts=(i,k)=>point(i,k).join(',');
+ for(let j=1;j<=3;j++)shape(e,'polygon',{points:names.slice(0,n).map((_,i)=>pts(i,R*j/3)).join(' '),stroke:'#dce1ee',fill:'none'});
+ for(let i=0;i<n;i++){let [x,t]=point(i,R);shape(e,'line',{x1:c,y1:y,x2:x,y2:t,stroke:'#dce1ee'});let [u,v]=point(i,R+20);label(e,u,v+4,names[i])}
+ let paired=groups.length===2,base=paired?groups[0]:metrics(good.slice(0,1)),missing=[],clip=[];
+ if(!paired&&good.length<2){$('basis').textContent='至少需要兩輪完成樣本或兩個版本才可比較。';return}
+ groups.forEach(g=>{
+ let ps=names.slice(0,n).map((name,i)=>{
+  if(!(base.v[i]>0&&g.v[i]>0)){missing.push(name);return null}
+  let ratio=base.v[i]/g.v[i];if(ratio>1.5)clip.push(name);
+  return point(i,Math.min(1.5,ratio)*R/1.5)
+ });
+ if(!paired)shape(e,'polygon',{points:ps.map((_,i)=>pts(i,R*2/3)).join(' '),stroke:'#778195','stroke-dasharray':'4 4',fill:'none'});
+ if(ps.every(Boolean))shape(e,'polygon',{points:ps.join(' '),stroke:colors[g.id],fill:colors[g.id],'fill-opacity':.10,'stroke-width':2});
+ ps.forEach((p,i)=>{if(!p)return;let dot=shape(e,'circle',{cx:p[0],cy:p[1],r:3.5,fill:colors[g.id]});shape(dot,'title',{},names[i]+' '+fmt(g.v[i]))});
+ })
+ $('basis').textContent=(paired?'A 版':'同版首輪')+' = 100，外圈 150，越外越好。'+(paired?'':'比較整體與首輪。')+(missing.length?'缺值或零值：'+[...new Set(missing)].join('、'):'')+(clip.length?' 超出外圈：'+[...new Set(clip)].join('、'):'')
+}
+function timeline(){
+ let [e,w]=svg('timeline',202),r=data.runs[+$('round').value],f=r?metrics([r]).f:[],peak=Math.max(20,Math.ceil((max(f.map(x=>x[1]))||0)/20)*20);
+ grid(e,w,170,peak,'');if(!f.length){label(e,w/2,95,'無可用幀');return}
+ let span=Math.max(1,f.at(-1)[0]-f[0][0]),x=a=>48+(w-70)*(a[0]-f[0][0])/span;
+ for(let i=0;i<=4;i++)label(e,48+(w-70)*i/4,192,fmt(i/4*span/1e9,2));
+ for(let a of f){let y=170-148*a[1]/peak,color=a[2]&&a[1]>a[2]?'#d45b25':colors[r.v];
+ shape(e,'line',{x1:x(a),x2:x(a),y1:170,y2:y,stroke:color,opacity:.5});
+ let dot=shape(e,'circle',{cx:x(a),cy:y,r:2,fill:color});shape(dot,'title',{},fmt(a[1],2)+' ms')}
+}
+function draw(){
+ let all=data.runs.filter(r=>r.phase===$('phase').value),good=all.filter(r=>r.state==='ok');
+ let groups=['A','B'].filter(v=>all.some(r=>r.v===v)).map(id=>({...metrics(good.filter(r=>r.v===id)),id}));
+ let g=groups.at(-1)||metrics([]),v=g.v;
+ $('cards').innerHTML=[['觀測幀',g.n],['P50 · ms',fmt(v[0])],['P95 · ms',fmt(v[1])],['超時率 · %',fmt(v[3])]].map(([k,x])=>'<div class="stat"><small>'+(g.id||'')+'　'+k+'</small><strong>'+x+'</strong></div>').join('');
+ $('rows').replaceChildren();let old=$('round').value;$('round').replaceChildren();
+ for(let r of all){let g=metrics([r]),v=g.v,tr=document.createElement('tr');
+ for(let val of [r.v+' / '+r.n,r.state,g.n,fmt(v[0]),fmt(v[1]),fmt(v[2]),fmt(v[3])+'%',fmt(v[4]),fmt(v[7]),r.swipes]){
+ let td=document.createElement('td');td.textContent=val;tr.append(td)}
+ $('rows').append(tr);$('round').add(new Option(r.v+' / '+r.n,data.runs.indexOf(r)))}
+ if([...$('round').options].some(o=>o.value===old))$('round').value=old;
+ histogram(groups);radar(groups,good);timeline()
+}
+for(let id of ['window','phase','axes'])$(id).onchange=draw;
+$('round').onchange=timeline;window.addEventListener('resize',draw);draw()
+</script></html>

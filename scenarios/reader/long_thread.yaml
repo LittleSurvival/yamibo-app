@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "id": "reader.long_thread",
+  "tags": ["reader", "performance", "offline"],
+  "board": "YB Board",
+  "thread": "YB Long Thread",
+  "body": "YB passage",
+  "swipe": {"x": 0.48, "from": 0.76, "to": 0.24}
+}
