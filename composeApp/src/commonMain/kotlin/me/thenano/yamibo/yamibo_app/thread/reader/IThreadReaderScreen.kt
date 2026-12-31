@@ -74,12 +74,14 @@ class IThreadReaderScreen(
     val offlinePage: ThreadPageDownloadKey? = null,
     val fromModeSwitch: Boolean = false,
     val viewQuery: ThreadQuery? = null,
+    forPostReview: Boolean = false,
 ) : RestorableNavigatable {
     init {
         require(viewQuery == null || !offlineOnly && viewQuery.threadId == tid)
     }
 
-    override val id = if (viewQuery != null) buildId("view", viewQuery, targetPid?.value)
+    override val id = if (forPostReview) buildId("review", tid.value, targetPid?.value)
+    else if (viewQuery != null) buildId("view", viewQuery, targetPid?.value)
     else if (offlineOnly) buildId("download", tid.value, threadType.name, authorId?.value, offlinePage?.stableId) else buildId(
         tid.value,
         threadType.name,
