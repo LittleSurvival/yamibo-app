@@ -39,6 +39,7 @@ import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkContext
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.repository.thread.hasRatings
+import me.thenano.yamibo.yamibo_app.repository.thread.inlineAttachment
 import me.thenano.yamibo.yamibo_app.repository.thread.isReadable
 import me.thenano.yamibo.yamibo_app.repository.thread.isReaderFile
 import me.thenano.yamibo.yamibo_app.repository.thread.lastEditedTime
@@ -100,6 +101,15 @@ internal fun PostFloorLabel(
     }
 }
 
+internal class PostAttachmentLinks(private val post: Post, private val open: PostActionHandler) {
+    fun actionFor(url: String): (() -> Unit)? {
+        val file = post.inlineAttachment(url) ?: return null
+        return { open(post, ReaderPostAction.Files(file)) }
+    }
+}
+
+internal val LocalPostAttachmentLinks = compositionLocalOf<PostAttachmentLinks?> { null }
+
 @Composable
 fun PostRenderer(
     post: Post,
@@ -158,18 +168,14 @@ fun PostRenderer(
         Modifier
     }
     val convertedThreadTitle = if (threadTitle != null) rememberConvertedText(threadTitle) else null
-    if (!showHeader && !showFooter && !bodyBlocks.isNullOrEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .then(heightTrackingModifier),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(contentWidthFraction)
-                    .padding(start = 16.dp, end = 16.dp, top = verticalPadding, bottom = bottomPadding)
-            ) {
+    val readable = post.isReadable()
+    val postAction = LocalReaderPostAction.current.takeIf { networkActions }
+    val links = if (readable && postAction != null && post.attachments.isNotEmpty()) {
+        remember(post, postAction) { PostAttachmentLinks(post, postAction) }
+    } else null
+    val renderBody: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalPostAttachmentLinks provides links) {
+            if (bodyBlocks != null) {
                 HtmlBlocksRenderer(
                     blocks = bodyBlocks,
                     linkContext = linkContext,
@@ -185,14 +191,45 @@ fun PostRenderer(
                     onImageHeightChanged = onImageHeightChanged,
                     onImageAspectRatioChanged = onImageAspectRatioChanged,
                 )
+            } else {
+                HtmlRenderer(
+                    html = post.contentHtml,
+                    linkContext = linkContext,
+                    onImageSuccess = onImageSuccess,
+                    onImageError = onImageError,
+                    onImageReload = onImageReload,
+                    imageErrorMessageFor = imageErrorMessageFor,
+                    imageRetryKeyFor = imageRetryKeyFor,
+                    imageHasLoadedFor = imageHasLoadedFor,
+                    imageCachedHeightFor = imageCachedHeightFor,
+                    imagePlaceholderAspectRatioFor = imagePlaceholderAspectRatioFor,
+                    maxImageHeight = maxImageHeight,
+                    onImageHeightChanged = onImageHeightChanged,
+                    onImageAspectRatioChanged = onImageAspectRatioChanged,
+                )
+            }
+        }
+    }
+
+    if (!showHeader && !showFooter && !bodyBlocks.isNullOrEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(heightTrackingModifier),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(contentWidthFraction)
+                    .padding(start = 16.dp, end = 16.dp, top = verticalPadding, bottom = bottomPadding)
+            ) {
+                renderBody()
             }
         }
         return
     }
 
-    val readable = post.isReadable()
     val canOpenProfile = post.author.uid.value > 0 && post.author.anonymous != true
-    val postAction = LocalReaderPostAction.current.takeIf { networkActions }
     val canAct = networkActions && viewer?.isLoggedIn == true
     val canOpenManagement = canAct && (viewer.isModerator == true || viewer.isAdmin == true)
     val canRate = canAct && readable && post.permissions.canRate
@@ -319,39 +356,7 @@ fun PostRenderer(
                 }
             }
 
-            if (bodyBlocks != null) {
-                HtmlBlocksRenderer(
-                    blocks = bodyBlocks,
-                    linkContext = linkContext,
-                    onImageSuccess = onImageSuccess,
-                    onImageError = onImageError,
-                    onImageReload = onImageReload,
-                    imageErrorMessageFor = imageErrorMessageFor,
-                    imageRetryKeyFor = imageRetryKeyFor,
-                    imageHasLoadedFor = imageHasLoadedFor,
-                    imageCachedHeightFor = imageCachedHeightFor,
-                    imagePlaceholderAspectRatioFor = imagePlaceholderAspectRatioFor,
-                    maxImageHeight = maxImageHeight,
-                    onImageHeightChanged = onImageHeightChanged,
-                    onImageAspectRatioChanged = onImageAspectRatioChanged,
-                )
-            } else {
-                HtmlRenderer(
-                    html = post.contentHtml,
-                    linkContext = linkContext,
-                    onImageSuccess = onImageSuccess,
-                    onImageError = onImageError,
-                    onImageReload = onImageReload,
-                    imageErrorMessageFor = imageErrorMessageFor,
-                    imageRetryKeyFor = imageRetryKeyFor,
-                    imageHasLoadedFor = imageHasLoadedFor,
-                    imageCachedHeightFor = imageCachedHeightFor,
-                    imagePlaceholderAspectRatioFor = imagePlaceholderAspectRatioFor,
-                    maxImageHeight = maxImageHeight,
-                    onImageHeightChanged = onImageHeightChanged,
-                    onImageAspectRatioChanged = onImageAspectRatioChanged,
-                )
-            }
+            renderBody()
 
             if (showFooter) {
                 // Edited Text
