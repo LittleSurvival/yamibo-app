@@ -104,3 +104,14 @@ A 為基準版，B 為待測版。雙版本用同一個專用 AVD，按 AB、BA�
 - `clock=android_monotonic` 的 t_ns 是裝置時間。`host_elapsed` 是當輪主機經過時間，兩者不可直接相減。boundary 的 value 提供可取得的裝置 uptime。無法切分區間時查看全部觀測幀。
 - `details/manifest.json` 保存參數、版本、裝置代號、狀態及環境。保留它和 CSV 即可用 `report` 重建 HTML。背景輸出在 `.tmp/qa/benchmark/<run-id>.log`。失敗時先查看 manifest、build.log 與 emulator.log。
 - `python -m unittest discover -s tests` 執行工具契約測試。變更操作前先找 [既有場景](scenarios/reader/long_thread.yaml) 和 [控制器](benchmark/controller.py)。日常錄製和報告不依賴產品 App 的 UI 實作。
+
+## 維護報告
+
+修改模板後可選用瀏覽器驗收。使用有 Playwright 的 Python 開發環境和本機 Chrome，或用 `--browser msedge`、`--browser chromium` 指定其他已安裝的瀏覽器。正常跑 benchmark 與開啟報告都不需要安裝 Playwright。
+
+~~~powershell
+python run.py report RUN_ID
+python tests/verify_dashboard.py RUN_ID --screenshot
+~~~
+
+驗收程式會離線開啟報告，從原始 CSV 獨立核對直方圖計數、百分位、A/B 正文中位數與樣本跳轉，切換預熱和正式輪、六維和八維、手機和桌面寬度。可一次傳入多個 run ID。`--screenshot` 額外儲存 `details/preview.png`。
