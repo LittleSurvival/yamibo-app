@@ -23,8 +23,9 @@ class IForumScreen(
     val fid: ForumId,
     val name: String,
     val page: Int = 1,
+    forPostReview: Boolean = false,
 ) : RestorableNavigatable {
-    override val id = buildId(fid.value)
+    override val id = if (forPostReview) buildId("review", fid.value) else buildId(fid.value)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(

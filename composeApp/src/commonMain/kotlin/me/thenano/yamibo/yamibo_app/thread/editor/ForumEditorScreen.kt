@@ -30,7 +30,6 @@ import me.thenano.yamibo.yamibo_app.components.navigation.YamiboTopBar
 import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
-import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.threadId
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.yamiboLink
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
@@ -57,7 +56,7 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
     var loading by remember(state, state.poll, reload) { mutableStateOf(true) }
     var failure by remember(state, state.poll, reload) { mutableStateOf<String?>(null) }
     var submitError by remember(state) { mutableStateOf<String?>(null) }
-    var reviewRequired by remember(state) { mutableStateOf(false) }
+    var review by remember(state) { mutableStateOf<PostReview?>(null) }
     var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     fun active() = target.account == UserStore.accountRevision && auth.userStore.currentUid() == state.uid
@@ -141,7 +140,7 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
     }
 
     fun submit(draft: Boolean) {
-        if (state.busy || loading || reviewRequired || failure != null || !active()) return
+        if (state.busy || loading || review != null || failure != null || !active()) return
         submitError = state.validationError()
         if (submitError != null) return
         state.busy = true
@@ -165,17 +164,17 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
                         is NewThreadResponse if response.forumId == state.fid && response.operation == "post_newthread" &&
                             draft == (response.draft == true) && (response.moderated || response.threadId != null) ->
                             finish(response.threadId, response.postId, response.moderated, draft)
-                        else -> reviewRequired = true
+                        else -> review = state.postReview(draft)
                     }
                     is YamiboResult.ApiFailure -> when {
                         state.verification.requestImage(result) -> submitError = i18n("請完成驗證後再發布")
-                        result.code == "attachment_changed" || result.statusCode >= 500 -> reviewRequired = true
+                        result.code == "attachment_changed" || result.statusCode >= 500 -> review = state.postReview(draft)
                         else -> submitError = i18n(errors.resolve(result))
                     }
-                    is YamiboResult.Failure -> reviewRequired = true
+                    is YamiboResult.Failure -> review = state.postReview(draft)
                     is YamiboResult.WafChallenge -> submitError = i18n(errors.resolve(result))
                 }
-                if (reviewRequired) invalidate()
+                if (review != null) invalidate()
             } finally {
                 state.busy = false
             }
@@ -218,16 +217,21 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
                 } else {
                     EditorFields(state)
                     submitError?.let { Text(it, color = colors.redAccent) }
-                    if (reviewRequired) {
+                    val pending = review
+                    if (pending != null) {
                         Text(i18n("無法確認送出結果。請先核對帖子或草稿，避免重複送出。"), color = colors.redAccent)
                         EditorRow {
                             if (state.edit != null) EditorReview(state)
-                            YamiboActionChip(i18n("核對狀態"), {
-                                val path = target.tid?.let { "forum.php?mod=viewthread&tid=${it.value}" }
-                                    ?: "forum.php?mod=forumdisplay&fid=${state.fid?.value}"
-                                navigator.navigate(IPlatformWebView(link = normalizeYamiboUrl(path), title = target.title))
+                            pending.native?.let { screen ->
+                                YamiboActionChip(i18n("核對狀態"), { navigator.navigate(screen) })
+                            }
+                            YamiboActionChip(i18n("到網站核對"), {
+                                navigator.navigate(IPlatformWebView(link = pending.website, title = target.title))
                             })
-                            YamiboActionChip(i18n("已核對，重新載入表單"), { reviewRequired = false; reload++ })
+                            YamiboActionChip(i18n("已核對，重新載入表單"), {
+                                review = null
+                                reload++
+                            })
                         }
                     } else {
                         YamiboPrimaryButton(
@@ -240,7 +244,7 @@ internal fun ForumEditorScreen(target: IForumEditorScreen, sameAccount: Boolean)
                     }
                 }
                 if (sameAccount) EditorRow {
-                    if (!reviewRequired && reason == null) {
+                    if (review == null && reason == null) {
                         if (state.thread?.draft?.allowSave == true) {
                             YamiboActionChip(i18n("儲存草稿"), afterKeyboardDismiss { submit(true) }, enabled = !state.busy)
                         }
