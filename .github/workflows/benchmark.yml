@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check benchmark contracts
+        run: python -m unittest discover -s tests
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,7 +55,23 @@ jobs:
           if [[ -f "$d/details/manifest.json" ]]; then
             cp "$d/details/manifest.json" export/details/
             cp "$d/raw.csv" "$d/report.html" export/
-            python -c 'import json; m=json.load(open("export/details/manifest.json"));print("## Yamibo benchmark",m["status"],"·",m["completed"],"iterations")' >> "$GITHUB_STEP_SUMMARY"
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          from benchmark.report import extract
+          m = json.loads(Path("export/details/manifest.json").read_text())
+          rows = extract(Path("export/raw.csv"))
+          failed = sum(r["state"] == "error" for r in rows)
+          print(f"## Yamibo benchmark · {m['status']}")
+          print(f"{m['completed']} / {m['planned']} completed · {failed} failed · {max(0, m['planned']-m['completed']-failed)} remaining")
+          print()
+          print("| App | Revision | Measured runs | Scroll frames |")
+          print("|---|---|---:|---:|")
+          for key, item in m["variants"].items():
+              measured = [r for r in rows if r["v"] == key and r["phase"] == "measure" and r["state"] == "ok"]
+              frames = sum(f[3] == "scroll" for r in measured for f in r["frames"])
+              print(f"| {key} | {item['sha'][:12]} | {len(measured)} | {frames} |")
+          PY
           else
             echo "Benchmark did not start. Inspect the setup log." >> "$GITHUB_STEP_SUMMARY"
           fi

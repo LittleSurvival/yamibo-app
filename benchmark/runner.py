@@ -105,6 +105,7 @@ def collect(opts, folder, meta, log):
             count = measure(opts, dev, log)
             log.emit("iteration_end", count, "frames")
             meta["completed"] += 1
+            save(details / "manifest.json", meta)
             print(f"  {count} observed frames", flush=True)
 
 
@@ -116,6 +117,8 @@ def run(opts):
     details = folder / "details"
     details.mkdir()
     config = {k: getattr(opts, k) for k in DEFAULTS}
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        config["target"] = "actions"
     if opts.mode == "record":
         config = dict(mode="record", duration_s=opts.duration_s, sample_ms=opts.sample_ms)
     meta = dict(
@@ -124,6 +127,7 @@ def run(opts):
         run_id=opts.id,
         status="running",
         completed=0,
+        planned=1 if opts.mode == "record" else (opts.runs + opts.warmup) * (2 if opts.base else 1),
         config=config,
         tool=opts.tool,
         dirty=opts.dirty,

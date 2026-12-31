@@ -79,6 +79,32 @@ def discover(state):
     return False
 
 
+def validate_result(folder, run_id, request, success):
+    """Check local or downloaded evidence against the original, immutable request."""
+    manifest = folder / "details/manifest.json"
+    if not all(p.is_file() for p in (manifest, folder / "raw.csv", folder / "report.html")):
+        raise Problem("Incomplete artifact. Check the Actions run summary")
+    m = read(manifest)
+    expected = {"B": request["candidate"]}
+    if request["base"]:
+        expected["A"] = request["base"]
+    cfg = request["config"]
+    count = len(expected) * (cfg["warmup"] + cfg["runs"])
+    actual = {v: info.get("sha") for v, info in m.get("variants", {}).items()}
+    if (
+        m.get("run_id") != run_id
+        or m.get("tool") != request["tool"]
+        or m.get("environment") != "actions"
+        or m.get("config") not in (cfg, {**cfg, "target": "actions"})
+        or any(v not in expected or expected[v] != sha for v, sha in actual.items())
+        or success
+        and (actual != expected or m.get("status") != "passed" or m.get("completed") != count)
+    ):
+        raise Problem("Artifact does not match this request")
+    if m.get("raw_sha256") != digest(folder / "raw.csv"):
+        raise Problem("CSV checksum mismatch")
+
+
 def collect(run_id, status_only):
     path = REMOTE / (run_id + ".json")
     state = read(path)
@@ -94,34 +120,37 @@ def collect(run_id, status_only):
         if status_only:
             return 0
         time.sleep(30)
-    if run.get("head_sha") != state["sha"] or state["ref"] != "benchmark/runs/" + run_id:
+    if (
+        run.get("head_sha") != state["sha"]
+        or run.get("head_branch") != state["ref"]
+        or state["ref"] != "benchmark/runs/" + run_id
+    ):
         raise Problem("Request identity mismatch")
     if status_only:
         return int(run["conclusion"] != "success")
     # Do not leave failed setup branches around if no artifact was produced.
-    if remote_head(state["ref"]) == state["sha"]:
-        ref = "refs/heads/" + state["ref"]
-        git("push", "--force-with-lease=" + ref + ":" + state["sha"], "origin", ":" + ref)
+    if not state.get("cleaned"):
+        try:
+            if remote_head(state["ref"]) == state["sha"]:
+                ref = "refs/heads/" + state["ref"]
+                git("push", "--force-with-lease=" + ref + ":" + state["sha"], "origin", ":" + ref)
+            state["cleaned"] = True
+            save(path, state)
+        except Problem:
+            print(
+                "Could not clean the temporary ref. Retry results with Git push access.",
+                file=sys.stderr,
+            )
     folder = OUT / run_id
-    if not (folder / "details/manifest.json").exists():
+    success = run["conclusion"] == "success"
+    if folder.exists():
+        validate_result(folder, run_id, state["request"], success)
+    else:
         OUT.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
             download = Path(tmp) / "results"
             gh("run", "download", n, "-R", REPO, "-n", "yamibo-benchmark-" + run_id, "-D", download)
-            m = read(download / "details/manifest.json")
-            if (
-                m["run_id"] != run_id
-                or m["tool"] != state["request"]["tool"]
-                or any(
-                    m["variants"].get(v, {}).get("sha") != state["request"][key]
-                    for v, key in (("A", "base"), ("B", "candidate"))
-                    if v in m["variants"]
-                )
-                or not all((download / name).is_file() for name in ("raw.csv", "report.html"))
-            ):
-                raise Problem("Incomplete or mismatched artifact")
-            if m.get("raw_sha256") and digest(download / "raw.csv") != m["raw_sha256"]:
-                raise Problem("CSV checksum mismatch")
+            validate_result(download, run_id, state["request"], success)
             download.rename(folder)
     print(folder / "report.html", folder / "raw.csv", sep="\n")
     return int(run["conclusion"] != "success")
