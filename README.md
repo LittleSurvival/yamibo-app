@@ -96,6 +96,8 @@ A 為基準版，B 為待測版。雙版本用同一個專用 AVD，按 AB、BA�
 
 開啟 `.tmp/qa/benchmark/<run-id>/report.html`，可離線切換預熱／正式、開帖／滑動／全部、六維／八維以及逐輪時間軸。單版多輪以第一個有效輪為參考，雙版本以 A 為參考。指標比值僅供觀察，零值與缺測不計分。只有一輪時顯示實際值。報告的 passed 表示操作與資料採集成功，不保證速度達標。
 
+直方圖可選幀耗時或每輪正文觀測時間。點選長條即可看到最慢的五筆樣本，按下樣本可移至該輪時間軸。以版本、樣本階段、輪次和 # 序號查找 CSV 中的 `seq`。幀百分位取排序後第 ⌈p × n⌉ 筆，正文觀測取各輪中位數，偶數輪取中間兩筆的平均。
+
 - `raw.csv` 每個觀測一列。按 variant、phase、iteration、attempt、window、seq 查找資料。失敗樣本保留且不納入成功輪分布。
 - `frame_duration` 取 Android gfxinfo 的 FrameCompleted 減 IntendedVsync。超時率只計具有有效 FrameDeadline 的幀。多次輪詢按時間戳去重，系統緩衝有限，不能保證每幀都被採到。若完成時間超過取樣結束時的裝置 uptime，該幀等待下次輪詢確認。最終仍無法確認的幀另記 `invalid_frame_timestamp`，不納入百分位與峰值。
 - `body_observed` 是發出點擊至首次在 UI 樹讀到正文的主機觀測時間，包含 ADB 與 UIAutomator 等待成本。它是上界估計，**不等於精確首幀耗時**。

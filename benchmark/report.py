@@ -22,23 +22,27 @@ def extract(path):
                     v=key[0],
                     n=key[1],
                     phase=key[2],
+                    attempt=int(key[3]),
                     frames=[],
                     pss=[],
                     swipes=0,
                     body=None,
+                    rejected=0,
                     state="partial",
                 ),
             )
             metric = r["metric"]
             if metric == "iteration_end":
                 item["state"] = r["status"]
+            if metric == "invalid_frame_timestamp" and r["value"]:
+                item["rejected"] += int(r["value"])
             if r["status"] != "ok" or not r["value"]:
                 continue
             val = float(r["value"])
             if not math.isfinite(val):
                 raise Problem("Non-finite sample")
             if metric == "frame_duration":
-                item["frames"].append([int(r["t_ns"]), val, None, r["window"]])
+                item["frames"].append([int(r["t_ns"]), val, None, r["window"], int(r["seq"])])
             elif metric == "frame_deadline_budget":
                 if item["frames"] and item["frames"][-1][0] == int(r["t_ns"]):
                     item["frames"][-1][2] = val
@@ -46,8 +50,12 @@ def extract(path):
                 item["pss"].append(val)
             elif metric == "body_observed":
                 item["body"] = val
+                item["bodySeq"] = int(r["seq"])
             elif metric == "swipe_sent":
                 item["swipes"] += 1
+    for item in buckets.values():
+        # The final poll can add an older, previously incomplete frame.
+        item["frames"].sort(key=lambda row: row[0])
     return list(buckets.values())
 
 
@@ -58,4 +66,8 @@ def render(folder, meta):
         {"meta": meta, "runs": extract(folder / "raw.csv")}, ensure_ascii=False, allow_nan=False
     ).replace("<", r"\u003c")
     template = (ROOT / "benchmark/dashboard.html").read_text(encoding="utf-8")
-    (folder / "report.html").write_text(template.replace("/*PAYLOAD*/", payload), encoding="utf-8")
+    if template.count('"__YB_PAYLOAD__"') != 1:
+        raise Problem("Report template must contain one data placeholder")
+    (folder / "report.html").write_text(
+        template.replace('"__YB_PAYLOAD__"', payload), encoding="utf-8"
+    )

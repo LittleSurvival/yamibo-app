@@ -85,7 +85,7 @@ class Contract(unittest.TestCase):
             log.close()
             rows = extract(root / "raw.csv")
             self.assertEqual(rows[1]["state"], "error")
-            self.assertEqual(rows[0]["frames"], [[1000, 22, 17, "setup"]])
+            self.assertEqual(rows[0]["frames"], [[1000, 22, 17, "setup", 1]])
             render(root, {"reason": "</script><script>bad()"})
             a = (root / "report.html").read_bytes()
             self.assertNotIn(b"</script><script>bad()", a)
