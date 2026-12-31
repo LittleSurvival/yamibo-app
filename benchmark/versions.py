@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .common import QA, Problem, commit, git, read, save
+from .common import QA, Problem, commit, git, isolated_checkout, read, save
 
 
 def pinned(opts, argv):
@@ -23,8 +23,7 @@ def pinned(opts, argv):
     QA.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=QA) as tmp:
         tree = Path(tmp) / "tools"
-        git("worktree", "add", "--detach", tree, sha)
-        try:
+        with isolated_checkout(tree, sha):
             clean = []
             skip = False
             for arg in argv:
@@ -44,5 +43,3 @@ def pinned(opts, argv):
                 [sys.executable, str(tree / "run.py"), *clean],
                 env=dict(os.environ, YB_HOME=str(QA)),
             )
-        finally:
-            git("worktree", "remove", "--force", tree)

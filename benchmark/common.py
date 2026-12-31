@@ -43,6 +43,24 @@ def git(*args, **kw):
     return execute("git", *args, **kw)
 
 
+@contextlib.contextmanager
+def isolated_checkout(folder, revision):
+    """Scope Git for Windows' long-path support to this temporary worktree."""
+    path = folder.resolve()
+    if folder.is_symlink() or folder.exists() or QA.resolve() not in path.parents:
+        raise Problem("A new worktree must be inside the benchmark QA directory")
+    args = ("-c", "core.longpaths=true", "worktree")
+    git(*args, "add", "--detach", path, revision, timeout=120)
+    try:
+        yield
+    finally:
+        # Android's generated DEX paths may exceed MAX_PATH. Never silently
+        # accept a removed registration that leaves the build files behind.
+        git(*args, "remove", "--force", path, timeout=120)
+        if path.exists():
+            raise Problem("Temporary Git worktree was not completely removed")
+
+
 def commit(ref):
     if not isinstance(ref, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./-]*", ref):
         raise Problem("Expected a Git branch, tag or commit")

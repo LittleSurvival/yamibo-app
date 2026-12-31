@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from benchmark.cli import options
-from benchmark.common import Problem, read, digest
+from benchmark.common import QA, ROOT, Problem, read, digest, isolated_checkout
 from benchmark.recorder import Recorder, Journal
 from benchmark.report import render
 from benchmark.runner import run
@@ -15,6 +15,23 @@ from benchmark.targets import Android, target
 
 
 class FocusAndFailure(unittest.TestCase):
+    def test_deep_android_build_paths_are_removed_even_on_error(self):
+        QA.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=QA) as tmp:
+            tree = Path(tmp) / "app"
+            with self.assertRaisesRegex(RuntimeError, "build error"):
+                with isolated_checkout(tree, "HEAD"):
+                    artifact = tree / ".tmp" / ("a" * 90) / ("b" * 90) / ("c" * 90) / "test.dex"
+                    artifact.parent.mkdir(parents=True)
+                    artifact.write_bytes(b"fixture")
+                    self.assertGreater(len(str(artifact)), 260)
+                    raise RuntimeError("build error")
+            self.assertFalse(tree.exists())
+            for protected in (Path(tmp), ROOT / "unrelated"):
+                with self.assertRaises(Problem):
+                    with isolated_checkout(protected, "HEAD"):
+                        self.fail("Cannot claim an existing or unrelated directory")
+
     def test_adb_failures_preserve_the_cause_when_still_online(self):
         dev = Android("private")
         with (

@@ -8,7 +8,7 @@ import socket
 import subprocess
 import time
 
-from .common import PACKAGE, WINDOW, Problem, execute, exclusive, git, read
+from .common import PACKAGE, WINDOW, Problem, execute, exclusive, git, isolated_checkout, read
 
 
 def sdk():
@@ -203,8 +203,7 @@ def build(sha, folder):
     source = folder / "app"
     if not git("ls-tree", "--name-only", sha, "composeApp"):
         raise Problem("Target must be a Yamibo App revision, not a benchmark revision")
-    git("worktree", "add", "--detach", source, sha, timeout=120)
-    try:
+    with isolated_checkout(source, sha):
         wrapper = ["gradlew.bat"] if os.name == "nt" else ["bash", "gradlew"]
         if os.name == "nt":
             wrapper[0] = str(source / wrapper[0])
@@ -223,5 +222,3 @@ def build(sha, folder):
         apk = folder / "app.apk"
         shutil.copyfile(output / meta["elements"][0]["outputFile"], apk)
         return apk, meta["applicationId"]
-    finally:
-        git("worktree", "remove", "--force", source, check=False)
