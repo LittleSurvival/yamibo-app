@@ -70,6 +70,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.components.theme.contrastAgainst
 import me.thenano.yamibo.yamibo_app.components.theme.ensureContrastOn
 import me.thenano.yamibo.yamibo_app.thread.image.ImageViewer
+import me.thenano.yamibo.yamibo_app.thread.reader.components.post.LocalPostAttachmentLinks
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.DebugRecomposeProbe
 import me.thenano.yamibo.yamibo_app.thread.reader.debug.isThreadReaderPerfDebugEnabled
 import me.thenano.yamibo.yamibo_app.util.normalizeImageUrl
@@ -803,12 +804,13 @@ private fun HtmlBlockRenderer(
             val hasSpoilers = remember(adjustedAnnotatedString) {
                 adjustedAnnotatedString.hasStringAnnotations(SPOILER_ANNOTATION_TAG, 0, adjustedAnnotatedString.length)
             }
+            val attachmentLinks = if (hasLinks) LocalPostAttachmentLinks.current else null
             val layoutResult = if (hasLinks || hasSpoilers) remember { mutableStateOf<TextLayoutResult?>(null) } else null
             val textModifier = Modifier
                 .fillMaxWidth()
                 .then(
                     if (layoutResult != null) {
-                        Modifier.pointerInput(adjustedAnnotatedString, linkContext, hasLinks, hasSpoilers) {
+                        Modifier.pointerInput(adjustedAnnotatedString, linkContext, attachmentLinks, hasLinks, hasSpoilers) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(pass = PointerEventPass.Initial)
                                 val layout = layoutResult.value ?: return@awaitEachGesture
@@ -842,9 +844,11 @@ private fun HtmlBlockRenderer(
                                 }
                                 if (tapped == false) return@awaitEachGesture // A scroll took over.
                                 val url = normalizeYamiboUrl(link.item)
-                                val inApp = looksLikeSupportedYamiboInAppLink(url)
+                                val attachment = attachmentLinks?.actionFor(url)
+                                val inApp = attachment != null || looksLikeSupportedYamiboInAppLink(url)
                                 if (tapped == true && inApp) {
-                                    navigator.navigate(IInAppLinkResolvingScreen(url, linkContext))
+                                    if (attachment != null) attachment()
+                                    else navigator.navigate(IInAppLinkResolvingScreen(url, linkContext))
                                 } else {
                                     showLongPressMenu = LinkMenuState(
                                         url = url,
@@ -939,7 +943,9 @@ private fun HtmlBlockRenderer(
 
                                 if (menu.canOpenInApp) {
                                     TextButton(onClick = {
-                                        navigator.navigate(IInAppLinkResolvingScreen(fullUrl, linkContext))
+                                        val attachment = attachmentLinks?.actionFor(fullUrl)
+                                        if (attachment != null) attachment()
+                                        else navigator.navigate(IInAppLinkResolvingScreen(fullUrl, linkContext))
                                         showLongPressMenu = null
                                     }) { Text(i18n("App 內打開"), color = colors.brownPrimary, fontSize = 16.sp) }
                                 }
@@ -1031,15 +1037,19 @@ private fun HtmlBlockRenderer(
         is HtmlBlock.Attachment -> {
             val fullUrl = normalizeYamiboUrl(block.url)
             val iconUrl = block.iconUrl?.let(::normalizeImageUrl)
-            var showAttachmentMenu by remember { mutableStateOf(false) }
+            val links = LocalPostAttachmentLinks.current
+            val attachment = remember(links, fullUrl) { links?.actionFor(fullUrl) }
+            var showAttachmentMenu by remember(fullUrl) { mutableStateOf(false) }
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 6.dp)
-                    .clickable {
-                        showAttachmentMenu = true
-                    },
+                    .combinedClickable(
+                        onClick = { if (attachment != null) attachment() else showAttachmentMenu = true },
+                        onLongClick = { showAttachmentMenu = true },
+                        onLongClickLabel = i18n("附件選項"),
+                    ),
                 shape = RoundedCornerShape(10.dp),
                 color = colors.creamSurface,
                 border = BorderStroke(1.dp, colors.brownPrimary.copy(alpha = 0.12f)),
@@ -1161,7 +1171,8 @@ private fun HtmlBlockRenderer(
                                 )
 
                                 TextButton(onClick = {
-                                    navigator.navigate(IPlatformWebView(fullUrl))
+                                    if (attachment != null) attachment()
+                                    else navigator.navigate(IPlatformWebView(fullUrl))
                                     showAttachmentMenu = false
                                 }) { Text(i18n("在應用內開啟連結"), color = colors.brownPrimary, fontSize = 16.sp) }
 

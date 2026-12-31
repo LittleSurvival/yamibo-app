@@ -5,15 +5,46 @@ import io.github.littlesurvival.core.mapSuccess
 import io.github.littlesurvival.dto.model.Attachment
 import io.github.littlesurvival.dto.model.Post
 import io.github.littlesurvival.dto.query.ForumAttachmentQuery
+import io.github.littlesurvival.dto.value.PostId
+import io.github.littlesurvival.dto.value.ThreadId
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.repository.ThreadRepository
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.normalizeYamiboUrl
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.yamiboLink
 import me.thenano.yamibo.yamibo_app.repository.servernotice.invalidRequest
 import me.thenano.yamibo.yamibo_app.store.auth.UserStore
 
 const val READER_FILE_LIMIT = 32 * 1024 * 1024
 const val READER_SLICE_LIMIT = 4 * 1024 * 1024
+
+/** Resolve only files supplied with this post. A signed website aid is opaque. */
+fun Post.inlineAttachment(raw: String): Attachment? {
+    if (!isReadable() || pid.value <= 0 || tid.value <= 0) return null
+    return attachments.inlineAttachment(raw, pid, tid)
+}
+
+internal fun List<Attachment>.inlineAttachment(raw: String, pid: PostId, tid: ThreadId): Attachment? {
+    val token = attachmentToken(raw, pid, tid) ?: return null
+    val number = token.toIntOrNull()
+    return singleOrNull { file ->
+        file.canDownload && file.aid.value > 0 && file.fileSize >= 0 && when {
+            number != null -> file.aid.value == number
+            else -> token == attachmentToken(file.downloadUrl, pid, tid) || token == attachmentToken(file.apiDownloadUrl, pid, tid)
+        }
+    }
+}
+
+private fun attachmentToken(raw: String, pid: PostId, tid: ThreadId): String? {
+    val url = yamiboLink(normalizeYamiboUrl(raw)) ?: return null
+    if (url.encodedPath != "/forum.php" && url.encodedPath != "/source/plugin/yami_restful_api/v1/forum.php") return null
+    val params = url.parameters
+    if (params.getAll("mod")?.singleOrNull() != "attachment") return null
+    if (params.contains("pid") && params.getAll("pid")?.singleOrNull()?.toIntOrNull() != pid.value) return null
+    if (params.contains("tid") && params.getAll("tid")?.singleOrNull()?.toIntOrNull() != tid.value) return null
+    return params.getAll("aid")?.singleOrNull()?.takeIf { it.isNotBlank() }
+}
 
 /** Write to the platform's private staging file. Only a completely verified download may be exported. */
 suspend fun ThreadRepository.downloadReaderAttachment(
