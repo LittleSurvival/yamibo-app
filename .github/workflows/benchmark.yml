@@ -11,7 +11,7 @@ permissions:
 jobs:
   android:
     if: github.event.created && !github.event.deleted
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Configure disposable emulator
         shell: bash
@@ -37,7 +38,12 @@ jobs:
           api=$(python -c 'import json; v=json.load(open(".request.json"))["config"]["api"]; assert type(v) is int and 31<=v<=36; print(v)')
           sdkmanager "platforms;android-36" "build-tools;35.0.0" "emulator" "system-images;android-$api;google_apis;x86_64"
       - name: Run the same Android runner as local
-        run: python -u ci.py
+        run: |
+          python -u ci.py || {
+            tail -n 60 .tmp/qa/benchmark/*/details/*/build.log || true
+            tail -n 30 .tmp/qa/benchmark/*/details/emulator.log || true
+            exit 1
+          }
       - name: Export only the report, raw samples and metadata
         if: always()
         shell: bash
