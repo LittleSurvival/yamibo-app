@@ -25,7 +25,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Configure disposable emulator
         shell: bash
@@ -36,7 +35,7 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           api=$(python -c 'import json; v=json.load(open(".request.json"))["config"]["api"]; assert type(v) is int and 31<=v<=36; print(v)')
-          sdkmanager "platforms;android-36" "build-tools;35.0.0" "emulator" "system-images;android-$api;google_apis;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "emulator" "system-images;android-$api;google_apis;x86_64"
       - name: Run the same Android runner as local
         run: |
           python -u ci.py || {
@@ -49,7 +48,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          d=".tmp/qa/benchmark/$BENCH_ID"
+          d=".tmp/qa/benchmark/${GITHUB_REF_NAME##*/}"
           mkdir -p export/details
           if [[ -f "$d/details/manifest.json" ]]; then
             cp "$d/details/manifest.json" export/details/
