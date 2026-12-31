@@ -50,6 +50,10 @@ class Android:
                 ) from error
             if state != "device":
                 reason = state if state in ("missing", "offline", "unauthorized") else "unavailable"
+                if self.owned:
+                    raise Problem(
+                        f"Dedicated emulator disconnected ({reason}). Inspect emulator.log."
+                    ) from error
                 raise Problem(
                     f"Selected ADB device disconnected ({reason}). Reconnect and authorize it, then start a new run."
                 ) from error
@@ -113,6 +117,41 @@ def available_port():
     raise Problem("No available emulator port")
 
 
+def wait_for_avd(dev, proc):
+    """Wait out early adbd restarts before handing the owned AVD to the runner."""
+    deadline = time.monotonic() + 360
+    stable = 0
+    while proc.poll() is None and time.monotonic() < deadline:
+        try:
+            ready = devices().get(dev.serial) == "device" and dev.shell(
+                "getprop sys.boot_completed && wm size && pm path android",
+                timeout=10,
+                check=False,
+            )
+            if (
+                ready
+                and ready.splitlines()[0] == "1"
+                and "Physical size:" in ready
+                and "package:" in ready
+            ):
+                stable += 1
+            else:
+                stable = 0
+            if stable >= 4:
+                identity = execute(*dev.adb, "emu", "avd", "name", timeout=10).splitlines()
+                if "YamiboBench" not in identity:
+                    break
+                dev.shell("input", "keyevent", "82")
+                dev.owned = True
+                return
+        except Problem:
+            stable = 0
+        time.sleep(2)
+    if stable >= 4:
+        raise Problem("Unexpected AVD identity")
+    raise Problem("Dedicated AVD failed to boot or stabilize. Inspect emulator.log")
+
+
 @contextlib.contextmanager
 def target(opts, folder):
     if opts.device:
@@ -171,21 +210,8 @@ def target(opts, folder):
             creationflags=WINDOW,
         )
         try:
-            deadline = time.monotonic() + 360
-            while proc.poll() is None and time.monotonic() < deadline:
-                if devices().get(dev.serial) == "device":
-                    if dev.shell("getprop", "sys.boot_completed", check=False) == "1":
-                        if (
-                            "YamiboBench"
-                            not in execute(*dev.adb, "emu", "avd", "name").splitlines()
-                        ):
-                            raise Problem("Unexpected AVD identity")
-                        dev.owned = True
-                        dev.shell("input", "keyevent", "82")
-                        yield dev
-                        return
-                time.sleep(2)
-            raise Problem("Dedicated AVD failed to boot; inspect emulator.log")
+            wait_for_avd(dev, proc)
+            yield dev
         finally:
             if proc.poll() is None:
                 with contextlib.suppress(Problem):

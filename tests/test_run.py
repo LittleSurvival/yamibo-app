@@ -4,17 +4,47 @@ import tempfile
 import unittest
 from pathlib import Path
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from benchmark.cli import options
 from benchmark.common import QA, ROOT, Problem, read, digest, isolated_checkout
 from benchmark.recorder import Recorder, Journal
 from benchmark.report import render
 from benchmark.runner import run
-from benchmark.targets import Android, target
+from benchmark.targets import Android, target, wait_for_avd
 
 
 class FocusAndFailure(unittest.TestCase):
+    def test_dedicated_boot_requires_stable_services_and_verified_identity(self):
+        dev = Android("emulator-5556")
+        online = {dev.serial: "device"}
+        ready = "1\r\nPhysical size: 1080x1920\r\npackage:/system/framework/framework-res.apk"
+        proc = Mock()
+        proc.poll.return_value = None
+        with (
+            patch("benchmark.targets.time.sleep"),
+            patch(
+                "benchmark.targets.devices", side_effect=[online, {}, *([online] * 5)]
+            ) as inventory,
+            patch.object(dev, "shell", side_effect=[ready, "1", *([ready] * 4), ""]) as shell,
+            patch("benchmark.targets.execute", return_value="YamiboBench\nOK"),
+        ):
+            wait_for_avd(dev, proc)
+            self.assertTrue(dev.owned)
+            self.assertEqual(inventory.call_count, 7)
+            shell.assert_called_with("input", "keyevent", "82")
+        dev.owned = False
+        with (
+            patch("benchmark.targets.time.sleep"),
+            patch("benchmark.targets.devices", return_value=online),
+            patch.object(dev, "shell", return_value=ready) as shell,
+            patch("benchmark.targets.execute", return_value="OtherAVD\nOK"),
+        ):
+            with self.assertRaisesRegex(Problem, "identity"):
+                wait_for_avd(dev, proc)
+            self.assertFalse(dev.owned)
+            self.assertTrue(all("input" not in call.args for call in shell.call_args_list))
+
     def test_deep_android_build_paths_are_removed_even_on_error(self):
         QA.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=QA) as tmp:
