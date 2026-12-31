@@ -93,6 +93,9 @@ def pages():
 def offline(dev):
     if not getattr(dev, "owned", False):
         raise Problem("Fixtures require a Runner-owned disposable AVD")
+    dev.shell("svc", "power", "stayon", "true")
+    dev.shell("settings", "put", "system", "screen_off_timeout", "3600000")
+    dev.shell("wm", "dismiss-keyguard", check=False)
     dev.shell("cmd", "connectivity", "airplane-mode", "enable")
     dev.shell("svc", "wifi", "disable")
     dev.shell("svc", "data", "disable")
@@ -105,7 +108,7 @@ def seed(dev):
         raise Problem("Cache preparation only supports the disposable debug build")
     pkg = dev.pkg
     dbfile = "databases/yamibo.db"
-    dev.shell("pm", "revoke", pkg, "android.permission.POST_NOTIFICATIONS", check=False)
+    dev.shell("pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS", check=False)
     dev.shell(
         "pm",
         "set-permission-flags",
@@ -118,7 +121,8 @@ def seed(dev):
     dev.start()
     for _ in range(45):
         if "yamibo.db" in dev.shell("run-as", pkg, "ls", "databases", check=False):
-            time.sleep(2)
+            # Avoid interrupting the app's first database migration or journal.
+            time.sleep(4)
             break
         time.sleep(1)
     else:
@@ -142,6 +146,8 @@ def seed(dev):
             [*dev.adb, "exec-out", "run-as", pkg, "cat", dbfile], timeout=30, creationflags=WINDOW
         )
         db.deserialize(image)
+        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise Problem("Database not ready for cache preparation")
         now = int(dev.shell("date", "+%s")) * 1000
         for space, key, obj in pages():
             folder = "cache/yamibo_cache/" + space
@@ -153,7 +159,21 @@ def seed(dev):
                 (space, key, now, now),
             )
         db.commit()
-        put(dbfile, db.serialize())
+        output = db.serialize()
+        put(dbfile, output)
+        stored = subprocess.check_output(
+            [*dev.adb, "exec-out", "run-as", pkg, "cat", dbfile], timeout=30, creationflags=WINDOW
+        )
+        if stored != output:
+            raise Problem("Cache index differs after transfer")
+        print(
+            "Offline cache ready:",
+            len(output),
+            "bytes,",
+            db.execute("SELECT count(*) FROM DiskCacheEntry").fetchone()[0],
+            "entries",
+            flush=True,
+        )
         dev.shell("run-as", pkg, "cp", dbfile, "cache/yb-start.db")
     finally:
         db.close()

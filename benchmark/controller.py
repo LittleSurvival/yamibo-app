@@ -66,6 +66,9 @@ class Reader:
             timeout=max(15, self.opts.timeout_s),
             check=False,
         )
+        if self.dev.owned and "<hierarchy" not in raw:
+            self.dev.shell("uiautomator", "dump", "/sdcard/yb.xml", check=False)
+            raw = self.dev.shell("cat", "/sdcard/yb.xml", check=False)
         return hierarchy(raw, self.dev.pkg)
 
     def await_tree(self, predicate, message):
@@ -75,6 +78,19 @@ class Reader:
             if rows and predicate(rows):
                 return rows
             time.sleep(0.2)
+        if self.dev.owned:
+            info = [(name[:28], box) for name, box, _ in rows if name][:10]
+            print("Disposable AVD UI", self.dev.foreground(), len(rows), info, flush=True)
+            db = self.dev.shell("run-as", self.dev.pkg, "ls", "-l", "databases", check=False)
+            home = self.dev.shell(
+                "run-as", self.dev.pkg, "ls", "cache/yamibo_cache/home_page", check=False
+            )
+            print("Database files", db, "home entries", len(home.splitlines()), flush=True)
+            errors = self.dev.shell(
+                "logcat -d -t 2500 | grep -E 'DiskCacheImpl|database corrupt|SQLiteException|FATAL EXCEPTION|MissingFieldException' | tail -6",
+                check=False,
+            )
+            print("Disposable diagnostics", errors[:600], flush=True)
         raise Problem(message)
 
     def tap(self, box):
