@@ -37,7 +37,23 @@ class Android:
         self.pkg = ""
 
     def shell(self, *args, timeout=15, check=True):
-        return execute(*self.adb, "shell", *args, timeout=timeout, check=check)
+        try:
+            return execute(*self.adb, "shell", *args, timeout=timeout, check=check)
+        except Problem as error:
+            # Recheck only on failure so the normal sampling path stays unchanged.
+            # Never echo the ADB stderr, which can contain a private device ID.
+            try:
+                state = devices().get(self.serial, "missing")
+            except Problem:
+                raise Problem(
+                    "ADB unavailable. Check platform-tools and reconnect the selected device."
+                ) from error
+            if state != "device":
+                reason = state if state in ("missing", "offline", "unauthorized") else "unavailable"
+                raise Problem(
+                    f"Selected ADB device disconnected ({reason}). Reconnect and authorize it, then start a new run."
+                ) from error
+            raise
 
     def connect(self):
         status = devices().get(self.serial)

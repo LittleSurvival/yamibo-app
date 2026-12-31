@@ -21,6 +21,8 @@ class DeviceSession(unittest.TestCase):
         def adb(*args, **_):
             nonlocal frames
             if args[1:] == ("devices",):
+                if frames > 2 and not interrupt:
+                    return "List of devices attached\nother\tdevice"
                 return "List of devices attached\nfirst\tdevice\nother\tdevice"
             calls.append(args)
             cmd = " ".join(args[4:])
@@ -79,6 +81,9 @@ class DeviceSession(unittest.TestCase):
                 )
             self.assertTrue(all(row["device_id"].startswith("device-") for row in rows))
             self.assertNotIn("first", str(meta))
+            if not interrupt:
+                self.assertIn("disconnected (missing)", meta["reason"])
+                self.assertEqual(rows[-1]["reason"], meta["reason"])
             return result, meta["status"], rows[-1]["status"]
 
     def test_disconnect_keeps_partial_csv_and_does_not_switch_devices(self):

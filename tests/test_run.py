@@ -15,6 +15,22 @@ from benchmark.targets import Android, target
 
 
 class FocusAndFailure(unittest.TestCase):
+    def test_adb_failures_preserve_the_cause_when_still_online(self):
+        dev = Android("private")
+        with (
+            patch("benchmark.targets.execute", side_effect=Problem("command failed")),
+            patch("benchmark.targets.devices", return_value={"private": "device"}),
+        ):
+            with self.assertRaisesRegex(Problem, "command failed"):
+                dev.shell("dumpsys", "gfxinfo")
+        with (
+            patch("benchmark.targets.execute", side_effect=Problem("private")),
+            patch("benchmark.targets.devices", return_value={"private": "offline"}),
+        ):
+            with self.assertRaisesRegex(Problem, r"disconnected \(offline\)") as caught:
+                dev.shell("dumpsys", "gfxinfo")
+            self.assertNotIn("private", str(caught.exception))
+
     def test_incomplete_frame_can_recover_without_clipping_real_stalls(self):
         dev = Android("test")
         rec = Recorder(dev, None, 500)
