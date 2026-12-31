@@ -26,6 +26,7 @@ class Contract(unittest.TestCase):
             )
 
     def test_personal(self):
+        self.assertEqual(options(["--device", "phone"]).mode, "record")
         dev = SimpleNamespace(owned=False)
         for fn in (offline, seed, restore):
             with self.assertRaises(Problem):
@@ -33,7 +34,7 @@ class Contract(unittest.TestCase):
         with patch("sys.stderr"):
             for args in (
                 ["--device", "phone", "--target", "actions"],
-                ["--device", "phone"],
+                ["--device", "phone", "--mode", "auto"],
                 ["--device", "phone", "--app", "else.apk", "--mode", "record"],
                 ["--mode", "record"],
                 ["--runs", "0"],
@@ -65,7 +66,9 @@ class Contract(unittest.TestCase):
         self.assertFalse(hierarchy("<hierarchy>" + node + "</hierarchy>", "other"))
 
     def test_fixture(self):
-        home, forum, thread = [p[2] for p in pages()]
+        home, forum, legacy, thread = [p[2] for p in pages()]
+        self.assertEqual(legacy, forum)
+        self.assertIn("_all_default_", pages()[2][1])
         self.assertEqual(home["categories"][0]["forums"][0]["fid"], forum["forum"]["fid"])
         self.assertEqual(thread["thread"]["tid"], forum["threads"][0]["tid"])
         self.assertEqual(len({p["pid"] for p in thread["posts"]}), 20)

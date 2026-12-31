@@ -1,11 +1,14 @@
 """One runner for CLI and Actions. Build and collect outside the product checkout."""
 
 import os
+import time
+import hashlib
+import json
 import platform
 
 from . import fixture
 from .cli import DEFAULTS
-from .common import OUT, ROOT, Problem, digest, execute, save
+from .common import OUT, Problem, digest, execute, save
 from .controller import Reader, manual, scenario
 from .recorder import Journal, Recorder
 from .targets import build, target
@@ -33,6 +36,8 @@ def measure(opts, dev, journal):
             reader.perform(box, rec)
     if not rec.count:
         raise Problem("No new gfxinfo frames. Check target, UI activity and device support")
+    if opts.mode != "record" and rec.marks and not rec.scroll_count:
+        raise Problem("No frames were observed in the scroll interval")
     if opts.mode != "record" and not dev.owned:
         reader.back()
     return rec.count
@@ -115,6 +120,7 @@ def run(opts):
         config = dict(mode="record", duration_s=opts.duration_s, sample_ms=opts.sample_ms)
     meta = dict(
         schema=1,
+        started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         run_id=opts.id,
         status="running",
         completed=0,
@@ -126,7 +132,9 @@ def run(opts):
         revision=scenario()["revision"],
         source="installed" if opts.device else "offline-cache",
         environment="actions" if os.getenv("GITHUB_ACTIONS") == "true" else "local",
-        fixture_sha256=digest(ROOT / "scenarios/reader/empty-pages.json")
+        fixture_sha256=hashlib.sha256(
+            json.dumps(fixture.pages(), sort_keys=True).encode()
+        ).hexdigest()
         if not opts.device
         else None,
     )
@@ -136,7 +144,11 @@ def run(opts):
         collect(opts, folder, meta, log)
         meta.update(status="passed")
     except KeyboardInterrupt:
-        meta.update(status="interrupted", reason="Stopped by operator")
+        if opts.mode == "record" and log.window == "manual":
+            log.emit("iteration_end", status="stopped", reason="Stopped by operator")
+            meta.update(status="stopped", reason="Stopped by operator")
+        else:
+            meta.update(status="interrupted", reason="Stopped by operator")
     except Exception as error:
         reason = str(error) if isinstance(error, Problem) else type(error).__name__
         meta.update(status="failed", reason=reason)
@@ -145,13 +157,15 @@ def run(opts):
 
             traceback.print_exc()
     finally:
-        if meta["status"] != "passed":
+        if meta["status"] not in ("passed", "stopped"):
             log.emit("iteration_end", status="error", reason=meta.get("reason", "stopped"))
         log.close()
         for apk in details.glob("*/app.apk"):
             apk.unlink(missing_ok=True)
+        meta["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        meta["raw_sha256"] = digest(folder / "raw.csv")
         save(details / "manifest.json", meta)
         render(folder, meta)
         print(meta["status"], meta.get("reason", ""))
         print(folder / "report.html", folder / "raw.csv", sep="\n", flush=True)
-    return {"passed": 0, "interrupted": 130}.get(meta["status"], 1)
+    return {"passed": 0, "stopped": 0, "interrupted": 130}.get(meta["status"], 1)

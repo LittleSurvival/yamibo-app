@@ -84,6 +84,8 @@ def pages():
             f"{FID}_1_null_null_null_null_null_null_null_null_false_false_null_true_{SCOPE}",
             forum,
         ),
+        # SDK 2.0.2 uses the older filter/order key. Keep identical page content.
+        ("forum_page", f"{FID}_1_all_default_{SCOPE}", forum),
         ("thread_page", f"{TID}_1_all_{SCOPE}", thread),
     ]
 

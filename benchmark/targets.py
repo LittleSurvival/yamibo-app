@@ -48,7 +48,8 @@ class Android:
 
     def foreground(self):
         lines = self.shell("dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp='", check=False)
-        match = re.search(r" ([\w.]+)/", lines)
+        focus = next((line for line in lines.splitlines() if "mCurrentFocus=" in line), lines)
+        match = re.search(r" ([\w.]+)/", focus)
         return match[1] if match else ""
 
     def require_focus(self):

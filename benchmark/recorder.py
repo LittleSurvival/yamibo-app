@@ -102,6 +102,7 @@ class Recorder:
         self.stop = threading.Event()
         self.error = None
         self.count = 0
+        self.scroll_count = 0
         self.latest = 0
         self.seen = set()
         self.marks = []
@@ -137,6 +138,8 @@ class Recorder:
             self.count += 1
             with self.log.lock:
                 window = next((w for start, w in reversed(self.marks) if start <= t), "unknown")
+                if window == "scroll":
+                    self.scroll_count += 1
                 self.log.emit("frame_duration", duration, "ms", stamp=t, window=window)
                 if budget is not None:
                     self.log.emit("frame_deadline_budget", budget, "ms", stamp=t, window=window)

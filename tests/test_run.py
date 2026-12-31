@@ -1,0 +1,90 @@
+import io
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+from benchmark.cli import options
+from benchmark.common import Problem, read, digest
+from benchmark.recorder import Recorder, Journal
+from benchmark.report import render
+from benchmark.runner import run
+from benchmark.targets import Android, target
+
+
+class FocusAndFailure(unittest.TestCase):
+    def test_focus_loss(self):
+        dev = Android("test")
+        dev.pkg = "me.thenano.yamibo.yamibo_app.debug"
+        with patch.object(
+            dev,
+            "shell",
+            return_value="mCurrentFocus=null\nmFocusedApp=ActivityRecord{u0 " + dev.pkg + "/.Main}",
+        ) as shell:
+            with self.assertRaises(Problem):
+                dev.require_focus()
+            self.assertNotIn("input", shell.call_args.args)
+
+    def test_device_binding(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch(
+                "benchmark.targets.devices",
+                return_value={"first": "device", "second": "unauthorized"},
+            ),
+            patch("benchmark.targets.execute") as process,
+        ):
+            with self.assertRaisesRegex(Problem, "unauthorized"):
+                with target(options(["--device", "second"]), Path(folder)):
+                    self.fail("must not use a different device")
+            process.assert_not_called()
+
+    def test_bad_serial_leaves_two_outputs(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("benchmark.runner.OUT", Path(folder)),
+            patch("benchmark.targets.devices", return_value={}),
+            redirect_stdout(io.StringIO()),
+        ):
+            opts = options(["--device", "unavailable12345"])
+            opts.id = "run"
+            opts.tool = "test"
+            opts.dirty = False
+            self.assertEqual(run(opts), 1)
+            result = Path(folder) / opts.id
+            with (result / "raw.csv").open(encoding="utf-8", newline="") as f:
+                self.assertEqual(list(csv.DictReader(f))[-1]["status"], "error")
+            manifest = read(result / "details/manifest.json")
+            self.assertEqual(manifest["raw_sha256"], digest(result / "raw.csv"))
+            self.assertNotIn(
+                "unavailable12345", (result / "report.html").read_text(encoding="utf8")
+            )
+            (result / "raw.csv").write_text("damaged")
+            with self.assertRaisesRegex(Problem, "CSV differs"):
+                render(result, manifest)
+
+    def test_overlapping_samples_and_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = Journal(root, options([]))
+            rec = Recorder(None, log, 500)
+            rec.marks = [(5, "open"), (15, "scroll")]
+            rec.latest = 4
+            with patch.object(
+                rec, "snapshot", return_value=[(4, 6, None), (10, 8, 15), (20, 18, 16)]
+            ):
+                rec.sample()
+                rec.sample()
+            log.close()
+            self.assertEqual((rec.count, rec.scroll_count), (2, 1))
+            with (root / "raw.csv").open(encoding="utf-8", newline="") as f:
+                records = list(csv.DictReader(f))
+            self.assertEqual(
+                [r["value"] for r in records if r["metric"] == "deadline_miss"], ["0", "1"]
+            )
+            self.assertEqual(
+                [r["window"] for r in records if r["metric"] == "frame_duration"],
+                ["open", "scroll"],
+            )

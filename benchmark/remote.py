@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from .cli import DEFAULTS
-from .common import OUT, QA, Problem, execute, git, read, save
+from .common import OUT, QA, Problem, digest, execute, git, read, save
 
 REPO = "LittleSurvival/yamibo-app"
 REMOTE = QA / "remote"
@@ -94,8 +94,14 @@ def collect(run_id, status_only):
         if status_only:
             return 0
         time.sleep(30)
+    if run.get("head_sha") != state["sha"] or state["ref"] != "benchmark/runs/" + run_id:
+        raise Problem("Request identity mismatch")
     if status_only:
         return int(run["conclusion"] != "success")
+    # Do not leave failed setup branches around if no artifact was produced.
+    if remote_head(state["ref"]) == state["sha"]:
+        ref = "refs/heads/" + state["ref"]
+        git("push", "--force-with-lease=" + ref + ":" + state["sha"], "origin", ":" + ref)
     folder = OUT / run_id
     if not (folder / "details/manifest.json").exists():
         OUT.mkdir(parents=True, exist_ok=True)
@@ -106,12 +112,16 @@ def collect(run_id, status_only):
             if (
                 m["run_id"] != run_id
                 or m["tool"] != state["request"]["tool"]
+                or any(
+                    m["variants"].get(v, {}).get("sha") != state["request"][key]
+                    for v, key in (("A", "base"), ("B", "candidate"))
+                    if v in m["variants"]
+                )
                 or not all((download / name).is_file() for name in ("raw.csv", "report.html"))
             ):
                 raise Problem("Incomplete or mismatched artifact")
+            if m.get("raw_sha256") and digest(download / "raw.csv") != m["raw_sha256"]:
+                raise Problem("CSV checksum mismatch")
             download.rename(folder)
-    if remote_head(state["ref"]) == state["sha"]:
-        ref = "refs/heads/" + state["ref"]
-        git("push", "--force-with-lease=" + ref + ":" + state["sha"], "origin", ":" + ref)
     print(folder / "report.html", folder / "raw.csv", sep="\n")
     return int(run["conclusion"] != "success")

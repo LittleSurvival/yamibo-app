@@ -1,0 +1,6 @@
+{
+  "warmup": 0,
+  "runs": 1,
+  "swipes": 3,
+  "swipe_ms": 400
+}

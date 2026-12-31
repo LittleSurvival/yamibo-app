@@ -34,9 +34,28 @@ ID = re.compile(r"\d{8}-\d{6}-[a-f0-9]{8}")
 
 
 def options(argv):
-    p = argparse.ArgumentParser(description="Yamibo Android benchmark · offline HTML + raw CSV")
+    p = argparse.ArgumentParser(
+        description="Yamibo Android benchmark · offline HTML + raw CSV",
+        allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Quick start:
+  python run.py                              private offline emulator
+  python run.py --target actions --detach    submit to GitHub Actions
+  python run.py devices                      list ADB devices and authorization state
+  python run.py --device SERIAL              record foreground Yamibo for 30 s
+  python run.py --device SERIAL --thread TITLE --body MARKER --runs 1 --warmup 0
+  python run.py --base origin/main --candidate MY_BRANCH --plan
+  python run.py results RUN_ID
+
+CLI overrides --config FILE.json, which overrides profiles/default.json.
+Default automatic run: 1 warmup, 5 measured, 5 swipes at 400 ms each.
+See README.md for Android requirements, editable profiles and metric definitions.""",
+    )
     p.add_argument(
-        "command", nargs="?", choices=["run", "list", "status", "report", "results"], default="run"
+        "command",
+        nargs="?",
+        choices=["run", "list", "devices", "status", "report", "results"],
+        default="run",
     )
     p.add_argument("id", nargs="?")
     p.add_argument("--config", type=Path)
@@ -55,6 +74,15 @@ def options(argv):
     config = read(args.config) if args.config else {}
     if not isinstance(config, dict) or set(config) - set(DEFAULTS) - FIELDS:
         p.error("Unknown configuration field")
+    if args.device or config.get("device"):
+        if (
+            args.mode is None
+            and "mode" not in config
+            and not any(
+                getattr(args, key) or config.get(key) for key in ("thread", "board", "body")
+            )
+        ):
+            args.mode = "record"
     for k, default in {**dict.fromkeys(FIELDS), **DEFAULTS}.items():
         v = getattr(args, k)
         if v is None:
@@ -89,6 +117,8 @@ def options(argv):
             )
     elif args.mode == "record" or args.app == "installed" or args.board or args.thread or args.body:
         p.error("Use --device SERIAL for existing App or manual recording")
+    if args.mode == "record" and (args.body or args.board or args.thread):
+        p.error("Recording cannot be combined with automatic UI selectors")
     if args.mode == "record" and args.background:
         p.error("Manual recording must stay attached for Ctrl+C")
     if args.target == "actions" and (args.app or args.package or args.background):
@@ -130,6 +160,17 @@ def resolve_product(ref, remote):
 
 
 def handle(args, argv):
+    if args.command == "devices":
+        from .targets import devices
+
+        inventory = devices()
+        if not inventory:
+            print(
+                "No ADB device detected. Connect and authorize your phone, or run without --device."
+            )
+        for serial, status in inventory.items():
+            print(serial, status, sep="\t")
+        return 0
     if args.command == "list":
         from .controller import scenario
 
@@ -150,10 +191,10 @@ def handle(args, argv):
             from .report import render
 
             render(folder, meta)
-        print(args.id, meta["status"], meta.get("reason", ""))
+        print(args.id, meta["status"], meta.get("progress", ""), meta.get("reason", ""))
         if args.command != "status":
             print(folder / "report.html", folder / "raw.csv", sep="\n")
-        return 0 if meta["status"] in ("passed", "running") else 1
+        return 0 if meta["status"] in ("passed", "stopped", "running") else 1
 
     if args.benchmark_ref:
         from .versions import pinned
@@ -170,12 +211,17 @@ def handle(args, argv):
         args.candidate = resolve_product(args.candidate, remote)
         if args.base:
             args.base = resolve_product(args.base, remote)
+    if args.base and args.base == args.candidate:
+        print("Same product revision on both sides: A/A calibration.")
     args.id = os.environ.get("YB_CI_RUN") or new_id()
     if not ID.fullmatch(args.id):
         raise Problem("Invalid run ID")
     print("Run", args.id, "·", args.target, "·", args.mode, flush=True)
     if args.plan:
-        plan = {k: getattr(args, k) for k in DEFAULTS}
+        fields = (
+            ("mode", "duration_s", "sample_ms", "target") if args.mode == "record" else DEFAULTS
+        )
+        plan = {k: getattr(args, k) for k in fields}
         plan.update(
             candidate=args.candidate,
             base=args.base,

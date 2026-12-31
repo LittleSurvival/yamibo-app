@@ -99,6 +99,7 @@ class Reader:
         rec.mark("open")
         self.dev.require_focus()
         left, top, right, bottom = box
+        rec.log.emit("tap_requested", 1, "count")
         started = time.monotonic_ns()
         self.dev.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
         rows = self.await_tree(
@@ -119,6 +120,7 @@ class Reader:
         for i in range(self.opts.swipes):
             rec.check()
             self.dev.require_focus()
+            rec.log.emit("swipe_requested", i + 1, "count")
             self.dev.shell("input", "swipe", x, y[0], x, y[1], str(self.opts.swipe_ms))
             rec.log.emit("swipe_sent", i + 1, "count")
         final = self.await_tree(

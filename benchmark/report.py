@@ -4,7 +4,7 @@ import csv
 import json
 import math
 
-from .common import ROOT, Problem
+from .common import ROOT, Problem, digest
 from .recorder import HEADER
 
 
@@ -52,6 +52,8 @@ def extract(path):
 
 
 def render(folder, meta):
+    if meta.get("raw_sha256") and digest(folder / "raw.csv") != meta["raw_sha256"]:
+        raise Problem("CSV differs from the recorded run. Re-download the original data.")
     payload = json.dumps(
         {"meta": meta, "runs": extract(folder / "raw.csv")}, ensure_ascii=False, allow_nan=False
     ).replace("<", r"\u003c")
