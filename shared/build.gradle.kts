@@ -18,6 +18,9 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        getByName("androidUnitTest").dependencies {
+            implementation("junit:junit:4.13.2")
+        }
         commonMain.dependencies {
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)

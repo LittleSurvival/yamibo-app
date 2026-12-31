@@ -66,6 +66,9 @@ kotlin {
     }
 
     sourceSets {
+        getByName("androidUnitTest").dependencies {
+            implementation("junit:junit:4.13.2")
+        }
         val generatedRestorableRegistryDir = layout.buildDirectory.dir("generated/restorableScreenRegistry/commonMain/kotlin")
         val generatedI18nKotlinDir = layout.buildDirectory.dir("generated/i18n/kotlin")
         val generatedAppVersionKotlinDir = layout.buildDirectory.dir("generated/appVersion/commonMain/kotlin")

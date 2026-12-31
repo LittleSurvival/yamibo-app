@@ -1,5 +1,13 @@
 package me.thenano.yamibo.yamibo_app
 
+import io.github.littlesurvival.dto.value.*
+import me.thenano.yamibo.yamibo_app.message.*
+import me.thenano.yamibo.yamibo_app.navigation.IInAppLinkResolvingScreen
+import me.thenano.yamibo.yamibo_app.userspace.*
+import me.thenano.yamibo.yamibo_app.repository.settings.AppThemeScheme
+import me.thenano.yamibo.yamibo_app.repository.settings.AppUpdateLaunchCheckThreshold
+import me.thenano.yamibo.yamibo_app.thread.reader.IThreadReaderScreen
+import me.thenano.yamibo.yamibo_app.thread.editor.IForumEditorScreen
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
@@ -75,6 +83,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : ComponentActivity() {
     var lastBackTime = 0L
+    private val fixtureRequest = androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
 
     override fun onStart() {
         super.onStart()
@@ -85,6 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        fixtureRequest.value = intent
         handleIntent(intent)
     }
 
@@ -149,7 +159,9 @@ class MainActivity : ComponentActivity() {
             }
             /** Store Logic */
             val appContext = context.applicationContext
-            val cookieStore = remember { AndroidCookieStore(appContext) }
+            val cookieStore = remember { AndroidCookieStore(appContext).apply {
+                save("EeqY_2132_auth=local-fixture; EeqY_2132_saltkey=demo")
+            } }
             val userStore = remember { AndroidUserStore(appContext) }
             val forumFavoriteStore = remember { AndroidForumFavoriteStore(appContext) }
             val rawSettingsStore = remember { AndroidSettingsStore(appContext) }
@@ -178,6 +190,13 @@ class MainActivity : ComponentActivity() {
             }
             val readerSettings = remember { ReaderSettings(settingsStore) }
             val appSettingsRepository = readerSettings.appSettingsRepository
+            remember(appSettingsRepository) {
+                appSettingsRepository.signInLaunchReminderEnabled.setValue(false)
+                appSettingsRepository.appUpdateLaunchCheckThreshold.setValue(AppUpdateLaunchCheckThreshold.MANUAL)
+                appSettingsRepository.themeScheme.setValue(
+                    if (intent.getBooleanExtra("dark", false)) AppThemeScheme.CLASSIC_BLACK else AppThemeScheme.DEFAULT
+                )
+            }
             val novelReaderSettingsRepository = readerSettings.novelReaderSettingsRepository
             val mangaReaderSettingsRepository = readerSettings.mangaReaderSettingsRepository
             DisposableEffect(
@@ -386,6 +405,28 @@ class MainActivity : ComponentActivity() {
 
                 YamiboWafRecoveryRoot(yamiboClient) {
                     App()
+                    LaunchedEffect(fixtureRequest.value) {
+                        val direct = intent.getStringExtra("case") ?: return@LaunchedEffect
+                        navigator.popToRoot()
+                        appSettingsRepository.themeScheme.setValue(
+                            if (intent.getBooleanExtra("dark", false)) AppThemeScheme.CLASSIC_BLACK else AppThemeScheme.DEFAULT
+                        )
+                        delay(400.milliseconds)
+                        if (authRepository.currentUser() == null) {
+                            authRepository.fetchStatus()
+                        }
+                        delay(200.milliseconds)
+                        navigator.navigate(when(direct) {
+                            "profile" -> IUserSpaceScreen()
+                            "friends" -> IUserSpaceScreen(group = UserSpaceSection.Friends, initialTab = UserSpaceSubPage.Friends)
+                            "blogs" -> IUserSpaceScreen(group = UserSpaceSection.Blogs, initialTab = UserSpaceSubPage.MyBlogs)
+                            "inbox" -> IMessageCenterScreen()
+                            "announcements" -> IMessageCenterScreen(MessageCenterTab.Announcements)
+                            "editor" -> IForumEditorScreen(ForumId(2))
+                            "post" -> IThreadReaderScreen(ThreadId(3), "原生附件測試")
+                            else -> IInAppLinkResolvingScreen("https://bbs.yamibo.com/" + direct.replace('~', '&'))
+                        })
+                    }
                 }
             }
         }
