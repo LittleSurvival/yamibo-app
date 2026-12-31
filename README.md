@@ -97,7 +97,7 @@ A 為基準版，B 為待測版。雙版本用同一個專用 AVD，按 AB、BA�
 開啟 `.tmp/qa/benchmark/<run-id>/report.html`，可離線切換預熱／正式、開帖／滑動／全部、六維／八維以及逐輪時間軸。單版多輪以第一個有效輪為參考，雙版本以 A 為參考。指標比值僅供觀察，零值與缺測不計分。只有一輪時顯示實際值。報告的 passed 表示操作與資料採集成功，不保證速度達標。
 
 - `raw.csv` 每個觀測一列。按 variant、phase、iteration、attempt、window、seq 查找資料。失敗樣本保留且不納入成功輪分布。
-- `frame_duration` 取 Android gfxinfo 的 FrameCompleted 減 IntendedVsync。超時率只計具有有效 FrameDeadline 的幀。多次輪詢按時間戳去重，系統緩衝有限，不能保證每幀都被採到。
+- `frame_duration` 取 Android gfxinfo 的 FrameCompleted 減 IntendedVsync。超時率只計具有有效 FrameDeadline 的幀。多次輪詢按時間戳去重，系統緩衝有限，不能保證每幀都被採到。若完成時間超過取樣結束時的裝置 uptime，該幀等待下次輪詢確認。最終仍無法確認的幀另記 `invalid_frame_timestamp`，不納入百分位與峰值。
 - `body_observed` 是發出點擊至首次在 UI 樹讀到正文的主機觀測時間，包含 ADB 與 UIAutomator 等待成本。它是上界估計，**不等於精確首幀耗時**。
 - `clock=android_monotonic` 的 t_ns 是裝置時間。`host_elapsed` 是當輪主機經過時間，兩者不可直接相減。boundary 的 value 提供可取得的裝置 uptime。無法切分區間時查看全部觀測幀。
 - `details/manifest.json` 保存參數、版本、裝置代號、狀態及環境。保留它和 CSV 即可用 `report` 重建 HTML。背景輸出在 `.tmp/qa/benchmark/<run-id>.log`。失敗時先查看 manifest、build.log 與 emulator.log。

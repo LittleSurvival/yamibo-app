@@ -15,6 +15,26 @@ from benchmark.targets import Android, target
 
 
 class FocusAndFailure(unittest.TestCase):
+    def test_incomplete_frame_can_recover_without_clipping_real_stalls(self):
+        dev = Android("test")
+        rec = Recorder(dev, None, 500)
+        raw = (
+            "Flags,IntendedVsync,FrameDeadline,FrameCompleted,\n"
+            "0,168335756845,168352423511,4426229201737235501,\n"
+            "0,120000000000,120016000000,160000000000,\n"
+            "168.35 150.00\n"
+        )
+        with patch.object(dev, "shell", return_value=raw):
+            self.assertEqual(rec.snapshot(), [(120000000000, 40000, 16)])
+        self.assertEqual(rec.pending, {168335756845})
+        with patch.object(
+            dev, "shell", return_value=raw.replace("4426229201737235501", "168355756845")
+        ):
+            self.assertEqual(rec.snapshot()[0], (168335756845, 20, 16.666666))
+        with patch.object(dev, "shell", return_value=""):
+            with self.assertRaises(Problem):
+                rec.snapshot()
+
     def test_focus_loss(self):
         dev = Android("test")
         dev.pkg = "me.thenano.yamibo.yamibo_app.debug"
