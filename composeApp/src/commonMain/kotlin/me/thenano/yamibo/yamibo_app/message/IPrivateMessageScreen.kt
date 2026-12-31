@@ -18,6 +18,7 @@ private data class PrivateMessageRestorePayload(
     val titleHint: String? = null,
     val plid: Int? = null,
     val directPlid: Int? = null,
+    val initialPage: Int? = null,
 )
 
 /** Older servers omit pmType. Only a direct conversation has a peer or accepts replies. */
@@ -35,13 +36,14 @@ class IPrivateMessageScreen(
     val titleHint: String? = null,
     val plid: ConversationId? = null,
     val directPlid: ConversationId? = null,
+    val initialPage: Int? = null,
 ) : RestorableNavigatable {
     init {
         require(if (plid == null) toUser != null && toUser.value > 0 else toUser == null && plid.value > 0)
         require(directPlid == null || (toUser != null && directPlid.value > 0))
     }
 
-    override val id = if (plid != null) buildId("group", plid.value) else buildId(toUser?.value)
+    override val id = if (plid != null) buildId("group", plid.value, initialPage) else buildId(toUser?.value, initialPage)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(
@@ -51,13 +53,16 @@ class IPrivateMessageScreen(
             titleHint = titleHint,
             plid = plid?.value,
             directPlid = directPlid?.value,
+            initialPage = initialPage,
         ),
     )
 
     @Composable
     override fun Content() {
-        if (plid != null) GroupMessageScreen(plid)
-        else PrivateMessageScreen(toUser = requireNotNull(toUser), titleHint = titleHint, directPlid = directPlid)
+        if (plid != null) GroupMessageScreen(plid, initialPage)
+        else PrivateMessageScreen(
+            toUser = requireNotNull(toUser), titleHint = titleHint, directPlid = directPlid, initialPage = initialPage,
+        )
     }
 
     companion object Decoder : TypedRestorableNavigatableDecoder<IPrivateMessageScreen>(IPrivateMessageScreen::class) {
@@ -68,6 +73,7 @@ class IPrivateMessageScreen(
                 titleHint = data.titleHint,
                 plid = data.plid?.let(::ConversationId),
                 directPlid = data.directPlid?.let(::ConversationId),
+                initialPage = data.initialPage,
             )
         }
     }

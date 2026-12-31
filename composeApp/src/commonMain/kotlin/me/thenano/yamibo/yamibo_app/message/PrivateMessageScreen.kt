@@ -59,13 +59,19 @@ fun PrivateMessageScreen(
     toUser: UserId,
     titleHint: String? = null,
     directPlid: ConversationId? = null,
+    initialPage: Int? = null,
 ) {
     val accountRevision by UserStore.accountRevisions.collectAsState()
-    key(accountRevision, toUser, directPlid) { PrivateMessageContent(toUser, titleHint, directPlid) }
+    key(accountRevision, toUser, directPlid, initialPage) { PrivateMessageContent(toUser, titleHint, directPlid, initialPage) }
 }
 
 @Composable
-private fun PrivateMessageContent(toUser: UserId, titleHint: String?, directPlid: ConversationId?) {
+private fun PrivateMessageContent(
+    toUser: UserId,
+    titleHint: String?,
+    directPlid: ConversationId?,
+    initialPage: Int?,
+) {
     val errorMessages = LocalForumErrorMessageResolver.current
     val colors = YamiboTheme.colors
     val repository = LocalUserSpaceRepository.current
@@ -109,7 +115,7 @@ private fun PrivateMessageContent(toUser: UserId, titleHint: String?, directPlid
     }
 
     LaunchedEffect(controller) {
-        if (controller.state is PrivateMessageState.Loading) controller.loadPage()
+        if (controller.state is PrivateMessageState.Loading) controller.loadPage(initialPage)
     }
     PrivateMessageSendEffect(controller, sendTaskState)
 

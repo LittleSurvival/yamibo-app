@@ -36,12 +36,11 @@ import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.navigation.LocalNavigator
 import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.hasHttpScheme
 import me.thenano.yamibo.yamibo_app.thread.reader.components.post.impl.HtmlRenderer
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarget
 import me.thenano.yamibo.yamibo_app.userspace.album.IAlbumScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.IBlogManagerScreen
 import me.thenano.yamibo.yamibo_app.userspace.blog.ISpaceCommentScreen
-import me.thenano.yamibo.yamibo_app.userspace.components.AvatarEditorDialog
 import me.thenano.yamibo.yamibo_app.userspace.components.BlockUserDialog
-import me.thenano.yamibo.yamibo_app.userspace.components.ProfileEditorDialog
 
 @Composable
 internal fun UserSpaceProfileHeader(
@@ -50,7 +49,7 @@ internal fun UserSpaceProfileHeader(
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
     onOpenPrivateMessage: () -> Unit,
-    onAddFriend: (ProfilePage) -> Unit,
+    onOpenDialog: (InAppLinkTarget.SpaceDialog) -> Unit,
     onChanged: () -> Unit,
     onOpenWebView: (String, String) -> Unit,
 ) {
@@ -76,7 +75,7 @@ internal fun UserSpaceProfileHeader(
         }
 
         StatPanel(profile)
-        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onOpenPrivateMessage, onAddFriend, onChanged)
+        ActionGrid(isSelf, profile, onNavigateSection, onOpenMessageCenter, onOpenPrivateMessage, onOpenDialog, onChanged)
         if (profile.profile.signatureHtml.isNotBlank()) {
             ProfileSignatureCard(profile.profile.signatureHtml)
         }
@@ -125,12 +124,10 @@ private fun ActionGrid(
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: () -> Unit,
     onOpenPrivateMessage: () -> Unit,
-    onAddFriend: (ProfilePage) -> Unit,
+    onOpenDialog: (InAppLinkTarget.SpaceDialog) -> Unit,
     onChanged: () -> Unit,
 ) {
     val navigator = LocalNavigator.current
-    var editProfile by remember { mutableStateOf(false) }
-    var editAvatar by remember { mutableStateOf(false) }
     var block by remember { mutableStateOf(false) }
     val canInteract = profile.viewer.isLoggedIn && !profile.permissions.isSelf
     val wall = SpaceAction(i18n("留言板")) {
@@ -142,8 +139,8 @@ private fun ActionGrid(
             SpaceAction(i18n("我的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.FriendBlogs) },
             SpaceAction(i18n("我的好友")) { onNavigateSection(UserSpaceSection.Friends, UserSpaceSubPage.Friends) },
             SpaceAction(i18n("消息提醒"), onOpenMessageCenter),
-            if (profile.permissions.isSelf) SpaceAction(i18n("編輯個人資料")) { editProfile = true } else null,
-            if (profile.permissions.isSelf) SpaceAction(i18n("更換頭像")) { editAvatar = true } else null,
+            if (profile.permissions.isSelf) SpaceAction(i18n("編輯個人資料")) { onOpenDialog(InAppLinkTarget.ProfileEditor(null)) } else null,
+            if (profile.permissions.isSelf) SpaceAction(i18n("更換頭像")) { onOpenDialog(InAppLinkTarget.AvatarEditor) } else null,
             SpaceAction(i18n("我的相簿")) { navigator.navigate(IAlbumScreen()) },
             SpaceAction(i18n("日誌管理")) { navigator.navigate(IBlogManagerScreen()) },
             wall,
@@ -153,19 +150,11 @@ private fun ActionGrid(
             SpaceAction(i18n("Ta的主題")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Threads) },
             SpaceAction(i18n("Ta的日志")) { onNavigateSection(UserSpaceSection.Blogs, UserSpaceSubPage.MyBlogs) },
             SpaceAction(i18n("Ta的回覆")) { onNavigateSection(UserSpaceSection.Threads, UserSpaceSubPage.Replies) },
-            if (canInteract && !profile.permissions.isFriend) SpaceAction(i18n("加為好友")) { onAddFriend(profile) } else null,
+            if (canInteract && !profile.permissions.isFriend) SpaceAction(i18n("加為好友")) { onOpenDialog(InAppLinkTarget.AddFriend(profile.user.uid)) } else null,
             if (canInteract && profile.permissions.canSendPrivateMessage) SpaceAction(i18n("發消息"), onOpenPrivateMessage) else null,
             if (canInteract) wall else null,
             if (canInteract && profile.user.name.isNotBlank()) SpaceAction(i18n("加入黑名單")) { block = true } else null,
         )
-    }
-    if (editProfile) ProfileEditorDialog(onDismiss = { editProfile = false }) {
-        editProfile = false
-        onChanged()
-    }
-    if (editAvatar) AvatarEditorDialog(onDismiss = { editAvatar = false }) {
-        editAvatar = false
-        onChanged()
     }
     if (block) BlockUserDialog(profile.user, onDismiss = { block = false }) {
         block = false

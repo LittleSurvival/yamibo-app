@@ -1,6 +1,7 @@
 package me.thenano.yamibo.yamibo_app.message
 
 import androidx.compose.runtime.Composable
+import io.github.littlesurvival.dto.value.AnnouncementId
 import kotlinx.serialization.Serializable
 import me.thenano.yamibo.yamibo_app.Logger
 import me.thenano.yamibo.yamibo_app.navigation.RestorableNavigatable
@@ -14,14 +15,18 @@ import me.thenano.yamibo.yamibo_app.navigation.restoreSnapshot
 private data class MessageCenterRestorePayload(
     val initialTabName: String = MessageCenterTab.PrivateMessages.name,
     val mainTabTopBar: Boolean = false,
+    val initialPage: Int = 1,
 )
 @RestorableScreenEntry
 class IMessageCenterScreen(
     val initialTab: MessageCenterTab = MessageCenterTab.PrivateMessages,
     val mainTabTopBar: Boolean = false,
+    val initialPage: Int = 1,
+    private val composeOnOpen: Boolean = false,
+    private val announcementId: AnnouncementId? = null,
     private val onPrivateMessageUnreadChange: (Boolean) -> Unit = {},
 ) : RestorableNavigatable {
-    override val id = buildId(initialTab.name, mainTabTopBar.toString())
+    override val id = buildId(initialTab.name, mainTabTopBar, initialPage, composeOnOpen, announcementId?.value)
     override val restoreDecoder = Decoder
 
     override fun toRestoreSnapshot(): RestorableScreenSnapshot = restoreSnapshot(
@@ -29,6 +34,7 @@ class IMessageCenterScreen(
         payload = MessageCenterRestorePayload(
             initialTabName = initialTab.name,
             mainTabTopBar = mainTabTopBar,
+            initialPage = initialPage,
         ),
     )
 
@@ -37,6 +43,9 @@ class IMessageCenterScreen(
         MessageCenterScreen(
             initialTab = initialTab,
             mainTabTopBar = mainTabTopBar,
+            initialPage = initialPage,
+            composeOnOpen = composeOnOpen,
+            announcementId = announcementId,
             onPrivateMessageUnreadChange = onPrivateMessageUnreadChange,
         )
     }
@@ -53,6 +62,7 @@ class IMessageCenterScreen(
             return IMessageCenterScreen(
                 initialTab = initialTab,
                 mainTabTopBar = data.mainTabTopBar,
+                initialPage = data.initialPage,
             )
         }
     }

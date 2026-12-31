@@ -21,6 +21,7 @@ import io.github.littlesurvival.dto.page.Announcement
 import io.github.littlesurvival.dto.page.AnnouncementSummary
 import io.github.littlesurvival.dto.payload.DeleteAnnouncementPayload
 import io.github.littlesurvival.dto.payload.DeleteMailboxItemPayload
+import io.github.littlesurvival.dto.value.AnnouncementId
 import io.github.littlesurvival.dto.value.FormHash
 import me.thenano.yamibo.yamibo_app.LocalForumErrorMessageResolver
 import me.thenano.yamibo.yamibo_app.LocalUserSpaceRepository
@@ -87,31 +88,60 @@ internal fun AnnouncementCard(
         }
     }
     HorizontalDivider(color = colors.brownLight.copy(alpha = 0.35f))
-    if (open) {
+    if (open || deleting) {
+        AnnouncementDialog(
+            id = item.announcementId,
+            titleHint = title,
+            deleteOnly = deleting,
+            onDismiss = {
+                open = false
+                deleting = false
+            },
+            onChanged = { removed -> if (removed || item.isUnread) onChanged(removed) },
+        )
+    }
+}
+
+@Composable
+internal fun AnnouncementDialog(
+    id: AnnouncementId,
+    titleHint: String? = null,
+    deleteOnly: Boolean = false,
+    onDismiss: () -> Unit,
+    onChanged: (removed: Boolean) -> Unit = {},
+) {
+    val colors = YamiboTheme.colors
+    var deleting by remember(id) { mutableStateOf(deleteOnly) }
+    if (!deleteOnly) {
         val repository = LocalUserSpaceRepository.current
         val errors = LocalForumErrorMessageResolver.current
         var retry by remember { mutableIntStateOf(0) }
         var detail by remember { mutableStateOf<Announcement?>(null) }
         var error by remember(retry) { mutableStateOf<String?>(null) }
         // Fetching a detail marks this delivery as read. Never prefetch from the list.
-        LaunchedEffect(item.announcementId, retry) {
-            when (val result = repository.fetchAnnouncement(item.announcementId)) {
+        LaunchedEffect(id, retry) {
+            when (val result = repository.fetchAnnouncement(id)) {
                 is YamiboResult.Success -> detail = result.value.announcement
                 else -> error = i18n(errors.resolve(result))
             }
         }
         fun close() {
-            open = false
-            if (item.isUnread && detail != null) onChanged(false)
+            onDismiss()
+            if (detail != null) onChanged(false)
         }
         AlertDialog(
             onDismissRequest = ::close,
             containerColor = colors.creamSurface,
             titleContentColor = colors.textStrong,
             textContentColor = colors.textOnSurface,
-            title = { Text(title) },
+            title = {
+                val author = detail?.author?.takeIf { it.uid.value > 0 }?.name?.takeIf { it.isNotBlank() }
+                Text(author ?: titleHint ?: i18n("系統消息"))
+            },
             confirmButton = { YamiboActionChip(i18n("關閉"), ::close) },
-            dismissButton = { YamiboActionChip(i18n("刪除公告"), { deleting = true }) },
+            dismissButton = {
+                if (detail != null) YamiboActionChip(i18n("刪除公告"), { deleting = true })
+            },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val current = detail
@@ -133,12 +163,11 @@ internal fun AnnouncementCard(
     }
     if (deleting) MailboxDeleteDialog(
         title = i18n("刪除公告"),
-        onDismiss = { deleting = false },
+        onDismiss = { if (deleteOnly) onDismiss() else deleting = false },
         onDeleted = {
-            open = false
-            deleting = false
+            onDismiss()
             onChanged(true)
         },
-        payload = { DeleteAnnouncementPayload(it, item.announcementId) },
+        payload = { DeleteAnnouncementPayload(it, id) },
     )
 }

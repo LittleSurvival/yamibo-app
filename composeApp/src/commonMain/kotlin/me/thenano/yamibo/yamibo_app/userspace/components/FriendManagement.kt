@@ -68,12 +68,13 @@ internal fun FriendRequestCard(
     }
 }
 
-private enum class FriendAction { Group, Note, Remove, Unblock }
+internal enum class FriendAction { Group, Note, Remove, Unblock }
 
 @Composable
 internal fun FriendManagementDialog(
     item: Friend,
     page: UserSpaceFriendPage,
+    initialAction: FriendAction? = null,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
 ) {
@@ -82,7 +83,7 @@ internal fun FriendManagementDialog(
     val uid = item.user.uid
     val groups = page.friendGroups.orEmpty()
     val initialGroup = groups.firstOrNull { it.groupId == item.groupId }
-    var action by remember(item) { mutableStateOf(if (page.type == "blacklist") FriendAction.Unblock else null) }
+    var action by remember(item) { mutableStateOf(if (page.type == "blacklist") FriendAction.Unblock else initialAction) }
     var group by remember(item) { mutableStateOf(initialGroup) }
     var note by remember(item) { mutableStateOf(item.description) }
     val selected = action

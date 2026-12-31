@@ -866,6 +866,7 @@ WebView 打開,WebView open,WebView 打開,WebView 打開
 {} - Ta的日志,{} - Blogs,{} - Ta的日志,{} - Ta的日志
 {}的資料,{} profile,{}的資料,{}的资料
 {} - Ta的主題,{} - Threads,{} - Ta的主題,{} - Ta的主题
+{} - Ta的回覆,{} - Replies,{} - Ta的回覆,{} - Ta的回复
 {} 點,{} points,{} 點,{} 点
 關於,About,關於,关于
 關於 ({}),About ({}),關於 ({}),关于 ({})
@@ -1097,6 +1098,8 @@ App 啟動時同步,Sync on app start,App 啟動時同步,App 启动时同步
 一般主題,Regular thread,一般主題,一般主题
 無法確認送出結果。請先核對帖子或草稿，避免重複送出。,Could not confirm submission. Check your post or draft before submitting again.,無法確認送出結果。請先核對帖子或草稿，避免重複送出。,无法确认送出结果。请先核对帖子或草稿，避免重复送出。
 核對狀態,Check status,核對狀態,核对状态
+此頁找不到可管理的好友，請從好友列表選擇。,This friend is unavailable on this page. Select a friend from your list.,此頁找不到可管理的好友，請從好友列表選擇。,此页找不到可管理的好友，请从好友列表选择。
+目前無法對此用戶執行這項操作。,This action is unavailable for this user.,目前無法對此用戶執行這項操作。,目前无法对此用户执行这项操作。
 已核對，重新載入表單,"Checked, reload form",已核對，重新載入表單,已核对，重新加载表单
 儲存草稿,Save draft,儲存草稿,保存草稿
 進階網頁編輯器,Advanced web editor,進階網頁編輯器,高级网页编辑器

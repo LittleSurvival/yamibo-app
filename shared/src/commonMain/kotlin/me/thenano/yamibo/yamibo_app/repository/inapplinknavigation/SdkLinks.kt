@@ -59,6 +59,7 @@ internal fun resolveSdkLink(url: Url, currentUid: Int): InAppLinkTarget? {
             }
         }
         "/home.php" -> {
+            url.spaceLink(currentUid)?.let { return it }
             val owner = params.id("uid")
             val self = !params.contains("uid") || owner == currentUid
             if (mod == "spacecp") {
@@ -72,8 +73,6 @@ internal fun resolveSdkLink(url: Url, currentUid: Int): InAppLinkTarget? {
                     "album", "upload" -> if (self && params["op"] == null) InAppLinkTarget.Albums(
                         params.id("albumid")?.let(::AlbumId), null,
                     ) else web
-                    "pm" -> params.id("touid")?.takeIf { params["op"] in listOf(null, "send") }
-                        ?.let { InAppLinkTarget.PrivateMessage(UserId(it)) } ?: web
                     "comment" -> params.commentLink() ?: web
                     else -> web
                 }
@@ -90,10 +89,6 @@ internal fun resolveSdkLink(url: Url, currentUid: Int): InAppLinkTarget? {
                         else -> return web
                     }
                     return InAppLinkTarget.WebsiteFavorites(type)
-                }
-                "pm" -> {
-                    if (params["subop"] !in listOf(null, "view", "viewpm") || params.contains("plid")) return web
-                    return InAppLinkTarget.PrivateMessage(params.id("touid")?.let(::UserId))
                 }
                 "notice" -> return InAppLinkTarget.Notices
                 "album" -> {

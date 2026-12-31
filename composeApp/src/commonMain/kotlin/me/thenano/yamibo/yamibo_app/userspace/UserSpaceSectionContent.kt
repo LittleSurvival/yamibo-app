@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.sp
 import io.github.littlesurvival.dto.model.BlogSummary
 import io.github.littlesurvival.dto.model.ThreadSummary
 import io.github.littlesurvival.dto.model.User
-import io.github.littlesurvival.dto.page.ProfilePage
 import io.github.littlesurvival.dto.value.PostId
 import me.thenano.yamibo.yamibo_app.components.feedback.YamiboEmptyContent
 import me.thenano.yamibo.yamibo_app.components.navigation.YamiboPageNavigation
@@ -21,6 +20,7 @@ import me.thenano.yamibo.yamibo_app.components.theme.YamiboTheme
 import me.thenano.yamibo.yamibo_app.forum.components.ThreadCard
 import me.thenano.yamibo.yamibo_app.i18n.i18n
 import me.thenano.yamibo.yamibo_app.message.MessageCenterTab
+import me.thenano.yamibo.yamibo_app.repository.inapplinknavigation.InAppLinkTarget
 import me.thenano.yamibo.yamibo_app.userspace.blog.components.BlogCard
 import me.thenano.yamibo.yamibo_app.userspace.components.FriendCard
 import me.thenano.yamibo.yamibo_app.userspace.components.FriendRequestCard
@@ -33,7 +33,7 @@ internal fun UserSpaceSectionContent(
     selectedTab: UserSpaceSubPage,
     onNavigateSection: (UserSpaceSection, UserSpaceSubPage) -> Unit,
     onOpenMessageCenter: (MessageCenterTab) -> Unit,
-    onAddFriend: (ProfilePage) -> Unit,
+    onOpenDialog: (InAppLinkTarget.SpaceDialog) -> Unit,
     onChanged: () -> Unit,
     onPageChange: (Int) -> Unit,
     onThreadClick: (ThreadSummary) -> Unit,
@@ -56,7 +56,7 @@ internal fun UserSpaceSectionContent(
                         onNavigateSection = onNavigateSection,
                         onOpenMessageCenter = { onOpenMessageCenter(MessageCenterTab.PrivateMessages) },
                         onOpenPrivateMessage = { onOpenPrivateMessage(content.page.user) },
-                        onAddFriend = onAddFriend,
+                        onOpenDialog = onOpenDialog,
                         onChanged = onChanged,
                         onOpenWebView = onOpenWebView,
                     )
